@@ -118,6 +118,8 @@ import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
 import {alertaSemContatoMorador,temContatoMorador} from './contato-morador.js';
+import { controlesBarraMetas, avisoPersistente, confirmacaoSaidaNovoMorador, posicaoRolagemAba, pessoaTemDados, confirmacaoRemocaoPessoa } from './interface-regras-onda2.js';
+import { Headset } from 'lucide-react';
 import { errosVisiveisMeta, confirmacaoRemocaoMeta, confirmacaoDescarteCadastro, avisoErrosCadastro, campoFaltando, irAoPrimeiroErro, motivosBotaoBloqueado, podeSimularAnalise, exigirAnaliseReal } from './interface-regras.js';
 import { exigeDocumentoCRM } from './crm-edicao.js';
 import { pendencias, campoCompleto, ativo, TOTAL, requisitosEtapa, ETAPAS, contexto, itensCampoFaltando, checklistDoMunicipio, aplicarAjustesRequisitos, requisitosPadrao, acharDuplicado, itemRespondido, ajustesDoMunicipio, preenchido, so, ehPJ, documentoValido, faltantesPessoa, temConjuge, faltantesQualificacao, DOC_TIPOS, docOk, docStatusTexto, parseNum, criterioNucleo, unidadesDe, codigoUnidade, MIN_MEMORIAL, campoPreenchido, normalizar, cnpjValido, cpfValido, COM_CONJUGE, docBloqueado, letraUnidade } from './requisitos-moradores.js';
@@ -1719,7 +1721,7 @@ const CSS = `
 .rb .mensagens{background:var(--chat-fundo,transparent)}
 .rb .mensagem{background:var(--chat-outro,var(--soft));color:var(--chat-texto-outro,inherit)}
 .rb .mensagem.minha{background:var(--chat-meu,var(--primary));color:var(--chat-texto-meu,#fff)}
-.rb{color-scheme:light;--surface:var(--card);--border:var(--line);--bg:#F4F8F7;--card:#FFFFFF;--line:#D9E6E4;--line2:#E8F0EE;--muted:#6B7F7D;--primary:#0F5F5B;--primary-2:#147A74;--primary-3:#1A9A92;--text:#18302E;--titulo:#102A2A;--danger:#B63A3A;--danger-bg:#F8E5E3;--ok:#1B7B4B;--ok-bg:#E2F3E9;--warning:#B87912;--warning-bg:#F8EED8;--pill:#E8F2F1;--soft:#EDF6F5;--hover:#F8FBFA;--sombra:0 5px 18px rgba(15,95,91,.06);
+.rb{color-scheme:light;--surface:var(--card);--border:var(--line);--bg:#F4F8F7;--card:#FFFFFF;--line:#D9E6E4;--line2:#E8F0EE;--muted:#566A66;--primary:#0F5F5B;--primary-2:#147A74;--primary-3:#1A9A92;--text:#18302E;--titulo:#102A2A;--danger:#B63A3A;--danger-bg:#F8E5E3;--ok:#1B7B4B;--ok-bg:#E2F3E9;--warning:#8B4A13;--warning-bg:#F8EED8;--pill:#E8F2F1;--soft:#EDF6F5;--hover:#F8FBFA;--sombra:0 5px 18px rgba(15,95,91,.06);
 font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text);background:var(--bg);min-height:100vh;font-size:15px;line-height:1.45}
 .rb *{box-sizing:border-box}
 .rb h1,.rb h2,.rb h3{color:var(--titulo);letter-spacing:-.01em}
@@ -1769,6 +1771,7 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 .rb .abas-destaque .aba[aria-selected="true"]{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 6px 16px rgba(15,95,91,.25)}
 .rb .abas-destaque .aba[aria-selected="true"] .conta-aba{background:rgba(255,255,255,.25);color:#fff}
 .rb .abas-destaque .aba[aria-selected="true"] .nota-aba{color:rgba(255,255,255,.8)}
+@media (max-width:640px){.rb .abas-destaque.abas-ficha{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;-webkit-overflow-scrolling:touch}.rb .abas-destaque.abas-ficha .aba{flex:none;scroll-snap-align:start}}
 .rb .conta-aba{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--pill);color:var(--primary);font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
 .rb .nota-aba{font-size:11.5px;font-weight:600;color:var(--muted)}
 .rb .aba:hover{color:var(--primary)}
@@ -1830,8 +1833,11 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 .rb .layout-proc{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
 @media (min-width:1500px){.rb .layout-proc{grid-template-columns:minmax(0,1fr) 400px;gap:22px}}
 .rb .lateral{position:sticky;top:82px}
-.rb .barra-salvar{position:fixed;left:245px;right:0;bottom:0;background:var(--text);color:var(--bg);z-index:40}
+.rb .barra-salvar{position:fixed;left:245px;right:0;bottom:0;background:var(--text);color:var(--bg);z-index:40;padding-bottom:env(safe-area-inset-bottom,0px)}
+.rb div.contem{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
 .rb .toast{position:fixed;bottom:88px;left:calc(50% + 122px);transform:translateX(-50%);background:var(--text);color:var(--bg);padding:11px 16px;border-radius:10px;font-size:14px;z-index:90;max-width:92vw;box-shadow:0 10px 30px rgba(15,95,91,.25)}
+.rb .toast-erro{display:flex;align-items:flex-start;gap:10px;padding-right:8px}.rb .toast-fechar{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-6px 0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}.rb .toast-fechar:hover{background:rgba(127,127,127,.25)}
+@media (max-width:640px){.rb .toast-fechar{min-width:44px;min-height:44px;margin:-11px 0}}
 .rb .modal-fundo{position:fixed;inset:0;background:rgba(16,42,42,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
 .rb .modal{width:100%;max-height:92vh;overflow-y:auto;background:var(--card);border-radius:18px;padding:22px;box-shadow:0 24px 70px rgba(15,95,91,.25)}
 .rb .modal-rodape{position:sticky;bottom:-22px;z-index:2;margin:0 -22px -22px;padding:12px 22px 16px;background:var(--card);border-top:1px solid var(--line2);border-radius:0 0 18px 18px}
@@ -2100,7 +2106,7 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 .rb .confrontantes-grid textarea{resize:vertical;min-height:80px}
 @media (max-width:640px){
  .rb .form-campo .inp,.rb .confrontantes-grid textarea{font-size:16px}
- .rb .form-campo .barra-salvar>div{padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))!important}
+ .rb .form-campo .barra-salvar>div{padding:10px 14px!important}
  .rb .form-campo .barra-salvar>div>span{width:100%;min-width:0}
  .rb .form-campo .barra-salvar .btn{white-space:normal}
 }
@@ -2617,7 +2623,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
   const [divergencias, setDivergencias] = useState([]);
   const [selecaoIA, setSelecaoIA] = useState({});
   const [preenchidos, setPreenchidos] = useState(0);
-  const [confirmarSaida, setConfirmarSaida] = useState(false);
+  const [confirmarSaida, setConfirmarSaida] = useState(null);
   const inputRef = useRef(null);
   // One client id and one operation id per opening: a repeated "Concluir"
   // (double click, slow render) never registers a second client.
@@ -2625,8 +2631,6 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
   if (!idMorador.current) { idMorador.current = uid("p"); idOperacaoMorador.current = uid("a"); }
   const perm = permissoes(usuario);
 
-  const nucleos = db.nucleos.filter((n) => n.municipioId === municipio.id && (n.remessaId === remessaId || !n.remessaId));
-  const nucleoSel = nucleoDe(db, nucleoId);
   const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup }, db.processos, (db._baseArquivo || db).processos);
 
   if (!remessas.length) {
@@ -2717,7 +2721,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
   };
   const removerItem = (id) => { delete arquivosRef.current[id]; filaRef.current = filaRef.current.filter((i) => i.id !== id); setFila(filaRef.current); };
   const descartarTudo = () => { arquivosRef.current = {}; };
-  const fechar = () => { if (passo === 2 && fila.some((i) => i.estado === "ok")) setConfirmarSaida(true); else { descartarTudo(); onFechar(); } };
+  const fechar = () => { const saida = confirmacaoSaidaNovoMorador({ passo, nome, telefone, cpf, documentosAnalisados: fila.filter((i) => i.estado === "ok").length }); if (saida) setConfirmarSaida(saida); else { descartarTudo(); onFechar(); } };
   const concluir = () => { if (concluido.current) return; concluido.current = true; try { descartarTudo(); onSalvar(rascunhoRef.current, { idOperacao: idOperacaoMorador.current, docs: fila.filter((i) => i.estado === "ok").length, campos: preenchidos, simulados: fila.filter((i) => i.simulado).length }); } catch (e) { concluido.current = false; throw e; } };
 
   const pendentesFila = fila.filter((i) => i.estado === "fila").length;
@@ -2746,6 +2750,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
 
   if (passo === 1) {
     return (
+      <>
       <Modal titulo="Novo morador" largura={560} onFechar={fechar}
         rodape={<>{erros.length > 0 && <span id="mmotivos" className="ajuda" role="status" style={{ flex: "1 1 100%", margin: 0, textAlign: "right" }}>{motivosBotaoBloqueado(erros)}</span>}<button className="btn" onClick={fechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} aria-describedby={erros.length > 0 ? "mmotivos" : undefined} onClick={avancar}>Continuar para os documentos<ChevronRight size={15} /></button></>}>
         {etapas}
@@ -2761,12 +2766,8 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
             </select>
           </div>
           <div style={{ gridColumn: "1 / -1" }}>
-            <label className="rot" htmlFor="mnuc">Núcleo</label>
-            <select id="mnuc" className="inp" value="" disabled title="Novos clientes entram sem núcleo. O vínculo pode ser definido posteriormente.">
-              <option value="">Sem núcleo por enquanto</option>
-              {nucleos.map((n) => <option key={n.id} value={n.id}>{nomeNucleo(n)}{n.remessaId ? "" : " (sem remessa)"}</option>)}
-            </select>
-            {nucleoSel && !nucleoSel.remessaId && <div className="ajuda">O {nucleoSel.codigo} ainda não está em remessa e será vinculado à {nomeRemessa(db, remessaDe(db, remessaId))}.</div>}
+            <span className="rot">Núcleo</span>
+            <p className="ajuda" style={{ margin: 0 }}>O morador entra sem núcleo. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha.</p>
           </div>
           <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mnomer">Nome do requerente</label><input id="mnomer" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" /></div>
           <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>
@@ -2803,6 +2804,8 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
         {nomeDup && <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px", whiteSpace: "normal" }}><AlertTriangle size={14} />Já existe {nomeDup.codigo} com o mesmo nome nesta remessa. Confira antes de continuar.</div>}
         <div className="ajuda" style={{ marginTop: 10 }}>Na próxima etapa você adiciona os documentos e a IA sugere o restante da ficha, para você aceitar campo a campo.</div>
       </Modal>
+      {confirmarSaida && <ModalConfirmar {...confirmarSaida} onFechar={() => setConfirmarSaida(null)} onConfirmar={() => { setConfirmarSaida(null); descartarTudo(); onFechar(); }} />}
+      </>
     );
   }
 
@@ -2906,7 +2909,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
       <div className="ajuda" style={{ marginTop: 12 }}>
         {cpfDivergente ? "Resolva a diferença de CPF para concluir." : divergencias.length > 0 ? "Preencha os campos escolhidos ou dispense as sugestões da IA para concluir." : pendentesFila > 0 ? "Analise os documentos da fila ou remova-os para concluir." : "Documentos que faltarem podem ser adicionados depois, na aba Documentos e IA da ficha."}
       </div>
-      {confirmarSaida && <ModalConfirmar titulo="Sair sem cadastrar?" texto="O morador não será criado e o resultado das análises será perdido." rotuloBotao="Sair sem cadastrar" onFechar={() => setConfirmarSaida(false)} onConfirmar={() => { setConfirmarSaida(false); descartarTudo(); onFechar(); }} />}
+      {confirmarSaida && <ModalConfirmar {...confirmarSaida} onFechar={() => setConfirmarSaida(null)} onConfirmar={() => { setConfirmarSaida(null); descartarTudo(); onFechar(); }} />}
     </Modal>
   );
 }
@@ -3888,6 +3891,9 @@ function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }
   const lista = getPath(form.rascunho, chave) || [];
   const setLista = (nova) => form.set(chave, nova);
   const [aberto, setAberto] = useState(null);
+  const [remocao, setRemocao] = useState(null);
+  // Pessoa com dados preenchidos só sai da ficha depois de confirmar (UI-C10).
+  const remover = (item) => { const tirar = () => setLista(lista.filter((y) => y.id !== item.id)); if (pessoaTemDados(item, novo.criar())) setRemocao({ ...confirmacaoRemocaoPessoa(titulo, item.pessoa?.nome), onConfirmar: () => { setRemocao(null); tirar(); } }); else tirar(); };
   return (
     <div>
       {lista.length === 0 && <p className="ajuda" style={{ margin: "0 0 10px" }}>{vazio}</p>}
@@ -3903,7 +3909,7 @@ function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }
               </button>
               <span className="flex items-center gap-2">
                 {faltas.length ? <Tag tipo="pend">Falta {faltas.slice(0, 2).join(", ")}{faltas.length > 2 ? ` +${faltas.length - 2}` : ""}</Tag> : <Tag tipo="ok"><Check size={12} />Qualificação completa</Tag>}
-                {!dis && <button type="button" className="btn-icone" aria-label={`Remover ${x.nome || titulo}`} onClick={() => setLista(lista.filter((y) => y.id !== item.id))}><Trash2 size={14} /></button>}
+                {!dis && <button type="button" className="btn-icone" aria-label={`Remover ${x.nome || titulo}`} onClick={() => remover(item)}><Trash2 size={14} /></button>}
               </span>
             </div>
             {expandido && <div style={{ marginTop: 10 }}>{novo.render(item, i)}</div>}
@@ -3911,6 +3917,7 @@ function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }
         );
       })}
       {!dis && <button type="button" className="btn btn-sm" onClick={() => { const item = novo.criar(); setLista([...lista, item]); setAberto(item.id); }}><Plus size={14} />{novo.rotulo}</button>}
+      {remocao && <ModalConfirmar {...remocao} onFechar={() => setRemocao(null)} />}
     </div>
   );
 }
@@ -4659,6 +4666,9 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const p = db.processos.find((x) => x.id === processoId);
   const perm = permissoes(usuario);
   const [aba, setAba] = useState(abaInicial || "cadastro");
+  // No celular as abas ficam numa linha com rolagem lateral; a escolhida fica à vista (UI-C8).
+  const abasFicha = useRef(null);
+  useEffect(() => { const el = abasFicha.current, sel = el?.querySelector('[aria-selected="true"]'); if (!sel) return; const a = el.getBoundingClientRect(), b = sel.getBoundingClientRect(); const x = posicaoRolagemAba(el.scrollLeft, a.left, a.width, b.left, b.width); if (x !== null) el.scrollLeft = x; }, [aba]);
   const [observacaoPendente,setObservacaoPendente] = useState(false);
   const [rascunho, setRascunho] = useState(() => {if(!p)return null;const base=({ ...extrair(p), codigo: p.codigo });if(pedidoAgente?.ajustes&&(perm.cadastro||perm.social)){base.requerente={...base.requerente,...pedidoAgente.ajustes};}return base;});
   const baseFormulario=useRef(p?({ ...extrair(p), codigo: p.codigo }):null);
@@ -4808,13 +4818,13 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
 
       <div className="layout-proc" style={{ marginTop: 16 }}>
         <div>
-          <div className="abas abas-destaque" role="tablist" style={{ marginBottom: 16 }}>
+          <div ref={abasFicha} className="abas abas-destaque abas-ficha" role="tablist" aria-label="Partes da ficha" style={{ marginBottom: 16 }}>
             {[
               ["cadastro", "Cadastro", UserPlus, 0, sujo ? "não salvo" : ""],
               ["unidades", "Unidade" + (unidadesDe(p).length > 1 ? "s" : ""), MapPin, unidadesDe(p).length > 1 ? unidadesDe(p).length : 0],
               ["comercial", "Comercial", Wallet, (p.documentosGerados || []).length],
               ...(perm.financeiro ? [["financeiro", "Financeiro", Landmark, 0]] : []),
-              ["atendimentosCRM", "Atendimentos", MessageSquare, 0],
+              ["atendimentosCRM", "Atendimentos", Headset, 0],
               ["documentos", "Documentos", Sparkles, (p.docs || []).filter((d) => d.status === "recebido").length],
               ["campo", "Campo", Camera, (p.campo?.fotos || []).length],
               ["qualificacao", "Qualificação", ScrollText, 0, p.qualificacao?.desatualizada ? "desatualizada" : ""],
@@ -10937,7 +10947,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   };
   return (
     <Modal titulo={nova ? "Nova Meta" : "Editar meta"} largura={sugerir ? 1040 : 640} onFechar={fechar}
-      rodape={<><button className="btn" disabled={salvando} onClick={fechar}>Voltar</button><button className="btn btn-primario" disabled={salvando || (!!tentativaMeta.current && !tentativaMeta.current.podeRetentar())} onClick={salvar}>{salvando ? "Confirmando…" : tentativaMeta.current ? "Confirmar mesmo pedido" : "Salvar"}</button></>}>
+      rodape={<><button className="btn" disabled={salvando} onClick={fechar}>Cancelar</button><button className="btn btn-primario" disabled={salvando || (!!tentativaMeta.current && !tentativaMeta.current.podeRetentar())} onClick={salvar}>{salvando ? "Confirmando…" : tentativaMeta.current ? "Confirmar mesmo pedido" : "Salvar"}</button></>}>
       {erroDev && <div className="msg-erro" role="alert">{erroDev}</div>}
       {tentativaMeta.current && <p role="status">Formulário preservado. Uma nova tentativa acompanha este mesmo pedido.</p>}
       <fieldset data-estado-edicao={estadoEdicao} disabled={salvando || !!tentativaMeta.current} style={{border:0,padding:0,margin:0,minWidth:0}}>
@@ -10971,7 +10981,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         </div>
       )}
       <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtt">Título da nova meta (obrigatório)</label><input id="mtt" className={`inp${ev.titulo ? " erro" : ""}`} value={f.titulo} aria-required="true" aria-invalid={!!ev.titulo} onBlur={() => tocar("titulo")} onChange={(e) => set("titulo", e.target.value)} />{ev.titulo && <div className="msg-erro" role="alert">{ev.titulo}</div>}</div>
+        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtt">Título da meta (obrigatório)</label><input id="mtt" className={`inp${ev.titulo ? " erro" : ""}`} value={f.titulo} aria-required="true" aria-invalid={!!ev.titulo} onBlur={() => tocar("titulo")} onChange={(e) => set("titulo", e.target.value)} />{ev.titulo && <div className="msg-erro" role="alert">{ev.titulo}</div>}</div>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mto">Observações</label><textarea id="mto" className="inp" rows={2} value={f.observacoes} placeholder="Contexto, instruções ou observações da meta" onChange={(e) => set("observacoes", e.target.value)} /></div>
         <div style={{ gridColumn: "1 / -1" }}>
           <span className="rot">Checklist ({f.checklistItens.filter((x) => x.concluido).length} de {f.checklistItens.length})</span>
@@ -11090,7 +11100,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     setToast(AMBIENTE.DEMO ? "Anexo removido na demonstração." : "Remoção do anexo aguardando confirmação.");
   };
   const nucleo = nucleoDaMeta(db, m);
-  const acaoConclusao = podeSolicitarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={concluir}>Concluir</button>
+  const acaoConclusao = podeSolicitarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={concluir}>Enviar para aprovação</button>
     : podeAprovarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={aprovar}><Check size={15} />Aprovar conclusão</button>
     : vePendenteAprovacao(m) && respMeta(m, usuario) ? <Tag tipo="pend">Aguardando aprovação</Tag> : null;
   return (
@@ -11115,7 +11125,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       </div>
       <p className="obs-modal">{m.observacoes || "Sem observações."}</p>
 
-      {confirmarRevisao && <Modal titulo="Revisão altamente recomendada" onFechar={() => setConfirmarRevisao(false)} rodape={<><button className="btn" onClick={() => concluir(true)}>Concluir sem revisão</button><button className="btn btn-primario" onClick={() => {setConfirmarRevisao(false);setAnaliseIA(true);}}>Enviar material corrigido à IA</button></>}><p>Antes de enviar a meta para aprovação, recomendamos conferir o material corrigido com a devolutiva original. Essa revisão é opcional.</p></Modal>}
+      {confirmarRevisao && <Modal titulo="Revisão altamente recomendada" onFechar={() => setConfirmarRevisao(false)} rodape={<><button className="btn" onClick={() => concluir(true)}>Enviar sem revisão</button><button className="btn btn-primario" onClick={() => {setConfirmarRevisao(false);setAnaliseIA(true);}}>Enviar material corrigido à IA</button></>}><p>Antes de enviar a meta para aprovação, recomendamos conferir o material corrigido com a devolutiva original. Essa revisão é opcional.</p></Modal>}
       {m.devolutiva && (() => {
         const etapa1 = m.devolutiva.analiseIA?.etapa1;
         const etapa2 = m.devolutiva.analiseIA?.etapa2;
@@ -11217,7 +11227,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
 function CartaoMeta({ db, m, usuario, onAbrir, atrasada, acoesOrdem, compacto }) {
   const [destinoArraste, setDestinoArraste] = useState(false);
   const nomeUsuario = (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "";
-  const acao = podeSolicitarConclusao(m, usuario) ? "Concluir" : podeAprovarConclusao(m, usuario) ? "Aprovar conclusão" : vePendenteAprovacao(m) && respMeta(m, usuario) ? "Aguardando aprovação" : "";
+  const acao = podeSolicitarConclusao(m, usuario) ? "Enviar para aprovação" : podeAprovarConclusao(m, usuario) ? "Aprovar conclusão" : vePendenteAprovacao(m) && respMeta(m, usuario) ? "Aguardando aprovação" : "";
   const icone = normalizarEscolhaIcone(m.icone) || sugerirIcone(`${m.titulo} ${m.setor || ""}`);
   const feitos = (m.checklist || []).filter((c) => c.concluido).length;
   const selo = seloStatusMeta(m.status, !!atrasada);
@@ -11319,20 +11329,22 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const metasDaOS = (id) => visiveis.filter((m) => m.associacao_tipo === "ordem_servico" && m.associacao_id === id);
   const podeComentarOS = (id) => gerenciaOS(usuario) || metasDaOS(id).some((m) => respMeta(m, usuario));
 
+  // A barra mostra só o que tem efeito na visão aberta (UI-M7).
+  const controles = controlesBarraMetas(tela);
   const barra = (
     <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 14 }}>
-      <button className="btn btn-sm" onClick={() => setSemanaOffset((x) => x - 1)} aria-label="Semana anterior"><ChevronLeft size={16} /></button>
+      {controles.semana && <><button className="btn btn-sm" onClick={() => setSemanaOffset((x) => x - 1)} aria-label="Semana anterior"><ChevronLeft size={16} /></button>
       <span className="pilula-semana"><span>Semana</span><strong>{rotuloSemana(inicioSemana)}</strong></span>
       <button className="btn btn-sm" onClick={() => setSemanaOffset((x) => x + 1)} aria-label="Próxima semana"><ChevronRight size={16} /></button>
-      {semanaOffset !== 0 && <button className="btn btn-sm" onClick={() => setSemanaOffset(0)}>Semana atual</button>}
-      <label className="metas-busca-titulo"><Search size={14} aria-hidden="true"/><input className="inp" type="search" aria-label="Buscar metas pelo título" placeholder="Buscar título" value={buscaTitulo} onChange={e => setBuscaTitulo(e.target.value)} /></label>
+      {semanaOffset !== 0 && <button className="btn btn-sm" onClick={() => setSemanaOffset(0)}>Semana atual</button>}</>}
+      {controles.filtros && <label className="metas-busca-titulo"><Search size={14} aria-hidden="true"/><input className="inp" type="search" aria-label="Buscar metas pelo título" placeholder="Buscar título" value={buscaTitulo} onChange={e => setBuscaTitulo(e.target.value)} /></label>}
       <span className="flex flex-wrap gap-2" style={{ marginLeft: "auto" }}>
-        <select className="inp" style={{ maxWidth: 190 }} value={filtroSetor} onChange={(e) => setFiltroSetor(e.target.value)} aria-label="Filtrar por setor"><option value="">Todos os setores</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id} value={s.nome}>{s.nome}</option>)}{todasVisiveis.some((m) => !m.setor) && <option value={SEM_SETOR_META}>Sem setor</option>}</select>
+        {controles.filtros && <select className="inp" style={{ maxWidth: 190 }} value={filtroSetor} onChange={(e) => setFiltroSetor(e.target.value)} aria-label="Filtrar por setor"><option value="">Todos os setores</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id} value={s.nome}>{s.nome}</option>)}{todasVisiveis.some((m) => !m.setor) && <option value={SEM_SETOR_META}>Sem setor</option>}</select>}
         <button className={`btn btn-sm${tela === "os" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "os" ? "home" : "os")}><ClipboardList size={16} aria-hidden="true"/>Ordens de Serviço</button>
-        <button className={`btn btn-sm${tela === "devolutivas" ? " btn-primario" : ""}`} onClick={() => setTela("devolutivas")}><Reply size={16} />Devolutivas</button>
+        <button className={`btn btn-sm${tela === "devolutivas" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "devolutivas" ? "home" : "devolutivas")}><Reply size={16} />Devolutivas</button>
         <button className={`btn btn-sm${tela === "oficios" ? " btn-primario" : ""}`} onClick={()=>{setColaborador(null);setTela(tela === "oficios" ? "home" : "oficios");}}><IconeOficios size={16}/>Ofícios</button>
         <button className={`btn btn-sm${tela === "ativas" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "ativas" ? "home" : "ativas")}><Target size={16} aria-hidden="true"/>Metas Ativas</button>
-        <button className="btn btn-sm" onClick={() => setCompacto((x) => !x)} title="Alterna entre a visão condensada e a detalhada">{compacto ? <><Eye size={13} />Detalhado</> : <><ListTodo size={13} />Condensado</>}</button>
+        {controles.filtros && <button className="btn btn-sm" onClick={() => setCompacto((x) => !x)} title="Alterna entre a visão condensada e a detalhada">{compacto ? <><Eye size={13} />Detalhado</> : <><ListTodo size={13} />Condensado</>}</button>}
         {gerencia && <button className="btn btn-sm" onClick={() => setSetorModal({})}><Plus size={14} />Setor</button>}
 
         {gerencia && <button className="btn btn-sm btn-primario" onClick={() => setEditando("nova")}><Plus size={14} />Nova Meta</button>}
@@ -11348,7 +11360,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
       {gerencia && <div className="flex flex-wrap gap-2" style={{marginBottom:12}}><button className={`btn${tela==='planejamento'?' btn-primario':''}`} onClick={()=>{setColaborador(null);setTela('planejamento');}}>Planejamento futuro</button><button className={`btn${tela==='home'?' btn-primario':''}`} onClick={()=>{setColaborador(null);setTela('home');}}>Visão atual de Metas</button></div>}
       {barra}
       {(tela === "home" || tela === "planejamento") && aprovaMetas(usuario) && <AprovacoesPendentesMetas metas={todasVisiveis} usuarios={db.usuarios} hoje={hoje} podeAprovar={(m) => podeAprovarConclusao(m, usuario)} onAbrir={abrir} setToast={setToast} aprovar={(m) => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => aprovarConclusaoMeta(d, m.id, usuario), "Meta: conclusão aprovada", { detalhe: m.titulo }, { permitirOffline: true })} />}
-      {tela==='planejamento' && gerencia && <PlanejamentoMetas db={db} ideias={ideiasPlanejamento} usuario={usuario} mutar={mutar} onAbrir={abrir} onNova={()=>setEditando('nova')} setToast={setToast} registrarHistorico={registrarHistoricoMeta}/>}
+      {tela==='planejamento' && gerencia && <PlanejamentoMetas db={db} ideias={ideiasPlanejamento} usuario={usuario} mutar={mutar} onAbrir={abrir} onNova={()=>setEditando('nova')} setToast={setToast} registrarHistorico={registrarHistoricoMeta} ModalConfirmar={ModalConfirmar}/>}
 
       {tela === "devolutivas" && <Secao titulo="Devolutivas" nota="Devolutivas existentes e seus vínculos são preservados. Busque por município, núcleo ou título." acao={gerencia ? <button className="btn btn-primario" onClick={() => setAnaliseDevolutiva("nova")}>Cadastrar devolutiva</button> : podeGerirDevolutivaPosProtocolo(null,usuario) && <button className="btn btn-primario" onClick={() => setCadastroDevolutiva("nova")}>Cadastrar devolutiva</button>}>
         <input className="inp" aria-label="Buscar devolutivas" placeholder="Município, núcleo ou título" value={buscaDevolutiva} onChange={e => setBuscaDevolutiva(e.target.value)} />
@@ -12755,7 +12767,7 @@ export default function App() {
     const t = setTimeout(() => { armazenamento.set(CHAVE_STORAGE, JSON.stringify(db)).catch(() => setToast("Não foi possível salvar os dados no navegador.")); }, 700);
     return () => clearTimeout(t);
   }, [db]);
-  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(""), 4500); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast || avisoPersistente(toast)) return undefined; const t = setTimeout(() => setToast(""), 4500); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { if (usuarioId && db && !usuario) { setUsuarioId(null); setAviso("Seu usuário foi desativado. Fale com a Diretoria."); } }, [usuarioId, db, usuario]);
 
   const entrada = (acao, extra = {}) => {
@@ -13023,7 +13035,7 @@ export default function App() {
         onMinimizar={() => setJanela((j) => ({ ...j, minimizada: !j.minimizada }))} onFechar={() => setJanela(null)} onAbrirChat={(id) => { setJanela(null); ir({ pag: "chat", id }); }} />}
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
-      {toast && !abrindoMunicipio && <div className="toast" role="alert">{toast}</div>}
+      {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
     </div>
   );
 }

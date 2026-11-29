@@ -37,7 +37,7 @@ test('UI-M2: toda validação do formulário de meta tem campo na tela, e Salvar
  for(const campo of new Set(Object.values(CAMPO_DO_ERRO_META)))assert.ok(formulario.includes(`{ev.${campo}}`),`campo ${campo} mostra o próprio erro`);
  assert.doesNotMatch(formulario,/podeRetentar\(\) : erros\.length > 0/,'Salvar não é desabilitado pelos erros');
  assert.match(formulario,/if \(erros\.length\) \{ setTentouSalvar\(true\);[^\n]*return; \}/,'tentar salvar com erro revela os avisos e não grava');
- assert.match(formulario,/Título da nova meta \(obrigatório\)/);assert.match(formulario,/Responsáveis \(obrigatório\)/);
+ assert.match(formulario,/Título da meta \(obrigatório\)/);assert.match(formulario,/Responsáveis \(obrigatório\)/);
 });
 
 test('UI-M3: as ações da janela ficam num rodapé fixo, visível sem rolar até o fim',()=>{

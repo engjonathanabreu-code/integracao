@@ -10,7 +10,7 @@ const assert=require('node:assert/strict');
   await page.goto(`http://127.0.0.1:5186/tests/browser.html?calendario&perfil=topografia${mobile?'&mobile':''}`);await login('topografia');
   for(let n=1;n<=2;n++){
    await open();assert.equal(await page.getByRole('button',{name:'Recusar conclusão',exact:true}).count(),0);
-   await page.getByRole('button',{name:'Concluir',exact:true}).click().catch(async e=>{console.log('REQUEST',n,await page.locator('body').innerText());throw e;});await saved();
+   await page.getByRole('button',{name:'Enviar para aprovação',exact:true}).click().catch(async e=>{console.log('REQUEST',n,await page.locator('body').innerText());throw e;});await saved();
    await page.locator('.meta-card-corpo').filter({hasText:'Meta ativa da Ana'}).first().click();await page.getByRole('dialog').getByText(`${n-1} recusa(s) de aprovação`,{exact:true}).waitFor();await page.keyboard.press('Escape');
    await nav('Sair');await login('diretoria');await open();await page.getByRole('button',{name:'Recusar conclusão',exact:true}).click();
    assert.equal(await page.getByRole('button',{name:'Confirmar recusa',exact:true}).isDisabled(),true);
@@ -21,7 +21,7 @@ const assert=require('node:assert/strict');
    if(n===2){await page.screenshot({path:`/tmp/recusas-metas-${mobile?'mobile':'desktop'}.png`});await page.getByRole('button',{name:'Atualizar dados',exact:true}).click();await saved();await page.getByRole('button',{name:'Metas Ativas',exact:true}).click();await page.locator('.meta-card-corpo').filter({hasText:'Meta ativa da Ana'}).first().click();await page.getByRole('dialog').getByText('2 recusa(s) de aprovação',{exact:true}).waitFor();await page.keyboard.press('Escape');}
    await nav('Sair');await login('topografia');
   }
-  await open();await page.getByRole('button',{name:'Concluir',exact:true}).click();await saved();await nav('Sair');await login('diretoria');await open();await page.getByRole('button',{name:'Aprovar conclusão',exact:true}).click();await saved();
+  await open();await page.getByRole('button',{name:'Enviar para aprovação',exact:true}).click();await saved();await nav('Sair');await login('diretoria');await open();await page.getByRole('button',{name:'Aprovar conclusão',exact:true}).click();await saved();
   assert.deepEqual(errors,[]);console.log('PASS',mobile?'mobile':'desktop','two rejection/resubmit cycles, approval, persistence, user totals and permission boundary');await page.close();
  }
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

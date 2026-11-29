@@ -50,7 +50,7 @@ const ORIGEM=process.env.TEST_ORIGIN||'http://127.0.0.1:5178';
    return {folgaSobRodape:Math.round(janela.bottom-r.bottom),campos:campos.length,lado,rodapeTopo:r.top,rodapeBase:r.bottom,botoes:botoes.map(b=>({nome:b.nome,visivel:b.r.top>=0&&b.r.bottom<=innerHeight&&b.r.left>=0&&b.r.right<=innerWidth,altura:b.r.height})),rolagemHorizontal:document.documentElement.scrollWidth>innerWidth,rolavel:el.querySelector('.modal').scrollHeight>el.querySelector('.modal').clientHeight};});
   console.log('formulario-390',JSON.stringify(medidas));
   assert.ok(medidas.campos>=4);assert.equal(medidas.lado,false,'nenhum campo ao lado de outro');assert.ok(medidas.rolavel,'o formulário é mais alto que a tela, então o rodapé precisa ser fixo');
-  assert.deepEqual(medidas.botoes.map(b=>b.nome),['Voltar','Salvar']);assert.ok(medidas.botoes.every(b=>b.visivel),'ações visíveis sem rolar');assert.ok(medidas.rodapeBase<=844);assert.ok(Math.abs(medidas.folgaSobRodape)<=1,'o rodapé encosta na base da janela, sem faixa de conteúdo por baixo');assert.equal(medidas.rolagemHorizontal,false);
+  assert.deepEqual(medidas.botoes.map(b=>b.nome),['Cancelar','Salvar']);assert.ok(medidas.botoes.every(b=>b.visivel),'ações visíveis sem rolar');assert.ok(medidas.rodapeBase<=844);assert.ok(Math.abs(medidas.folgaSobRodape)<=1,'o rodapé encosta na base da janela, sem faixa de conteúdo por baixo');assert.equal(medidas.rolagemHorizontal,false);
   await page.screenshot({path:'pente-fino-3-formulario-meta-390.png'});assert.deepEqual(erros,[]);await page.close();}
 
  // 4, 5 e 6: ficha do cliente (descartar), contrato bloqueado e valor "15.000".
