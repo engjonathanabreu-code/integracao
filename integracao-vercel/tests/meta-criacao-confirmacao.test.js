@@ -23,6 +23,7 @@ function harness(){
  const Component=new Function('deps',`const {${Object.keys(deps)}}=deps;${compiled};return ModalMetaERP;`)(deps);
  c.render=()=>{si=0;ri=0;return Component({db:c.db,meta:null,usuario:{id:'autor',nome:'Teste'},mutar,setToast:x=>c.toasts.push(x),onFechar:()=>c.closed++});};
  c.save=()=>c.render().props.rodape.props.children[1].props.onClick();
+ c.estados=states;
  c.reject=()=>{const e=Error('Sem confirmação');e.retentarConfirmacao=()=>{c.retries++;return wait();};c.requests.shift().reject(e);};
  return c;
 }
@@ -79,4 +80,24 @@ test('C6: camposAlterados compara com os valores de abertura do formulário',()=
  assert.deepEqual(camposAlterados({titulo:'a',status:'x',responsaveis:['u']},{titulo:'a',status:'y',responsaveis:['u']}),{status:true});
  assert.deepEqual(camposAlterados({devolutiva:null},{devolutiva:null}),{});
  assert.equal(emSegundoPlano({code:'CONFIRMACAO_TIMEOUT'}),false);
+});
+
+const acharTipo=(no,tipo)=>{if(!no||typeof no!=='object')return null;if(Array.isArray(no)){for(const x of no){const r=acharTipo(x,tipo);if(r)return r;}return null;}if(no.type===tipo)return no;return acharTipo(no.props?.children,tipo)||acharTipo(no.props?.rodape,tipo);};
+test('COD-M4: falha antes do envio libera o formulário e a nova tentativa usa o que está na tela',async()=>{
+ const c=harness(),p=c.save();await Promise.resolve();
+ const metaId=c.db.metas[0].id;
+ c.requests.shift().reject(Object.assign(Error('Offline'),{code:'SEM_CONEXAO'}));await p;
+ assert.equal(c.closed,0);
+ const view=c.render();
+ assert.equal(acharTipo(view,'fieldset').props.disabled,false,'campos voltam a ser editáveis');
+ assert.equal(view.props.rodape.props.children[1].props.children[0],'Salvar');
+ c.estados[0]={...c.estados[0],titulo:'Meta corrigida'};
+ c.db={...c.db,metas:[]};
+ const again=c.save();await Promise.resolve();
+ assert.equal(c.creations,2);assert.equal(c.db.metas[0].titulo,'Meta corrigida');assert.equal(c.db.metas[0].id,metaId,'mesma meta, sem duplicar');
+ c.requests.shift().resolve();await again;assert.equal(c.closed,1);
+});
+test('COD-M4: falha depois do envio continua travada no mesmo pedido',async()=>{
+ const c=harness(),p=c.save();await Promise.resolve();c.reject();await p;
+ const view=c.render();assert.equal(acharTipo(view,'fieldset').props.disabled,true);
 });
