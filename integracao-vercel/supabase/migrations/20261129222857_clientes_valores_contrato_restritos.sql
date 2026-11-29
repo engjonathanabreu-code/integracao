@@ -1,4 +1,4 @@
--- EDI-C3 — PREPARADA, NÃO APLICADA. Aplicar somente com autorização explícita.
+-- EDI-C3 — APLICADA em 29/11/2026 (versão registrada 20261129222857), com autorização explícita.
 -- Os valores do contrato em fin_receb_clientes (valor_global, valor_entrada, numero_parcelas,
 -- valor_parcela, primeiro_vencimento, dia_vencimento) passam a aceitar ALTERAÇÃO somente de
 -- Diretoria, Comercial e Financeiro. Hoje a restrição existe só na tela; a política de edição
@@ -9,7 +9,7 @@
 -- concessões, leitura nem criação (INSERT) de clientes.
 -- Rotinas sem papel de usuário (service_role, tarefas internas, editor SQL) não são afetadas.
 --
--- CONFERIR NO BANCO DE DESTINO ANTES DE APLICAR (a tabela é do ERP e não é definida neste repositório):
+-- CONFERIDO NO BANCO DE DESTINO EM 29/11/2026, ANTES DE APLICAR (a tabela é do ERP e não é definida neste repositório):
 --   1. as seis colunas existem com esses nomes (uma coluna ausente é ignorada pelo gatilho, não gera erro);
 --   2. não há outro fluxo legítimo em que Topografia, Projetos, Pós-protocolo, Jurídico ou o setor de
 --      consulta alterem esses valores com a própria sessão (ERP, CRM, importações);
