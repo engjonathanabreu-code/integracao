@@ -129,7 +129,7 @@ import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
-import {useAtualizacoesAdiadas,aplicarAdiadas,adiadaParaMeta,camposMetaAlterados,listaEmPortugues} from './atualizacoes-adiadas.js';
+import {useAtualizacoesAdiadas,aplicarAdiadas,adiadaParaMeta,camposMetaAlterados,listaEmPortugues,adiadaParaFicha,conferirFichaNoServidor} from './atualizacoes-adiadas.js';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
 import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
@@ -4678,6 +4678,18 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [confirmandoCadastro, setConfirmandoCadastro] = useState(false);
   const [erroCadastro, setErroCadastro] = useState("");
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
+  // SYNC-C8: com rascunho aberto a tela não é trocada; a cada aviso adiado de
+  // colega que pode ser desta ficha, confere só ela no servidor e avisa.
+  const adiadas = useAtualizacoesAdiadas();
+  const [alteradaFora, setAlteradaFora] = useState(false);
+  const rascunhoAberto = !!p && !!rascunho && JSON.stringify(rascunho) !== JSON.stringify(baseFormulario.current);
+  useEffect(() => {
+    if (!rascunhoAberto) { setAlteradaFora(false); return undefined; }
+    if (AMBIENTE.DEMO || alteradaFora || !adiadaParaFicha(adiadas, p)) return undefined;
+    let vivo = true;
+    conferirFichaNoServidor(p).then((mudou) => { if (vivo && mudou) setAlteradaFora(true); });
+    return () => { vivo = false; };
+  }, [adiadas.contador, rascunhoAberto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4861,6 +4873,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
           <div className="flex flex-wrap items-center justify-between gap-2" style={{ maxWidth: 1320, margin: "0 auto", padding: "12px 26px" }}>
             <span role="status">{confirmandoCadastro ? "Aguardando confirmação do cadastro…" : tentativaCadastro.current ? "Confirmação do cadastro pendente" : `${alterados.length} ${alterados.length === 1 ? "alteração não salva" : "alterações não salvas"} no cadastro`}</span>
             {erroCadastro && <span role="alert">{erroCadastro}</span>}
+            {alteradaFora && !tentativaCadastro.current && <span role="status">Outra pessoa alterou esta ficha enquanto você editava. Ao salvar, campos diferentes são combinados; se a mesma informação mudou dos dois lados, a alteração vai para Pendências para você escolher.</span>}
             <div className="flex gap-2">
               <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); } })}>Descartar</button>
               <button className="btn btn-primario" style={{ background: "var(--primary-3)", borderColor: "var(--primary-3)" }} disabled={confirmandoCadastro || (tentativaCadastro.current ? !tentativaCadastro.current.podeRetentar() : !sujo)} onClick={salvar}><Check size={16} />{confirmandoCadastro ? "Confirmando…" : tentativaCadastro.current ? "Confirmar mesmo pedido" : "Salvar alterações"}</button>

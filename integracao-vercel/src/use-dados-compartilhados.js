@@ -20,7 +20,7 @@ import {metasLocaisParaCompartilhar} from './metas-identidade.js';
 import {gruposDeLeituraDaIntencao,escopoDaIntencao,tabelasCompletasDoEscopo} from './leitura-intencoes.js';
 import {dispensaReleituraCompleta} from './releitura-periodica.js';
 import {acumularAviso,planejarAvisos,escopoDasMetas,fichasDoAviso} from './avisos-registros.js';
-import {definirAdiadas,registrarAdiadas,JANELA_PROPRIA_MS} from './atualizacoes-adiadas.js';
+import {definirAdiadas,registrarAdiadas,JANELA_PROPRIA_MS,fichaMudouNoServidor} from './atualizacoes-adiadas.js';
 import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
@@ -650,7 +650,17 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   };
   useEffect(()=>{
     // A queue pass or opening may be running: wait a few seconds for it.
-    registrarAdiadas({aplicar:async()=>{for(let i=0;i<20&&(busy.current||opening.current);i++)await new Promise(r=>setTimeout(r,250));return processarAvisos({forcar:true});}});
+    // SYNC-C8: an open file with a draft is compared with the server without
+    // replacing the screen. A queued edit of this file means the difference
+    // may be this device's own write: say nothing.
+    const conferirFicha=async ficha=>{
+      if(!ficha||!server.current||!temSessao()||!temConexao())return false;
+      const propria=(diario.current?.itens()||[]).some(i=>!['confirmado','substituido','dispensado'].includes(i.estado)&&(i.original?.intencao?.edicoes||[]).some(e=>e.colecao==='processos'&&e.id===ficha.id));
+      if(propria)return false;
+      const gen=generation.current,base=server.current.base,carga=await lerFichaCliente(ficha,{permitirAusente:true});
+      return gen===generation.current&&base===server.current?.base&&fichaMudouNoServidor(base,carga,ficha);
+    };
+    registrarAdiadas({conferirFicha,aplicar:async()=>{for(let i=0;i<20&&(busy.current||opening.current);i++)await new Promise(r=>setTimeout(r,250));return processarAvisos({forcar:true});}});
     // C5: transient/session items become eligible again on these signals; the
     // queue (retomarTransitorias, A1) never touches items that need review.
     const sessaoInvalida=()=>typeof sessaoCompartilhada.estadoSessao==='function'&&sessaoCompartilhada.estadoSessao()==='invalida';

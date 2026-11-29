@@ -64,3 +64,28 @@ export function camposMetaAlterados(antes,depois){
  return rotulos;
 }
 export const listaEmPortugues=itens=>itens.length<2?itens.join(''):`${itens.slice(0,-1).join(', ')} e ${itens.at(-1)}`;
+
+// SYNC-C8: a ficha lida agora no servidor difere da base com que esta tela foi
+// montada? Compara só as linhas da própria ficha (Financeiro e complemento),
+// nas colunas presentes nas duas leituras; número e texto numérico iguais
+// não contam como mudança.
+const mesmoValor=(a,b)=>{
+ if(String(a??'')===String(b??''))return true;
+ const x=Number(a),y=Number(b);
+ return a!==''&&b!==''&&a!=null&&b!=null&&Number.isFinite(x)&&Number.isFinite(y)&&x===y;
+};
+export function fichaMudouNoServidor(base,carga,ficha){
+ if(!base||!carga||!ficha)return false;
+ const refs=new Set([ficha.financeiroRef,...(carga.clientes||[]).map(c=>c.id)].filter(v=>v!=null).map(String));
+ const ids=new Set([ficha.id,...(carga.complementos||[]).map(e=>e.registro_id)].filter(v=>v!=null).map(String));
+ const clientesAntes=(base.fin_receb_clientes||[]).filter(c=>refs.has(String(c.id)));
+ const complementosAntes=(base.integracao_moradores||[]).filter(e=>ids.has(String(e.registro_id)));
+ if(carga.indisponivel)return clientesAntes.length+complementosAntes.length>0;
+ for(const c of carga.clientes||[]){
+  const a=clientesAntes.find(x=>String(x.id)===String(c.id));
+  if(!a)return true;
+  if(Object.keys(c).some(k=>Object.hasOwn(a,k)&&!mesmoValor(a[k],c[k])))return true;
+ }
+ if((carga.complementos||[]).length!==complementosAntes.length)return true;
+ return (carga.complementos||[]).some(e=>{const a=complementosAntes.find(x=>String(x.registro_id)===String(e.registro_id));return !a||!igualSemantico(a.dados??null,e.dados??null);});
+}
