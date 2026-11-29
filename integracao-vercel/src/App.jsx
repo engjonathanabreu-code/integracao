@@ -15,6 +15,7 @@ import PlanejamentoMetas from './PlanejamentoMetas.jsx';
 import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
+import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
 import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
@@ -3708,10 +3709,12 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
 
 function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
   const colunas = [...ETAPAS.map((e, i) => ({ id: e.id, nome: e.nome, i })), { id: "fim", nome: "Unidade pronta", i: TOTAL }];
+  const [mostrados, setMostrados] = useState({});
   return (
     <div className="quadro">
       {colunas.map((c) => {
         const itens = ps.filter((p) => p.etapa === c.i);
+        const { visiveis, restantes } = cartoesDaColuna(itens, mostrados[c.i]);
         return (
           <div key={c.i} className="quadro-col" style={{ display: "flex", flexDirection: "column" }}>
             <div className="flex items-center justify-between gap-2">
@@ -3721,7 +3724,7 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
               </span>
               <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{itens.length}</span>
             </div>
-            {itens.map((p) => {
+            {visiveis.map((p) => {
               const pend = pendencias(db, p).length;
               return (
                 <button key={p.id} className="cartao" onClick={() => ir({ pag: "processo", id: p.id })}>
@@ -3730,6 +3733,7 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
                 </button>
               );
             })}
+            {restantes > 0 && <button type="button" className="btn btn-sm" style={{ marginTop: 8, width: "100%" }} onClick={() => setMostrados((x) => ({ ...x, [c.i]: proximoLoteQuadro(x[c.i]) }))}>Ver mais {Math.min(restantes, LOTE_QUADRO_ETAPAS)} (faltam {restantes})</button>}
             {!itens.length && <div style={{ fontSize: 13, color: "var(--muted)", padding: "12px 2px 4px" }}>Nenhum morador</div>}
                     <div style={{ marginTop: "auto", paddingTop: 12 }}><BotaoArquivo colecao="processos" remessaId={remessaId} nucleoId={nucleoId} etapaCliente={c.i} /></div>
           </div>
