@@ -7,7 +7,7 @@ import {selecionarArquivosDaEdicao,arquivosDaIntencao} from './arquivos-intencoe
 import {remapearIdentidades as remap} from './aliases-tipados.js';
 import {separarCriacoesPendentes,recuperarCorDeAgenda,mensagemRejeicao} from './recuperacao-sincronizacao.js';
 import {temConexao} from './conexao-rede.js';
-import {criarConfirmacoesMutacoes,erroConfirmacao,alteracoesConfirmadas,verificarReleituraNotificacoesLegadas,emSegundoPlano} from './confirmacao-mutacoes.js';
+import {criarConfirmacoesMutacoes,erroConfirmacao,alteracoesConfirmadas,verificarReleituraNotificacoesLegadas,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO} from './confirmacao-mutacoes.js';
 import {erroConcorrencia} from './concorrencia.js';
 import {conciliarMaisRecentes as conciliarEdicoes,atualizarAutomaticamente as atualizarComRascunho,preservarRegistrosAusentes,separarReservasConflitantes} from './conciliacao-automatica.js';
 import {rejeicaoDefinitiva} from './atualizacao-rascunho.js';
@@ -54,7 +54,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const [summaryReady,setSummaryReady]=useState(false),[summaryError,setSummaryError]=useState('');
   const summaryJob=useRef(null);
   const attempt=useRef(null),lastRefresh=useRef(0);
-  const confirmacoes=useRef(null),gravacoesLocais=useRef(0),[avisoSessao,setAvisoSessao]=useState('');
+  const confirmacoes=useRef(null),gravacoesLocais=useRef(0),ultimaGravacaoLocal=useRef(null),[avisoSessao,setAvisoSessao]=useState('');
   // A timed-out confirmation is reported as background work only while its
   // queued intention does not require review.
   const exigeRevisao=id=>{const item=(diario.current?.itens()||[]).find(i=>(i.original?.intencao?.edicoes||[]).some(e=>e.colecao==='auditoria'&&e.id===id));return !!item&&requerRevisaoFila(item);};
@@ -506,6 +506,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const gen=generation.current;gravacoesLocais.current++;
       // "Guardadas neste aparelho" only after the IndexedDB write resolves.
       let gravacao;try{gravacao=diario.current.adicionar(antes,next,selecionarArquivosDaEdicao(extrairIntencao(antes,next),capturarArquivos()));}catch(e){gravacoesLocais.current--;throw e;}
+      ultimaGravacaoLocal.current=Promise.resolve(gravacao).then(()=>true,()=>false);
       Promise.resolve(gravacao).then(()=>{gravacoesLocais.current--;if(gen===generation.current&&!gravacoesLocais.current)setStatus(s=>s==='Guardando alterações neste aparelho…'?'Alterações guardadas neste aparelho; aguardando confirmação.':s);},
           e=>{gravacoesLocais.current--;if(gen===generation.current){setError('Não foi possível guardar a alteração. Baixe uma cópia antes de sair.');setStatus('Alteração ainda não persistida');rejeitarConfirmacoes(e.message,'PERSISTENCIA_LOCAL',e);}});
     }
@@ -513,7 +514,10 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     clearTimeout(timer.current);timer.current=setTimeout(flush,250);
   };
   const mutateConfirmed=async(fn,entry,{permitirOffline=false,retomarTransporteCadastro=false}={})=>{
-    if(!current.current||!server.current||!actor.current||!temSessao())throw erroConfirmacao('Entre em uma sessão conectada para salvar.','SESSAO_ENCERRADA');
+    // SYNC-M11: forms that accept offline saving (permitirOffline) also queue
+    // without a session (offline login); the queue sends after a connected login.
+    const semSessaoAceita=()=>permitirOffline&&usarDiario;
+    if(!current.current||!server.current||!actor.current||!temSessao()&&!semSessaoAceita())throw erroConfirmacao('Entre em uma sessão conectada para salvar.','SESSAO_ENCERRADA');
     if(!permitirOffline&&!temConexao())throw erroConfirmacao('Conecte-se para salvar. O texto digitado deve permanecer aberto para tentar novamente.','SEM_CONEXAO');
     if(revisao.current)throw erroConfirmacao('Revise as alterações concorrentes antes de salvar.','CONFLITO_EDICAO');
     const antes=copy(current.current);
@@ -527,8 +531,20 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       catch(e) { throw Object.assign(erroConfirmacao(e.message,e.code||"VALIDACAO_LOCAL",e),{naoEnviada:true}); }
     },identificada);
     const primeira=jaAplicada?null:confirmacoes.current.aguardar(identificada.id,antes,current.current);
+    const gravada=jaAplicada||!usarDiario?null:ultimaGravacaoLocal.current;
     const acompanhar=async(repetir=false)=>{
       try{
+        // SYNC-M10/M11: without connection or session nothing confirms now. Once
+        // the intention is durable in the queue, report background work at once
+        // instead of holding the form for the 45 s timeout; a failed local write
+        // still surfaces through the pending confirmation (PERSISTENCIA_LOCAL).
+        // Resuming the same request still requires a session and a connection.
+        if(!repetir&&gen===generation.current&&actor.current&&primeira&&gravada&&semSessaoAceita()&&(!temSessao()||!temConexao())){
+          if(!await gravada)return await primeira;
+          primeira.catch(()=>{});
+          throw Object.assign(erroConfirmacao(MENSAGEM_SEGUNDO_PLANO,'CONFIRMACAO_SEGUNDO_PLANO'),{segundoPlano:true});
+        }
+        if(repetir&&gen===generation.current&&semSessaoAceita()&&!temSessao())throw erroConfirmacao('Entre conectado nesta conta para enviar. A alteração continua guardada neste aparelho.','SESSAO_ENCERRADA');
         if(gen!==generation.current||!actor.current||!temSessao())throw erroConfirmacao('A sessão mudou. Reabra o registro para conferir a gravação.','SESSAO_ALTERADA');
         if(repetir&&!confirmacoes.current.confirmada(identificada.id)){
           if(!temConexao())throw erroConfirmacao('Sem conexão para confirmar a tentativa anterior. O rascunho continua preservado.','SEM_CONEXAO');
