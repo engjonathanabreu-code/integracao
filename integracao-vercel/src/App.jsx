@@ -6,6 +6,7 @@ import {acaoPermitida} from './permissoes-contrato.js';
 import {INSTRUCAO_RESIDENCIA_SEIS_MESES, regrasResidenciaPadrao, avaliarPrazoResidencia, limiteResidencia, diaReferenciaResidencia} from './prazo-residencia.js';
 import {empresaDoMunicipio, timbradoDoMunicipio, prepararEmpresaMunicipal} from './empresa-municipio.js';
 import {pessoasDocumentais, destinoDocumento, linhaDocumentalAtual, pessoasParaIA} from './documentos-pessoas.js';
+import { anotarSugestoesIA, resumoSugestoesIA, contagemSugestoesIA } from './documentos-ia-registro.js';
 import {documentoPorDeclarante,opcoesDeclaracao} from './declarantes-comerciais.js';
 import {documentoComBloqueio,pendenciasDocumento,unirPendencias,assinantesDocumento} from './documentos-bloqueio.js';
 import {registrarVerificacaoHumana,documentoMaisRecente} from './documentos-verificacao-humana.js';
@@ -2432,6 +2433,7 @@ function ListaHistorico({ itens, vazio }) {
           <span style={{ color: "var(--muted)", fontSize: 13 }}>{dataHoraBR(a.data)}</span>
           <span>
             <strong style={{ fontWeight: 650 }}>{a.acao}</strong>{a.detalhe ? <span style={{ color: "var(--muted)" }}>. {a.detalhe}</span> : null}
+            {Array.isArray(a.camposIA) && a.camposIA.length > 0 && <details style={{ fontSize: 12.5, color: "var(--muted)" }}><summary>Campos sugeridos pela IA ({a.camposIA.length})</summary><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{a.camposIA.map((c, i) => <li key={i}>{c.campo}: {c.resultado === "aceito" ? "aceito" : c.resultado === "editado" ? "editado" : "recusado"}. Antes “{c.anterior || "vazio"}”, IA “{c.sugerido || "vazio"}”, salvo “{c.aceito || "vazio"}”.</li>)}</ul></details>}
             <span style={{ display: "block", fontSize: 12.5, color: "var(--muted)" }}>{a.usuario}{a.papel ? `, ${a.papel}` : ""}</span>
           </span>
         </li>
@@ -4671,6 +4673,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     setRascunho(proximo);
   },[p]); // eslint-disable-line react-hooks/exhaustive-deps
   const [iaPaths, setIaPaths] = useState([]);
+  const iaSugestoes = useRef({});
   const [modal, setModal] = useState(null);
 
   const tentativaCadastro = useRef(null), enviandoCadastro = useRef(false), fichaAtual = useRef(p);
@@ -4700,7 +4703,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         baseFormulario.current = { ...extrair(ficha), codigo: ficha.codigo };
         setRascunho(baseFormulario.current);
       }
-      setIaPaths([]);
+      setIaPaths([]); iaSugestoes.current = {};
       setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
     } catch (e) {
       // Still queued and not in review: keep the same request, without an error.
@@ -4742,6 +4745,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     const novoNumero = alteracaoCodigo?.numeroCliente;
     const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
+    // IA-C4: cada campo sugerido pela IA vai ao histórico com o valor anterior, o sugerido e o aceito.
+    const camposIA = resumoSugestoesIA(iaSugestoes.current, (path) => getPath(rascunho, path));
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
     tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
       const q = d.processos.find((x) => x.id === p.id);
@@ -4759,7 +4764,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       q.qualificacao = atualizarQualificacao(q, usuario);
       if (vincular) d.nucleos.find((x) => x.id === nucleoSel.id).remessaId = rascunho.remessaId;
       return d;
-    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}` }, { permitirOffline: true, retomarTransporteCadastro: true }));
+    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${camposIA.length ? `. ${contagemSugestoesIA(camposIA)}` : viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}`, ...(camposIA.length ? { camposIA } : {}) }, { permitirOffline: true, retomarTransporteCadastro: true }));
     await confirmarCadastro();
   };
   const aplicarIA = (linhas) => {
@@ -4768,6 +4773,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     setObservacaoPendente(false);
     setRascunho((rr) => { const c = clone(rr); linhas.forEach((l) => { const atual = linhaDocumentalAtual(l, c); if (atual) setPath(c, atual.path, atual.sugerido); }); return c; });
     setIaPaths((a) => Array.from(new Set([...a, ...linhas.map((l) => l.path)])));
+    iaSugestoes.current = anotarSugestoesIA(iaSugestoes.current, linhas.map((l) => linhaDocumentalAtual(l, rascunho)).filter(Boolean));
     mutar((d) => d, "Sugestões da IA levadas ao cadastro para revisão", { processoId: p.id, remessaId: p.remessaId, detalhe: `${linhas.length} campo(s)` });
     setAba("cadastro");
     setToast(`${linhas.length} ${linhas.length === 1 ? "campo preenchido" : "campos preenchidos"}. Revise os destaques e salve.`);
