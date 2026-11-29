@@ -20,6 +20,7 @@ import {destinatariosPedidoConclusao} from './metas-avisos.js';
 import {secaoRecolhida,progressoFichaContrato,cepDoNucleo} from './ficha-progresso.js';
 import {textoBarraCadastro,textoCadastroSalvo,ESPERA_SALVAMENTO_AUTOMATICO_MS,podeSalvarSozinho,rascunhoAposSalvar} from './ficha-salvamento.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
+import {checklistModeloMeta} from './metas-checklist-modelo.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
 import ArquivoMetas from './ArquivoMetas.jsx';
 import Mailing from './Mailing.jsx';
@@ -10871,6 +10872,9 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   };
   const [erroDev, setErroDev] = useState("");
   const addItemChecklist = () => setF((x) => (x.checklistItens.some((y) => !y.titulo.trim()) ? x : { ...x, checklistItens: [...x.checklistItens, { id: uid("c"), titulo: "", concluido: false }] }));
+  // USO-M6: checklist vazio ganha como modelo o da meta mais recente do mesmo tipo.
+  const modeloChecklist = f.checklistItens.some((x) => x.titulo.trim()) ? null : checklistModeloMeta(db.metas, { titulo: f.titulo, setor: f.setor, associacao_tipo: f.associacao_tipo, devolutiva: f.devolutiva, excluirId: meta?.id });
+  const usarModeloChecklist = () => setF((x) => ({ ...x, checklistItens: modeloChecklist.itens.map((titulo) => ({ id: uid("c"), titulo, concluido: false })) }));
   const erros = [];
   if (f.titulo.trim().length < 3) erros.push("Informe o título da meta");
   if (!f.responsaveis.length) erros.push("Selecione ao menos um responsável");
@@ -11031,6 +11035,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
             </div>
           ))}
           <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={addItemChecklist}><Plus size={14} />Adicionar item</button>
+          {modeloChecklist && <button className="btn btn-sm" style={{ marginTop: 8, marginLeft: 8 }} onClick={usarModeloChecklist} title={`Meta de ${modeloChecklist.motivo}. Os itens entram desmarcados e podem ser editados antes de salvar.`}><Copy size={14} />Usar o checklist de “{modeloChecklist.titulo}” ({modeloChecklist.itens.length} {modeloChecklist.itens.length === 1 ? "item" : "itens"})</button>}
           <div className="ajuda">Marque os que já estão feitos. O Enter cria o próximo item.</div>
         </div>
         <div><label className="rot" htmlFor="mts">Semana</label><input id="mts" type="date" className="inp" value={f.semana_inicio} onChange={(e) => set("semana_inicio", e.target.value)} />{semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) !== f.semana_inicio && <div className="ajuda">A semana começa na segunda-feira: será gravada como {dataBR(semanaAoSalvar(f.semana_inicio, meta?.semana_inicio))}.</div>}</div>
