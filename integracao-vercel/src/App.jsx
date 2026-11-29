@@ -4679,6 +4679,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [confirmandoCadastro, setConfirmandoCadastro] = useState(false);
   const [erroCadastro, setErroCadastro] = useState("");
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
+  // Conflito no mesmo campo: lista os campos e guarda, por campo, qual valor fica (meu ou o atual).
+  const [conflitosCadastro, setConflitosCadastro] = useState([]); const escolhasCadastro = useRef({});
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4701,13 +4703,15 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         baseFormulario.current = { ...extrair(ficha), codigo: ficha.codigo };
         setRascunho(baseFormulario.current);
       }
-      setIaPaths([]);
+      setIaPaths([]); escolhasCadastro.current = {}; setConflitosCadastro([]);
       setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
     } catch (e) {
       // Still queued and not in review: keep the same request, without an error.
       if (emSegundoPlano(e)) { setErroCadastro(""); setToast(MENSAGEM_SEGUNDO_PLANO); return; }
       const naoEnviada=tentativaCadastro.current.naoEnviada();
       if (naoEnviada) tentativaCadastro.current = null;
+      const conflitos = e?.conflitosFicha || e?.cause?.conflitosFicha;
+      if (conflitos?.length) { setConflitosCadastro(conflitos); setTimeout(() => document.querySelector(".conflitos-ficha")?.scrollIntoView?.({ block: "center" }), 0); }
       setErroCadastro(naoEnviada ? e.message : `${e.message} Confira Pendências de sincronização ou confirme este mesmo pedido.`);
     } finally {
       enviandoCadastro.current = false;
@@ -4748,12 +4752,13 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
+    const escolhas = escolhasCadastro.current;
     tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
       const q = d.processos.find((x) => x.id === p.id);
       if (!q) throw new Error("Este cadastro está indisponível. Reabra a ficha.");
       const remoto = { ...extrair(q), codigo: q.codigo };
-      const { dados, conflitos } = conciliarEdicoes(baseFormulario.current, rascunho, remoto);
-      if (conflitos.length) throw new Error("A ficha mudou nos mesmos campos. Confira os valores atuais antes de salvar.");
+      const { dados, conflitos } = conciliarEdicoes(baseFormulario.current, rascunho, remoto, escolhas);
+      if (conflitos.length) throw Object.assign(new Error(`A ficha mudou nos mesmos campos (${conflitos.length}). Escolha abaixo qual valor fica em cada um.`), { conflitosFicha: conflitos });
       SECOES.forEach(k => { q[k] = dados[k]; });
       if (novoCodigo) {
         const erro = erroCodigoMorador(novoCodigo, d.processos, p);
@@ -4813,6 +4818,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         ]} />
       </div>
 
+      {conflitosCadastro.length > 0 && <div className="card conflitos-ficha" style={{ marginTop: 16, overflow: "hidden" }}><RevisaoConcorrencia conflitos={conflitosCadastro} dados={rascunho} rotular={(c) => rotuloCaminho(c.caminho.join("."), [...defs, ...CONFRONTANTES])} resolver={async (novas) => { escolhasCadastro.current = { ...escolhasCadastro.current, ...novas }; setConflitosCadastro([]); setErroCadastro(""); await salvar(); }} /></div>}
       <div className="layout-proc" style={{ marginTop: 16 }}>
         <div>
           <div className="abas abas-destaque" role="tablist" style={{ marginBottom: 16 }}>
@@ -4867,7 +4873,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
             <span role="status">{confirmandoCadastro ? "Aguardando confirmação do cadastro…" : tentativaCadastro.current ? "Confirmação do cadastro pendente" : `${alterados.length} ${alterados.length === 1 ? "alteração não salva" : "alterações não salvas"} no cadastro`}</span>
             {erroCadastro && <span role="alert">{erroCadastro}</span>}
             <div className="flex gap-2">
-              <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); } })}>Descartar</button>
+              <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); escolhasCadastro.current = {}; setConflitosCadastro([]); } })}>Descartar</button>
               <button className="btn btn-primario" style={{ background: "var(--primary-3)", borderColor: "var(--primary-3)" }} disabled={confirmandoCadastro || (tentativaCadastro.current ? !tentativaCadastro.current.podeRetentar() : !sujo)} onClick={salvar}><Check size={16} />{confirmandoCadastro ? "Confirmando…" : tentativaCadastro.current ? "Confirmar mesmo pedido" : "Salvar alterações"}</button>
             </div>
           </div>
