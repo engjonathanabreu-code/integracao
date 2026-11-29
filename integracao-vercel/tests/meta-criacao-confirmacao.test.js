@@ -3,25 +3,25 @@ import {semanaAoSalvar} from '../src/metas-semana.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {transformSync} from 'esbuild';
-import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados} from '../src/confirmacao-criacao-meta.js';
+import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta} from '../src/confirmacao-criacao-meta.js';
 import {errosVisiveisMeta} from '../src/interface-regras.js';
 import {diaCivilEvento} from '../src/calendario-ocorrencias.js';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const code=source.slice(source.indexOf('function ModalMetaERP('),source.indexOf('function ModalDetalheMeta('));
 const compiled=transformSync(code,{loader:'jsx',jsx:'transform'}).code;
-function harness(){
+function harness({meta=null}={}){
  const states=[],refs=[];let si=0,ri=0,seq=0;
- const c={db:{metas:[],usuarios:[],setoresMeta:[]},toasts:[],closed:0,requests:[],creations:0,retries:0,extras:[]};
+ const c={db:{metas:meta?[structuredClone(meta)]:[],usuarios:[],setoresMeta:[]},toasts:[],closed:0,requests:[],creations:0,retries:0,extras:[]};
  const wait=()=>new Promise((resolve,reject)=>c.requests.push({resolve,reject}));
  const mutar=()=>{throw Error('Produção não deve usar mutação otimista');};
  mutar.confirmado=(fn,acao,extra)=>{c.creations++;c.extras.push(extra);c.db=fn(structuredClone(c.db));return wait();};
  const empty=()=>null;
- const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
+ const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
  useState:initial=>{const n=si++;if(!(n in states)){states[n]=typeof initial==='function'?initial():initial;if(n===0)states[n]={...states[n],titulo:'Meta teste',responsaveis:['destinatario']};}return [states[n],v=>states[n]=typeof v==='function'?v(states[n]):v];},useRef:initial=>refs[ri++]??(refs[ri-1]={current:initial}),
  semanaISO:()=> '2026-11-16',semanaAoSalvar,prazoSugeridoMeta:()=>'2026-11-30',podeUsarAgentes:()=>false,uid:()=>String(++seq),dataBR:String,rotuloAssociacao:()=>'',registrarHistoricoMeta:()=>{},novaNotificacao:()=>{},
- Modal:empty,Plus:empty,Trash2:empty,SeletorIcone:empty,sugerirIcone:()=>'',META_STATUS:[],ASSOC_TIPOS:[],setoresUnicos:()=>[]};
+ Modal:empty,BuscaItem:empty,Plus:empty,Trash2:empty,SeletorIcone:empty,sugerirIcone:()=>'',META_STATUS:[],ASSOC_TIPOS:[],setoresUnicos:()=>[]};
  const Component=new Function('deps',`const {${Object.keys(deps)}}=deps;${compiled};return ModalMetaERP;`)(deps);
- c.render=()=>{si=0;ri=0;return Component({db:c.db,meta:null,usuario:{id:'autor',nome:'Teste'},mutar,setToast:x=>c.toasts.push(x),onFechar:()=>c.closed++});};
+ c.render=()=>{si=0;ri=0;return Component({db:c.db,meta,usuario:{id:'autor',nome:'Teste'},mutar,setToast:x=>c.toasts.push(x),onFechar:()=>c.closed++});};
  c.save=()=>c.render().props.rodape.props.children[1].props.onClick();
  c.estados=states;
  c.reject=()=>{const e=Error('Sem confirmação');e.retentarConfirmacao=()=>{c.retries++;return wait();};c.requests.shift().reject(e);};
@@ -100,4 +100,18 @@ test('COD-M4: falha antes do envio libera o formulário e a nova tentativa usa o
 test('COD-M4: falha depois do envio continua travada no mesmo pedido',async()=>{
  const c=harness(),p=c.save();await Promise.resolve();c.reject();await p;
  const view=c.render();assert.equal(acharTipo(view,'fieldset').props.disabled,true);
+});
+
+const metaNucleo=()=>({id:'m1',titulo:'Meta teste',observacoes:'',semana_inicio:'2026-11-16',prazo:'2026-11-30',status:'Em andamento',setor:'',associacao_tipo:'nucleo',associacao_id:'n1',nucleos:['n1'],responsaveis:['destinatario'],icone:'',checklist:[],historico:[],arquivos:[],devolutiva:null});
+test('COD-M8: meta que deixa de ser do núcleo some da lista de núcleos',async()=>{
+ const c=harness({meta:metaNucleo()});c.render();
+ c.estados[0]={...c.estados[0],associacao_tipo:'avulsa',associacao_id:''};
+ const p=c.save();await Promise.resolve();c.requests.shift().resolve();await p;
+ assert.equal(c.db.metas[0].associacao_tipo,'avulsa');assert.deepEqual(c.db.metas[0].nucleos,[]);
+});
+test('COD-M8: trocar de núcleo deixa só o núcleo novo',async()=>{
+ const c=harness({meta:metaNucleo()});c.render();
+ c.estados[0]={...c.estados[0],associacao_id:'n2'};
+ const p=c.save();await Promise.resolve();c.requests.shift().resolve();await p;
+ assert.deepEqual(c.db.metas[0].nucleos,['n2']);
 });
