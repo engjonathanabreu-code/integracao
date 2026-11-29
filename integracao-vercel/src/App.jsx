@@ -15,7 +15,7 @@ import PlanejamentoMetas from './PlanejamentoMetas.jsx';
 import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
-import {atrasadasForaDaSemana} from './metas-tela-inicial.js';
+import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -7745,10 +7745,11 @@ function desempenhoGeral(db) {
   };
 }
 
-function Indicador({ titulo, valor, antes, sufixo, alerta }) {
+function Indicador({ titulo, valor, antes, sufixo, alerta, onClick, ativo }) {
   const delta = antes === undefined ? null : valor - antes;
+  const Caixa = onClick ? "button" : "div";
   return (
-    <div className="indicador">
+    <Caixa className={`indicador${onClick ? " indicador-botao" : ""}`} {...(onClick ? { type: "button", onClick, "aria-pressed": !!ativo, title: ativo ? "Mostrar todas as metas" : `Mostrar só: ${titulo}` } : {})}>
       <span className="indicador-titulo">{titulo}</span>
       <span className="indicador-valor" style={alerta ? { color: "var(--danger)" } : undefined}>{valor}{sufixo ? <span style={{ fontSize: 14, fontWeight: 600, color: "var(--muted)" }}> {sufixo}</span> : null}</span>
       {delta !== null && (
@@ -7757,7 +7758,7 @@ function Indicador({ titulo, valor, antes, sufixo, alerta }) {
           {delta === 0 ? "igual aos 30 dias anteriores" : `${delta > 0 ? "+" : ""}${delta} em relação aos 30 dias anteriores`}
         </span>
       )}
-    </div>
+    </Caixa>
   );
 }
 function GraficoSemanas({ semanas, rotulo, cor = "var(--primary-3)" }) {
@@ -11282,6 +11283,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const [colaborador, setColaborador] = useState(null);
   const [compacto, setCompacto] = useState(true);
   const [mostrarSemMetas, setMostrarSemMetas] = useState(false);
+  const [filtroIndicador, setFiltroIndicador] = useState("");
   const hoje = diaCivilEvento(new Date());
   const gerencia = gerenciaMetas(usuario);
   const todasVisiveis = (db.metas || []).filter((m) => podeVerMeta(m, usuario));
@@ -11292,6 +11294,9 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const ativas = visiveis.filter((m) => !["Concluído", "Cancelado"].includes(m.status));
   const atrasadas = ativas.filter((m) => m.prazo && m.prazo < hoje);
   const atrasadasAnteriores = atrasadasForaDaSemana(atrasadas, daSemana);
+  const aguardandoAprovacao = ativas.filter(vePendenteAprovacao);
+  const noIndicador = (m) => metaNoIndicador(m, filtroIndicador, hoje);
+  const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
   const abrir = (m) => setDetalhe(m.id);
@@ -11374,15 +11379,17 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
       {tela === "home" && !colaborador && (
         <>
           <div className="grade-indicadores" style={{ marginBottom: 14 }}>
-            <Indicador titulo="Metas da semana" valor={daSemana.length} />
-            <Indicador titulo="Metas ativas" valor={ativas.length} />
-            <Indicador titulo="Em atraso" valor={atrasadas.length} alerta={atrasadas.length > 0} />
+            <Indicador titulo="Metas da semana" valor={daSemana.length} onClick={() => setFiltroIndicador("")} ativo={!filtroIndicador} />
+            <Indicador titulo="Metas ativas" valor={ativas.length} onClick={() => alternarIndicador("ativas")} ativo={filtroIndicador === "ativas"} />
+            <Indicador titulo="Em atraso" valor={atrasadas.length} alerta={atrasadas.length > 0} onClick={() => alternarIndicador("atrasadas")} ativo={filtroIndicador === "atrasadas"} />
+            <Indicador titulo="Aguardando aprovação" valor={aguardandoAprovacao.length} onClick={() => alternarIndicador("aprovacao")} ativo={filtroIndicador === "aprovacao"} />
           </div>
+          {filtroIndicador && <p className="ajuda" role="status" style={{ margin: "-6px 0 12px" }}>Mostrando só: {ROTULOS_INDICADOR_META[filtroIndicador]}. Toque de novo no indicador para ver todas.</p>}
           <Secao titulo="Semana selecionada" nota="Controle semanal de metas. Os prazos individuais continuam visíveis dentro de cada card.">
-            {daSemana.length ? <MetasAgrupadas metas={daSemana} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
+            {daSemana.filter(noIndicador).length ? <MetasAgrupadas metas={daSemana.filter(noIndicador)} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{daSemana.length ? `Nenhuma meta desta semana em ${ROTULOS_INDICADOR_META[filtroIndicador]}.` : buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
           </Secao>
           <Secao titulo="Metas atrasadas" nota={`Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.${atrasadas.length > atrasadasAnteriores.length ? ` ${atrasadas.length - atrasadasAnteriores.length} atrasada(s) da semana selecionada aparece(m) só em Semana selecionada.` : ""}`}>
-            {atrasadasAnteriores.length ? <MetasAgrupadas metas={atrasadasAnteriores} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
+            {atrasadasAnteriores.filter(noIndicador).length ? <MetasAgrupadas metas={atrasadasAnteriores.filter(noIndicador)} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
           </Secao>
           <h3 style={{ fontSize: 17, margin: "18px 0 10px" }}>Colaboradores</h3>
           <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))" }}>

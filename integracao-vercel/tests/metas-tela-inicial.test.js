@@ -19,5 +19,35 @@ test('VIZ-M6: meta vencida da semana selecionada não se repete na seção de at
 test('VIZ-M6: o indicador Em atraso continua contando todas as atrasadas; a seção usa a lista sem repetição', () => {
   assert.match(pagina, /const atrasadasAnteriores = atrasadasForaDaSemana\(atrasadas, daSemana\);/);
   assert.match(pagina, /<Indicador titulo="Em atraso" valor=\{atrasadas\.length\}/);
-  assert.match(pagina, /<MetasAgrupadas metas=\{atrasadasAnteriores\}/);
+  assert.match(pagina, /<MetasAgrupadas metas=\{atrasadasAnteriores[.}]/);
+});
+
+test('VIZ-M5: indicadores filtram por ativas, atrasadas e aguardando aprovação', async () => {
+  const { metaNoIndicador, ROTULOS_INDICADOR_META } = await import('../src/metas-tela-inicial.js');
+  const hoje = '2026-11-25';
+  const metas = [
+    { id: 'andamento', status: 'Em andamento', prazo: '2026-12-01' },
+    { id: 'vencida', status: 'Em andamento', prazo: '2026-11-24' },
+    { id: 'aprovacao-vencida', status: 'Aguardando aprovação', prazo: '2026-11-01' },
+    { id: 'aprovacao', status: 'Aguardando aprovação', prazo: '' },
+    { id: 'concluida-vencida', status: 'Concluído', prazo: '2026-10-01' },
+    { id: 'cancelada', status: 'Cancelado', prazo: '2026-10-01' },
+    { id: 'vence-hoje', status: 'Em andamento', prazo: hoje },
+  ];
+  const ids = f => metas.filter(m => metaNoIndicador(m, f, hoje)).map(m => m.id);
+  assert.equal(ids('').length, metas.length);
+  assert.equal(ids('desconhecido').length, metas.length);
+  assert.deepEqual(ids('ativas'), ['andamento', 'vencida', 'aprovacao-vencida', 'aprovacao', 'vence-hoje']);
+  assert.deepEqual(ids('atrasadas'), ['vencida', 'aprovacao-vencida']);
+  assert.deepEqual(ids('aprovacao'), ['aprovacao-vencida', 'aprovacao']);
+  assert.equal(ROTULOS_INDICADOR_META.aprovacao, 'Aguardando aprovação');
+});
+
+test('VIZ-M5: os quatro indicadores do topo são botões e filtram as duas seções', () => {
+  for (const titulo of ['Metas da semana', 'Metas ativas', 'Em atraso', 'Aguardando aprovação']) assert.match(pagina, new RegExp(`<Indicador titulo="${titulo}"[^\\n]*onClick=`));
+  assert.match(pagina, /<MetasAgrupadas metas=\{daSemana\.filter\(noIndicador\)\}/);
+  assert.match(pagina, /<MetasAgrupadas metas=\{atrasadasAnteriores\.filter\(noIndicador\)\}/);
+  const indicador = fonte.slice(fonte.indexOf('function Indicador('), fonte.indexOf('function GraficoSemanas('));
+  assert.match(indicador, /"aria-pressed": !!ativo/);
+  assert.match(indicador, /const Caixa = onClick \? "button" : "div";/);
 });

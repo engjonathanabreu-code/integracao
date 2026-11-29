@@ -18,6 +18,9 @@
 .rb .pagina-metas>.cabeca{margin-bottom:12px}
 .rb .pagina-metas .grade-indicadores{gap:8px}
 .rb .pagina-metas .grade-indicadores>.card{padding:9px 12px}
+.rb .indicador-botao{font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:44px}
+.rb .indicador-botao:hover{border-color:var(--primary)}
+.rb .indicador-botao[aria-pressed="true"]{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
 .rb .metas-grupos{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
 .rb .metas-grade-continua{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;align-items:stretch}
 .rb .metas-grade-continua .meta-card{min-width:0;height:100%;border-radius:12px;box-shadow:var(--sombra);border-top:4px solid var(--meta-setor-cor)}
