@@ -2628,8 +2628,6 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
   if (!idMorador.current) { idMorador.current = uid("p"); idOperacaoMorador.current = uid("a"); }
   const perm = permissoes(usuario);
 
-  const nucleos = db.nucleos.filter((n) => n.municipioId === municipio.id && (n.remessaId === remessaId || !n.remessaId));
-  const nucleoSel = nucleoDe(db, nucleoId);
   const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup }, db.processos, (db._baseArquivo || db).processos);
 
   if (!remessas.length) {
@@ -2765,12 +2763,8 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
             </select>
           </div>
           <div style={{ gridColumn: "1 / -1" }}>
-            <label className="rot" htmlFor="mnuc">Núcleo</label>
-            <select id="mnuc" className="inp" value="" disabled title="Novos clientes entram sem núcleo. O vínculo pode ser definido posteriormente.">
-              <option value="">Sem núcleo por enquanto</option>
-              {nucleos.map((n) => <option key={n.id} value={n.id}>{nomeNucleo(n)}{n.remessaId ? "" : " (sem remessa)"}</option>)}
-            </select>
-            {nucleoSel && !nucleoSel.remessaId && <div className="ajuda">O {nucleoSel.codigo} ainda não está em remessa e será vinculado à {nomeRemessa(db, remessaDe(db, remessaId))}.</div>}
+            <span className="rot">Núcleo</span>
+            <p className="ajuda" style={{ margin: 0 }}>O morador entra sem núcleo. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha.</p>
           </div>
           <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mnomer">Nome do requerente</label><input id="mnomer" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" /></div>
           <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>

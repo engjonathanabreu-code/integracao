@@ -140,3 +140,15 @@ test('UI-C5: fechar o Novo morador pergunta antes sempre que houver algo digitad
  assert.match(passo1,/\{confirmarSaida && <ModalConfirmar \{\.\.\.confirmarSaida\} onFechar=\{\(\) => setConfirmarSaida\(null\)\} onConfirmar=\{\(\) => \{ setConfirmarSaida\(null\); descartarTudo\(\); onFechar\(\); \}\} \/>\}\n      <\/>/,'a pergunta existe no primeiro passo');
  assert.equal(morador.split('<ModalConfirmar {...confirmarSaida}').length,3,'e continua no segundo');
 });
+
+test('UI-C6: Novo morador explica em texto que o núcleo é escolhido depois, sem lista sempre bloqueada',()=>{
+ const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const passo1=morador.slice(morador.indexOf('if (passo === 1) {'),morador.indexOf('  return (\n    <Modal titulo={`Documentos de'));
+ assert.doesNotMatch(passo1,/id="mnuc"|<select[^>]*disabled/,'nenhuma lista desabilitada no lugar do núcleo');
+ assert.match(passo1,/<span className="rot">Núcleo<\/span>\n\s+<p className="ajuda" style=\{\{ margin: 0 \}\}>O morador entra sem núcleo\. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha\.<\/p>/,'a explicação aparece sem depender do mouse');
+ // A ficha tem mesmo esse campo para o vínculo posterior.
+ assert.match(trecho('function AbaCadastro(','function PaginaProcesso('),/<Campo form=\{form\} rot="Núcleo" path="nucleoId"/);
+ // O cadastro continua nascendo sem núcleo.
+ assert.match(morador,/montarMorador\(db, municipio\.id, \{ remessaId, nucleoId: acessoCRM\(usuario\)\.comercial \? "" : nucleoId,/);
+ assert.match(morador,/const \[nucleoId, setNucleoId\] = useState\(""\);/);
+});
