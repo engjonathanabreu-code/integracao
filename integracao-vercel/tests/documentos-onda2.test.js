@@ -69,3 +69,33 @@ test('DOC-C7: distrato cita a data de assinatura informada e a empresa com CNPJ'
  // A data não vem mais do último download do contrato.
  assert.doesNotMatch(fonte,/dataContrato: \(\(\) => \{ const g = \(p\.documentosGerados/);
 });
+
+// dadosDocumento real do App.jsx, com o restante da tela substituído por versões mínimas.
+import {temConjuge,ehPJ,preenchido,unidadesDe,codigoUnidade} from '../src/requisitos-moradores.js';
+export function carregarDadosDocumento(extra={}){
+ const ctx={temConjuge,ehPJ,preenchido,unidadesDe,parseNum,MESES:['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'],
+  nucleoDe:()=>({codigo:'N1'}),nomeNucleo:n=>n.codigo,municipioDe:(db,id)=>(db.municipios||[]).find(m=>m.id===id),remessaDe:()=>null,condicoesDoCliente:()=>null,empresaDoMunicipio:()=>({}),
+  temValor:o=>!!o&&Object.values(o).some(Boolean),fmtCPF:x=>x,fmtCNPJ:x=>x,dataBR:v=>String(v).slice(0,10).split('-').reverse().join('/'),
+  gerarQualificacao:()=>({texto:'Qualificação.'}),assinantesDocumento:()=>[],textoDevolucao:()=>'',textoCompromissos:()=>'',codigosUnidades:p=>unidadesDe(p).map((_,i)=>codigoUnidade(p,i)),
+  reais:v=>'R$ '+v,tempoDesde:()=>'',textoPagamento:()=>'',...extra};
+ vm.createContext(ctx);
+ vm.runInContext(fonte.slice(fonte.indexOf('const enderecoLinha ='),fonte.indexOf('\n',fonte.indexOf('const enderecoLinha ='))+1)+trecho('function dadosDocumento(')+';this.dados=dadosDocumento;',ctx);
+ return ctx.dados;
+}
+export const morador=(extra={})=>({id:'p1',codigo:'TESTE_001',municipioId:'m1',requerente:{nome:'Titular Teste',cpf:'52998224725',estadoCivil:'Solteiro(a)'},conjuge:{nome:'Ex Cônjuge',cpf:'11144477735'},corequerentes:[],endereco:{logradouro:'Rua A',numero:'1'},enderecoImovel:{},imovel:{},social:{},...extra});
+const db={municipios:[{id:'m1',nome:'Município Exemplo',uf:'SC'}]};
+
+test('DOC-C9: cônjuge de cadastro antigo não entra em declarações e assinaturas',()=>{
+ const dadosDocumento=carregarDadosDocumento();
+ const solteiro=dadosDocumento(db,morador(),{nome:'Teste'});
+ assert.equal(solteiro.conjuge,'');assert.equal(solteiro.cpfConjuge,'');
+ for(const tipo of ['dec_estado_civil','procuracao','dec_posse','distrato']){
+  const t=texto(montar(tipo,{...dadosExemplo,conjuge:solteiro.conjuge,cpfConjuge:solteiro.cpfConjuge},{modelosDoc:{}},{procuradores:'Representante'}));
+  assert.doesNotMatch(t,/João Carlos|seu cônjuge/,tipo);
+ }
+ const casado=dadosDocumento(db,morador({requerente:{nome:'Titular Teste',cpf:'52998224725',estadoCivil:'Casado(a)'}}),{nome:'Teste'});
+ assert.equal(casado.conjuge,'Ex Cônjuge');assert.equal(casado.cpfConjuge,'11144477735');
+ const uniao=dadosDocumento(db,morador({requerente:{nome:'Titular Teste',cpf:'52998224725',estadoCivil:'União estável'}}),{nome:'Teste'});
+ assert.equal(uniao.conjuge,'Ex Cônjuge');
+ for(const estadoCivil of ['Divorciado(a)','Viúvo(a)','Separado(a)',''])assert.equal(dadosDocumento(db,morador({requerente:{nome:'T',cpf:'1',estadoCivil}}),{nome:'Teste'}).conjuge,'',estadoCivil);
+});

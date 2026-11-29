@@ -8931,7 +8931,7 @@ function dadosDocumento(db, p, usuario) {
     estadoCivil: p.social?.estadoCivil || p.requerente?.estadoCivil || "____________",
     profissao: p.requerente.profissao || "____________", telefone: p.requerente.telefone || "____________",
     conjugeBeneficiario: p.conjuge?.beneficiario !== "nao",
-    conjuge: p.conjuge?.nome || "", cpfConjuge: fmtCPF(p.conjuge?.cpf || "") || "",
+    conjuge: temConjuge(p) ? p.conjuge?.nome || "" : "", cpfConjuge: temConjuge(p) ? fmtCPF(p.conjuge?.cpf || "") || "" : "", // mesma conferência da qualificação: cônjuge de cadastro antigo não entra
     endereco: enderecoLinha(p.endereco),
     enderecoImovel: temValor(p.enderecoImovel) ? enderecoLinha(p.enderecoImovel) : enderecoLinha(p.endereco),
     historicoPosse: p.imovel?.historicoPosse || "____________",
