@@ -1,5 +1,5 @@
 import {conciliarEdicoes} from './concorrencia.js';
-import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados} from './confirmacao-criacao-meta.js';
+import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta} from './confirmacao-criacao-meta.js';
 import DocumentalChatwootConfig,{administradorDocumental} from "./DocumentalChatwootConfig.jsx";
 import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
@@ -10895,13 +10895,6 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       await confirmarCriacao();
       return;
     } else {
-      const mud = [];
-      if (f.titulo !== meta.titulo) mud.push("título");
-      if (f.status !== meta.status) mud.push(`status ${f.status}`);
-      if (f.prazo !== (meta.prazo || "")) mud.push(`prazo ${f.prazo ? dataBR(f.prazo) : "sem prazo"}`);
-      if (f.semana_inicio !== meta.semana_inicio) mud.push(`semana de ${dataBR(f.semana_inicio)}`);
-      if (f.setor !== (meta.setor || "")) mud.push(`setor ${f.setor || "sem setor"}`);
-      if (JSON.stringify(f.responsaveis) !== JSON.stringify(meta.responsaveis || [])) mud.push("responsáveis");
       // Apply only what this form changed since it was opened; fields another
       // user changed meanwhile stay as they are.
       const fi = camposIniciais.current;
@@ -10909,6 +10902,8 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         devolutiva: fi.devolutiva ? { ...meta.devolutiva, origem: fi.origemDev, chegada: fi.chegadaDev, prazo: fi.prazoDev } : null };
       const alterado = camposAlterados(inicial, base);
       const checklistAlterado = JSON.stringify(fi.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo)) !== JSON.stringify(itens);
+      // The history describes exactly what is written below, not a comparison with the copy on screen.
+      const mud = resumoEdicaoMeta(alterado, base, dataBR, checklistAlterado);
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
         const q = d.metas.find((x) => x.id === meta.id);
         if (alterado.status) {

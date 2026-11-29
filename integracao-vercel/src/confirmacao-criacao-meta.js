@@ -10,6 +10,24 @@ export function camposAlterados(inicial,atual){
  return alterados;
 }
 
+// History text of an edit, built from the fields that are actually written
+// (camposAlterados) and their saved values.
+export function resumoEdicaoMeta(alterado,base,dataBR,checklistAlterado=false){
+ const mud=[];
+ if(alterado.titulo)mud.push('título');
+ if(alterado.status)mud.push(`status ${base.status}`);
+ if(alterado.prazo)mud.push(`prazo ${base.prazo?dataBR(base.prazo):'sem prazo'}`);
+ if(alterado.semana_inicio)mud.push(`semana de ${dataBR(base.semana_inicio)}`);
+ if(alterado.setor)mud.push(`setor ${base.setor||'sem setor'}`);
+ if(alterado.responsaveis)mud.push('responsáveis');
+ if(alterado.observacoes)mud.push('observações');
+ if(alterado.associacao_tipo||alterado.associacao_id)mud.push('associação');
+ if(alterado.devolutiva)mud.push('dados da devolutiva');
+ if(alterado.icone)mud.push('ícone');
+ if(checklistAlterado)mud.push('checklist');
+ return mud;
+}
+
 // Keep one captured creation. Retrying confirmation never creates another goal.
 export function criarConfirmacaoMeta(criar) {
  let iniciada=false,emCurso=null,retentar=null,confirmada=false,ultimoErro=null;
