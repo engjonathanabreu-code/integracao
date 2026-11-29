@@ -60,6 +60,7 @@ import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,condicaoVendaRegistrada,gravarCondicaoVenda,atualizarCondicoes,validarCondicoesVenda,erroRestricoesCondicoes,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {documentoHtml} from './documento-formato.js';
+import {identificacaoDocumento,textoIdentificacao} from './documento-registro.js';
 import Financeiro, {FinanceiroCliente} from './Financeiro.jsx';
 import Oficios,{IconeOficios} from './Oficios.jsx';
 import {ConfigModeloOficio} from './GeradorOficio.jsx';
@@ -9294,7 +9295,8 @@ function TermoCompromisso({ db, p, usuario, podeEditar, mutar, setToast }) {
     try {
     const doc = MODELOS_DOC.termo_compromisso;
     await baixarDocumentoCliente(previa,`${doc.nome} ${p.codigo}`,timbrado,`${p.codigo}-termo-compromisso`,formato);
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); if (sujo) q.compromisso = { ...f, atualizadoEm: new Date().toISOString(), por: usuario.nome }; q.documentosGerados = [...(q.documentosGerados || []), { id: uid("dg"), tipo: "termo_compromisso", formato: formato === "pdf" ? "pdf" : "docx", nome: doc.nome, por: usuario.nome, data: new Date().toISOString(), timbrado: timbrado.temTimbre, condicoes: ITENS_COMPROMISSO.filter((i) => f.itens?.[i.id]).length + " compromisso(s)" }]; return d; },
+    const ident = await identificacaoDocumento({ html: previa, modelo: corpoDoModelo(db, "termo_compromisso"), proprio: !!db.modelosDoc?.termo_compromisso });
+    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); if (sujo) q.compromisso = { ...f, atualizadoEm: new Date().toISOString(), por: usuario.nome }; q.documentosGerados = [...(q.documentosGerados || []), { id: uid("dg"), tipo: "termo_compromisso", formato: formato === "pdf" ? "pdf" : "docx", nome: doc.nome, por: usuario.nome, data: new Date().toISOString(), timbrado: timbrado.temTimbre, condicoes: ITENS_COMPROMISSO.filter((i) => f.itens?.[i.id]).length + " compromisso(s)", ...ident }]; return d; },
       "Termo de compromisso gerado", { ...log, detalhe: `${p.codigo}` });
     setToast("Termo de compromisso baixado.");
     } catch(e){setToast(`Não foi possível gerar o documento: ${e.message}`);} finally{setGerandoArquivo(false);}
@@ -9394,9 +9396,10 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
     const sufixo=previa.declarante?`-${normalizar(previa.declarante).replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55)}`:"";
     const nomeArq = `${p.codigo}-${doc.id}${sufixo}`;
     await baixarDocumentoCliente(html,`${doc.nome} ${p.codigo}`,timbrado,nomeArq,formato);
+    const ident = await identificacaoDocumento({ html, modelo: corpoDoModelo(db, doc.id), proprio: !!db.modelosDoc?.[doc.id] });
     mutar((d) => {
       const q = d.processos.find((x) => x.id === p.id);
-      q.documentosGerados = [...(q.documentosGerados || []), { id: uid("dg"), tipo: doc.id, formato: formato === "pdf" ? "pdf" : "docx", nome: doc.nome, por: usuario.nome, data: new Date().toISOString(), timbrado: timbrado.temTimbre, condicoes: doc.id === "contrato" ? resumoCondicoes(condicoes) : doc.id === "procuracao" && previa?.procuradores?.length ? `para ${previa.procuradores.join(", ")}` : previa?.declarante ? `Declarante: ${previa.declarante}` : "" }];
+      q.documentosGerados = [...(q.documentosGerados || []), { id: uid("dg"), tipo: doc.id, formato: formato === "pdf" ? "pdf" : "docx", nome: doc.nome, por: usuario.nome, data: new Date().toISOString(), timbrado: timbrado.temTimbre, condicoes: doc.id === "contrato" ? resumoCondicoes(condicoes) : doc.id === "procuracao" && previa?.procuradores?.length ? `para ${previa.procuradores.join(", ")}` : previa?.declarante ? `Declarante: ${previa.declarante}` : "", ...ident }];
       return d;
     }, "Documento comercial gerado", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${doc.nome}${doc.id === "contrato" ? `, ${resumoCondicoes(condicoes)}` : ""}` });
     setToast(`${doc.nome} baixado.`);
@@ -9459,7 +9462,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
         <Secao titulo={`Histórico de documentos (${gerados.length})`}>
           {[...gerados].reverse().map((g, i) => (
             <div key={g.id} className="flex flex-wrap items-center justify-between gap-2" style={{ padding: "8px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
-              <span><strong style={{ fontWeight: 650 }}>{g.nome}</strong>{g.condicoes ? <span className="ajuda" style={{ display: "block", margin: 0 }}>{g.condicoes}</span> : null}</span>
+              <span><strong style={{ fontWeight: 650 }}>{g.nome}</strong>{g.condicoes ? <span className="ajuda" style={{ display: "block", margin: 0 }}>{g.condicoes}</span> : null}{g.codigo ? <span className="ajuda" style={{ display: "block", margin: 0 }}>{textoIdentificacao(g)}</span> : null}</span>
               <span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(g.data)}, por {g.por}</span>
             </div>
           ))}

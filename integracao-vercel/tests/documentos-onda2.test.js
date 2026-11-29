@@ -111,3 +111,19 @@ test('DOC-C10: contrato lista todas as unidades do cliente, com a área de cada 
  const um=texto(montar('contrato',{...dadosExemplo,listaUnidades:[{codigo:'TESTE_001',area:'200'}],condicoes:parcelado},{modelosDoc:{}},{}));
  assert.match(um,/1\.2\. A unidade imobiliária a ser regularizada, código de processo TESTE-001, possui área de 200 m² e está localizada na Rua das Flores, nº 123, Município Exemplo\/SC\./);
 });
+
+test('DOC-C8: documento gerado guarda código do conteúdo e versão do modelo',async()=>{
+ const {identificacaoDocumento,textoIdentificacao}=await import('../src/documento-registro.js');
+ const a=await identificacaoDocumento({html:'<p>Contrato A</p>',modelo:'{{p:modelo}}',proprio:false});
+ assert.match(a.codigo,/^[0-9A-F]{12}$/);assert.match(a.conteudoSha256,/^[0-9a-f]{64}$/);
+ assert.equal(a.codigo,a.conteudoSha256.slice(0,12).toUpperCase());
+ assert.deepEqual(a.modelo,{origem:'padrao',versao:(await identificacaoDocumento({html:'outro',modelo:'{{p:modelo}}'})).modelo.versao});
+ const b=await identificacaoDocumento({html:'<p>Contrato B</p>',modelo:'{{p:modelo editado}}',proprio:true});
+ assert.notEqual(a.codigo,b.codigo);assert.notEqual(a.modelo.versao,b.modelo.versao);assert.equal(b.modelo.origem,'personalizado');
+ assert.equal((await identificacaoDocumento({html:'<p>Contrato A</p>',modelo:'{{p:modelo}}'})).codigo,a.codigo);
+ assert.equal(textoIdentificacao(a),`Código ${a.codigo}, modelo padrão (versão ${a.modelo.versao})`);
+ assert.equal(textoIdentificacao({tipo:'contrato'}),'');
+ // Os dois downloads de documento do cliente gravam a identificação no histórico.
+ assert.equal((fonte.match(/const ident = await identificacaoDocumento\(/g)||[]).length,2);
+ assert.equal((fonte.match(/\.\.\.ident \}\]/g)||[]).length,2);
+});
