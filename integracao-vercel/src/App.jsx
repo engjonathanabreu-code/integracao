@@ -130,6 +130,7 @@ import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutiva
 import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
 import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
+import { outrosComDocumento, registrosLocais, consultarDocumentoNoServidor, confirmacaoDocumentoRepetido, descreverCadastros } from './documento-repetido.js';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
@@ -2632,7 +2633,19 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
 
   const nucleos = db.nucleos.filter((n) => n.municipioId === municipio.id && (n.remessaId === remessaId || !n.remessaId));
   const nucleoSel = nucleoDe(db, nucleoId);
-  const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup }, db.processos, (db._baseArquivo || db).processos);
+  // COD-C4: o mesmo CPF em outra remessa ou município (índice completo, consulta pontual no servidor).
+  const [docRepetido, setDocRepetido] = useState({ cpf: "", outros: [], conferindo: false });
+  const [confirmaDocRepetido, setConfirmaDocRepetido] = useState(false);
+  useEffect(() => {
+    const d = so(cpf); setConfirmaDocRepetido(false);
+    if (!cpfValido(cpf)) { setDocRepetido({ cpf: d, outros: [], conferindo: false }); return undefined; }
+    let vivo = true; setDocRepetido({ cpf: d, outros: [], conferindo: true });
+    const t = setTimeout(() => { procurarDocumentoRepetido(db, { id: idMorador.current }, d).then((outros) => { if (vivo) setDocRepetido({ cpf: d, outros, conferindo: false }); }); }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [cpf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const docAtual = docRepetido.cpf === so(cpf) ? docRepetido : { outros: [], conferindo: cpfValido(cpf) };
+  const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup, documentoRepetido: docAtual.outros.length, confirmaDocumentoRepetido: confirmaDocRepetido, conferindoDocumento: docAtual.conferindo }, db.processos, (db._baseArquivo || db).processos);
+  const docFora = cpfOk && !cpfDup ? docAtual.outros : [];
 
   if (!remessas.length) {
     return (
@@ -2803,6 +2816,12 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
               {onAdicionarUnidade && perm.criarMoradores && <button className="btn btn-sm btn-primario" onClick={() => onAdicionarUnidade(cpfDup)}><Plus size={14} />Adicionar unidade {cpfDup.codigo}{String.fromCharCode(65 + unidadesDe(cpfDup).length)}</button>}
               <label className="flex items-center gap-2" style={{ fontWeight: 500, color: "var(--text)" }}><input type="checkbox" checked={confirmaDup} onChange={(e) => setConfirmaDup(e.target.checked)} style={{ accentColor: "#0F5F5B" }} />Cadastrar como outro cliente mesmo assim</label>
             </div>
+          </div>
+        )}
+        {docFora.length > 0 && (
+          <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "10px 12px", whiteSpace: "normal", display: "block" }}>
+            <div style={{ marginBottom: 8 }}>Este CPF já está em {descreverCadastros(docFora, (o) => ondeCadastro(db, o))}. Se for outra unidade da mesma pessoa, abra o cadastro existente e adicione a unidade por lá.</div>
+            <label className="flex items-center gap-2" style={{ fontWeight: 500, color: "var(--text)" }}><input type="checkbox" checked={confirmaDocRepetido} onChange={(e) => setConfirmaDocRepetido(e.target.checked)} style={{ accentColor: "#0F5F5B" }} />Cadastrar como outro cliente mesmo assim</label>
           </div>
         )}
         {nomeDup && <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px", whiteSpace: "normal" }}><AlertTriangle size={14} />Já existe {nomeDup.codigo} com o mesmo nome nesta remessa. Confira antes de continuar.</div>}
@@ -4660,6 +4679,18 @@ function AbaObservacoesProcesso({ p, usuario, mutar, setToast, cancelado, pedido
   );
 }
 
+// CPF/CNPJ já usado em outro cadastro de qualquer remessa ou município: fichas carregadas e consulta pontual no servidor.
+// Sem conexão (ou demora acima de 8 s) fica só a conferência local, sem impedir o trabalho.
+async function procurarDocumentoRepetido(db, atual, documento) {
+  const locais = registrosLocais((db._baseArquivo || db).processos);
+  if (AMBIENTE.DEMO || !temSessao() || navigator.onLine === false) return outrosComDocumento(locais, atual, documento);
+  try {
+    const remotos = await Promise.race([consultarDocumentoNoServidor(documento, lerTabelaCompartilhada), new Promise((_, falhar) => setTimeout(() => falhar(new Error("tempo esgotado")), 8000))]);
+    return outrosComDocumento([...locais, ...remotos], atual, documento);
+  } catch { return outrosComDocumento(locais, atual, documento); }
+}
+const ondeCadastro = (db, o) => { const r = remessaDe(db, o.remessaId); return r ? nomeRemessa(db, r) : municipioDe(db, o.municipioId)?.nome || "outro município"; };
+
 function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInicial, pedidoAgente, recarregar }) {
   const p = db.processos.find((x) => x.id === processoId);
   const perm = permissoes(usuario);
@@ -4683,6 +4714,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
   // Conflito no mesmo campo: lista os campos e guarda, por campo, qual valor fica (meu ou o atual).
   const [conflitosCadastro, setConflitosCadastro] = useState([]); const escolhasCadastro = useRef({});
+  const documentoConfirmado = useRef(""), conferindoDocumento = useRef(false);
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4749,6 +4781,16 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       if (rascunho.codigo !== baseFormulario.current.codigo && (cancelado || !(perm.editarClientes || perm.cadastro))) throw new Error("Você não tem permissão para editar o código do morador.");
       alteracaoCodigo = resolverCodigoMorador({ atual: { ...p, codigo: baseFormulario.current.codigo }, rascunho, processos: (db._baseArquivo || db).processos });
     } catch (e) { setToast(e.message); return; }
+    // Documento do requerente digitado nesta edição e já usado em outro cadastro: confirmar antes de salvar.
+    const documentoDe = (x) => so(ehPJ(x?.requerente) ? x.requerente.cnpj : x?.requerente?.cpf);
+    const documentoNovo = documentoDe(rascunho);
+    if (documentoNovo && documentoNovo !== documentoDe(baseFormulario.current) && documentoConfirmado.current !== documentoNovo) {
+      if (conferindoDocumento.current) return;
+      conferindoDocumento.current = true;
+      let outros = [];
+      try { outros = await procurarDocumentoRepetido(db, p, documentoNovo); } finally { conferindoDocumento.current = false; }
+      if (outros.length) { setModal({ tipo: "confirmar", ...confirmacaoDocumentoRepetido(outros, documentoNovo, (o) => ondeCadastro(db, o)), onConfirmar: () => { setModal(null); documentoConfirmado.current = documentoNovo; salvar(); } }); return; }
+    }
     const novoCodigo = alteracaoCodigo?.codigo;
     const novoNumero = alteracaoCodigo?.numeroCliente;
     const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
