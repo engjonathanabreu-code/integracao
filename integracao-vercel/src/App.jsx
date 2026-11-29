@@ -49,6 +49,7 @@ import UI_GUIDE_CSS from './ui-guide.css?raw';
 import MetasVendas from './MetasVendas.jsx';
 import EstrategiasAgentes from './EstrategiasAgentes.jsx';
 import { catalogoDevolutivas } from "./devolutivas-catalogo.js";
+import { avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
 import { podeUsarAgentes } from "./permissoes.js";
 import * as documentoPdf from "./documento-pdf.js";
 import * as documentoDocx from "./documento-docx.js";
@@ -1087,11 +1088,13 @@ async function blocosDeArquivosIA(arquivos) {
   return blocos;
 }
 async function chamarIA(content, maxTokens = 4000) {
+  const body = JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }] });
+  conferirTamanhoPedidoIA(body); // IA-M5: passa do limite da rota? Avisa sem enviar.
   const resp = await fetch(URL_IA, {
     signal: AbortSignal.timeout(130000),
     method: "POST",
     headers: await cabecalhosIA(),
-    body: JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }] }),
+    body,
   });
   if (!resp.ok) { let msg = `o serviço respondeu com código ${resp.status}`; try { const j = await resp.json(); if (j.erro) msg = j.erro; } catch (e) { /* resposta sem JSON */ } throw new Error(msg); }
   const dados = await resp.json();
@@ -8649,12 +8652,15 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
   const [salvando, setSalvando] = useState(false);
   const opcoesNucleo = (db.nucleos || []).filter(n => !nova || n.municipioId === municipioId).map((n) => [n.id, `${rotuloNucleo(db, n)}${n.nome ? `, ${n.nome}` : ""}${n.responsavel ? ` — ${n.responsavel}` : ""}`]).sort((a, b) => a[1].localeCompare(b[1], "pt-BR", { numeric: true, sensitivity: "base" }));
 
-  const validarArquivos = (lista) => {
+  const validarArquivos = (lista, juntos = []) => {
     const arr = Array.from(lista);
     if (arr.length > MAX_LOTE_DEVOLUTIVA) { setErro(`Envie no máximo ${MAX_LOTE_DEVOLUTIVA} arquivos por vez.`); return null; }
     const grande = arr.find((a) => a.size > MAX_ARQUIVO);
     if (grande) { setErro(`"${grande.name}" passa do tamanho permitido.`); return null; }
-    setErro("");
+    // IA-M5: soma com o que vai junto na mesma análise (na etapa 2, a devolutiva original).
+    const aviso = avisoTamanhoArquivosIA([...arr, ...juntos], { nativos: TIPOS_NATIVOS_IA, maxEnvio: MAX_ENVIO_IA });
+    if (aviso?.bloqueia) { setErro(aviso.mensagem); return null; }
+    setErro(aviso ? aviso.mensagem : "");
     return arr;
   };
 
@@ -8817,7 +8823,7 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
           <p className="ajuda" style={{ margin: "0 0 10px" }}>Anexe as plantas, memoriais e documentos já corrigidos. A mesma IA compara a devolutiva original com o material novo, confere item por item e lista o que ainda falta antes de responder ao município.{meta && !arquivosEtapa1.length ? ` A devolutiva original guardada com a meta (${anexosOriginais().length} arquivo(s)) vai junto.` : ""}</p>
           {!etapa1 && <p role="status" className="ajuda">Você já pode selecionar o material corrigido. Primeiro conclua a análise da devolutiva na etapa 1 para liberar a comparação.</p>}
           <label className="rot" htmlFor="adarq2">Arquivos do trabalho corrigido (PDF ou imagem)</label>
-          <input id="adarq2" disabled={!!carregando||salvando} type="file" className="inp" multiple accept={EXTENSOES_ACEITAS} onChange={(e) => { const arr = validarArquivos(e.target.files); if (arr) {setArquivosEtapa2(arr);setEtapa2(null);} }} />
+          <input id="adarq2" disabled={!!carregando||salvando} type="file" className="inp" multiple accept={EXTENSOES_ACEITAS} onChange={(e) => { const arr = validarArquivos(e.target.files, arquivosEtapa1.length ? arquivosEtapa1 : anexosOriginais()); if (arr) {setArquivosEtapa2(arr);setEtapa2(null);} }} />
           <button className="btn btn-sm btn-primario" style={{ marginTop: 10 }} disabled={!autorizado || !!carregando || salvando || !etapa1 || !arquivosEtapa2.length} onClick={rodarEtapa2}>{carregando === "etapa2" ? <Loader2 size={14} className="girando" /> : <Sparkles size={14} />}{etapa2 ? "Conferir de novo" : "Conferir se ainda falta algo"}</button>
 
         </div>
