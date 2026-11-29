@@ -17,6 +17,7 @@ import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejam
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
 import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo.js';
+import {ativosPorChave,recorteCarregado} from './resumo-detalhes-clientes.js';
 import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
@@ -3014,8 +3015,10 @@ function LegendaEtapas() { return (
       </div>
 ); }
 
-function PendenciasMunicipio({municipio,carregarMunicipio}) {
+function PendenciasMunicipio({municipio,carregarMunicipio,db,carregado}) {
   const [resumo,setResumo]=useState(null),[carregando,setCarregando]=useState(false),[erro,setErro]=useState('');
+  // Moradores do município já estão todos neste aparelho: resume sem nova carga.
+  useEffect(()=>{if(carregado&&db&&!resumo&&!carregando)setResumo(resumoMoradores(db,db.processos.filter(p=>p.municipioId===municipio.id)));},[carregado]);
   const carregar=async()=>{if(carregando)return;setCarregando(true);setErro('');try{const dados=dadosVisiveis(await carregarMunicipio(municipio.id));setResumo(resumoMoradores(dados,dados.processos.filter(p=>p.municipioId===municipio.id)));}catch(e){setErro(e.message);}finally{setCarregando(false);}};
   return <div className="municipio-pendencias" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
     <button className="btn btn-sm" disabled={carregando} onClick={carregar}>{carregando?'Carregando pendências…':resumo?'Atualizar pendências do município':'Carregar pendências do município'}</button>
@@ -3038,6 +3041,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
     .sort((a, b) => compararTextos(a.m.nome, b.m.nome));
   const sugestoes = busca ? linhas.slice(0, 8) : [];
   const tot = { nucleos: db.nucleos.length, moradores: contagemClientes(db).ativos };
+  const ativosLocais = ativosPorChave(db.processos, (p) => p.municipioId);
   return (
     <div className="contem">
       <div className="cabeca">
@@ -3094,7 +3098,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
                 <td>{remessas || <span style={{ color: "var(--muted)" }}>nenhuma</span>}</td>
                 <td>{nucleos}</td>
                 <td><strong style={{ fontWeight: 650 }}>{ativos}</strong></td>
-                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio}/></td>
+                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio} db={db} carregado={recorteCarregado(ativosLocais.get(m.id), ativos)}/></td>
                 <td style={{ whiteSpace: "nowrap" }}>{ultima ? <><span style={{ fontWeight: 600 }}>{tempoRelativo(ultima.data)}</span><div className="ajuda" style={{ margin: 0 }}>{ultima.acao}</div></> : <span style={{ color: "var(--muted)" }}>sem movimentação</span>}</td>
                 <td><button className="btn btn-sm" onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setMunicipioPRF(m.id); }}><FileText size={14} />Dados do PRF ({pendenciasMunicipioPRF(m.prf || {}).length} pendentes)</button></td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><BotaoArquivar colecao="municipios" registro={m} /></td>
@@ -3124,6 +3128,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
   const perm = cad.perm;
   const remessas = db.remessas.filter((r) => r.municipioId === m.id).sort((a, b) => a.numero - b.numero);
   const resumoRemessas = new Map(remessas.map(r => [r.id, contagemClientes(db, m.id, r.id)]));
+  const ativosRemessa = ativosPorChave(db.processos.filter((p) => p.municipioId === m.id), (p) => p.remessaId);
   const semRemessa = db.nucleos.filter((n) => n.municipioId === m.id && !n.remessaId).sort((a, b) => compararTextos(a.codigo, b.codigo));
   const qtdNucleos = db.nucleos.filter((n) => n.municipioId === m.id).length;
   const rs = contagemClientes(db, m.id);
@@ -3168,7 +3173,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
                         <td>{db.nucleos.filter((n) => n.remessaId === r.id).length}</td>
                         <td><strong style={{ fontWeight: 650 }}>{x.ativos}</strong></td>
 
-                        <td>Abra Núcleos para ver pendências e etapas</td>
+                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : "Abra Núcleos para ver pendências e etapas"}</td>
                         <td>{dataBR(r.criada)}</td>
                         <td onClick={(e) => e.stopPropagation()} style={{ textAlign: "right", whiteSpace: "nowrap" }}>{perm.editarEstrutura && <button className="btn-icone" onClick={() => cad.abrir({ tipo: "remessa", municipio: m, inicial: r })} aria-label={`Editar ${nomeRemessa(db, r)}`}><Pencil size={14} /></button>}<BotaoArquivar colecao="remessas" registro={r} /></td>
                       </tr>
