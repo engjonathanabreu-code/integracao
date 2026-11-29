@@ -152,3 +152,24 @@ test('UI-C6: Novo morador explica em texto que o núcleo é escolhido depois, se
  assert.match(morador,/montarMorador\(db, municipio\.id, \{ remessaId, nucleoId: acessoCRM\(usuario\)\.comercial \? "" : nucleoId,/);
  assert.match(morador,/const \[nucleoId, setNucleoId\] = useState\(""\);/);
 });
+
+test('UI-C8: abas da ficha numa linha com rolagem lateral no celular e ícones distintos',async()=>{
+ const {posicaoRolagemAba:pos}=await import('../src/interface-regras-onda2.js');
+ assert.equal(pos(0,16,358,100,90),null,'aba visível não move a linha');
+ assert.equal(pos(0,16,358,320,110),0+(320-16)+110-358+8,'aba cortada à direita entra inteira');
+ assert.equal(pos(200,16,358,-40,90),200-56-8,'aba escondida à esquerda volta à vista');
+ assert.equal(pos(10,16,358,0,90),0,'nunca rola para antes do início');
+ const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const movel=css.match(/@media \(max-width:640px\)\{\.rb \.abas-destaque\.abas-ficha\{([^}]*)\}\.rb \.abas-destaque\.abas-ficha \.aba\{([^}]*)\}\}/);
+ assert.ok(movel,'regra do celular existe');
+ assert.match(movel[1],/flex-wrap:nowrap/);assert.match(movel[1],/overflow-x:auto/);assert.match(movel[2],/flex:none/);
+ assert.ok(css.indexOf('.rb .abas-destaque{flex-wrap:wrap')<css.indexOf('.rb .abas-destaque.abas-ficha{'),'vem depois da regra geral e a vence');
+ const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ assert.match(ficha,/<div ref=\{abasFicha\} className="abas abas-destaque abas-ficha" role="tablist" aria-label="Partes da ficha"/);
+ assert.match(ficha,/useEffect\(\(\) => \{ const el = abasFicha\.current[^\n]*posicaoRolagemAba\([^\n]*\}, \[aba\]\);/);
+ const abas=[...ficha.matchAll(/\["([a-zA-Z]+)", "[^"]+"[^\]]*?, ([A-Z][A-Za-z]+), /g)].map(m=>[m[1],m[2]]);
+ assert.equal(abas.length,10,'as 10 abas da ficha');
+ const icones=abas.map(a=>a[1]);assert.equal(new Set(icones).size,icones.length,`ícones repetidos: ${icones.join(', ')}`);
+ assert.deepEqual(abas.find(a=>a[0]==='atendimentosCRM'),['atendimentosCRM','Headset']);
+ assert.match(fonte,/import \{ Headset \} from 'lucide-react';/);
+});

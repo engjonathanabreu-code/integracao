@@ -118,7 +118,8 @@ import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
 import {alertaSemContatoMorador,temContatoMorador} from './contato-morador.js';
-import { controlesBarraMetas, avisoPersistente, confirmacaoSaidaNovoMorador } from './interface-regras-onda2.js';
+import { controlesBarraMetas, avisoPersistente, confirmacaoSaidaNovoMorador, posicaoRolagemAba } from './interface-regras-onda2.js';
+import { Headset } from 'lucide-react';
 import { errosVisiveisMeta, confirmacaoRemocaoMeta, confirmacaoDescarteCadastro, avisoErrosCadastro, campoFaltando, irAoPrimeiroErro, motivosBotaoBloqueado, podeSimularAnalise, exigirAnaliseReal } from './interface-regras.js';
 import { exigeDocumentoCRM } from './crm-edicao.js';
 import { pendencias, campoCompleto, ativo, TOTAL, requisitosEtapa, ETAPAS, contexto, itensCampoFaltando, checklistDoMunicipio, aplicarAjustesRequisitos, requisitosPadrao, acharDuplicado, itemRespondido, ajustesDoMunicipio, preenchido, so, ehPJ, documentoValido, faltantesPessoa, temConjuge, faltantesQualificacao, DOC_TIPOS, docOk, docStatusTexto, parseNum, criterioNucleo, unidadesDe, codigoUnidade, MIN_MEMORIAL, campoPreenchido, normalizar, cnpjValido, cpfValido, COM_CONJUGE, docBloqueado, letraUnidade } from './requisitos-moradores.js';
@@ -1770,6 +1771,7 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 .rb .abas-destaque .aba[aria-selected="true"]{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 6px 16px rgba(15,95,91,.25)}
 .rb .abas-destaque .aba[aria-selected="true"] .conta-aba{background:rgba(255,255,255,.25);color:#fff}
 .rb .abas-destaque .aba[aria-selected="true"] .nota-aba{color:rgba(255,255,255,.8)}
+@media (max-width:640px){.rb .abas-destaque.abas-ficha{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;-webkit-overflow-scrolling:touch}.rb .abas-destaque.abas-ficha .aba{flex:none;scroll-snap-align:start}}
 .rb .conta-aba{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--pill);color:var(--primary);font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
 .rb .nota-aba{font-size:11.5px;font-weight:600;color:var(--muted)}
 .rb .aba:hover{color:var(--primary)}
@@ -4659,6 +4661,9 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const p = db.processos.find((x) => x.id === processoId);
   const perm = permissoes(usuario);
   const [aba, setAba] = useState(abaInicial || "cadastro");
+  // No celular as abas ficam numa linha com rolagem lateral; a escolhida fica à vista (UI-C8).
+  const abasFicha = useRef(null);
+  useEffect(() => { const el = abasFicha.current, sel = el?.querySelector('[aria-selected="true"]'); if (!sel) return; const a = el.getBoundingClientRect(), b = sel.getBoundingClientRect(); const x = posicaoRolagemAba(el.scrollLeft, a.left, a.width, b.left, b.width); if (x !== null) el.scrollLeft = x; }, [aba]);
   const [observacaoPendente,setObservacaoPendente] = useState(false);
   const [rascunho, setRascunho] = useState(() => {if(!p)return null;const base=({ ...extrair(p), codigo: p.codigo });if(pedidoAgente?.ajustes&&(perm.cadastro||perm.social)){base.requerente={...base.requerente,...pedidoAgente.ajustes};}return base;});
   const baseFormulario=useRef(p?({ ...extrair(p), codigo: p.codigo }):null);
@@ -4808,13 +4813,13 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
 
       <div className="layout-proc" style={{ marginTop: 16 }}>
         <div>
-          <div className="abas abas-destaque" role="tablist" style={{ marginBottom: 16 }}>
+          <div ref={abasFicha} className="abas abas-destaque abas-ficha" role="tablist" aria-label="Partes da ficha" style={{ marginBottom: 16 }}>
             {[
               ["cadastro", "Cadastro", UserPlus, 0, sujo ? "não salvo" : ""],
               ["unidades", "Unidade" + (unidadesDe(p).length > 1 ? "s" : ""), MapPin, unidadesDe(p).length > 1 ? unidadesDe(p).length : 0],
               ["comercial", "Comercial", Wallet, (p.documentosGerados || []).length],
               ...(perm.financeiro ? [["financeiro", "Financeiro", Landmark, 0]] : []),
-              ["atendimentosCRM", "Atendimentos", MessageSquare, 0],
+              ["atendimentosCRM", "Atendimentos", Headset, 0],
               ["documentos", "Documentos", Sparkles, (p.docs || []).filter((d) => d.status === "recebido").length],
               ["campo", "Campo", Camera, (p.campo?.fotos || []).length],
               ["qualificacao", "Qualificação", ScrollText, 0, p.qualificacao?.desatualizada ? "desatualizada" : ""],

@@ -43,3 +43,13 @@ export function confirmacaoSaidaNovoMorador({ passo = 1, nome, telefone, cpf, do
   if (passo > 1 || digitou) return { ...base, texto: "O morador não será criado e o que foi digitado será perdido." };
   return null;
 }
+
+/* ---------- Abas da ficha no celular: uma linha com rolagem lateral ---------- */
+// Nova posição de rolagem da linha de abas para que a aba escolhida fique
+// inteira à vista, ou null quando ela já está visível (nada se move).
+export function posicaoRolagemAba(rolagem, listaInicio, listaLargura, abaInicio, abaLargura, folga = 8) {
+  const inicio = abaInicio - listaInicio;
+  if (inicio < 0) return Math.max(0, rolagem + inicio - folga);
+  if (inicio + abaLargura > listaLargura) return rolagem + inicio + abaLargura - listaLargura + folga;
+  return null;
+}
