@@ -1,5 +1,5 @@
 import {conciliarEdicoes} from './concorrencia.js';
-import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados} from './confirmacao-criacao-meta.js';
+import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar} from './confirmacao-criacao-meta.js';
 import DocumentalChatwootConfig,{administradorDocumental} from "./DocumentalChatwootConfig.jsx";
 import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
@@ -20,6 +20,7 @@ import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo
 import {ativosPorChave,recorteCarregado} from './resumo-detalhes-clientes.js';
 import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
+import {camposAlteradosFicha} from './ficha-alteracoes.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
 import ArquivoMetas from './ArquivoMetas.jsx';
@@ -59,7 +60,7 @@ import MetasAgrupadas from "./MetasAgrupadas.jsx";
 import "./metas-visual.css";
 import { agruparOrdens, corSetor, setoresUnicos, seloStatusMeta, textoAtraso, ordenarMetasAtrasadas, separarMetasColaborador, ordenarMetasEncerradas } from "./metas-organizacao.js";
 import {MODELO_CONTRATO} from './contrato-modelo.js';
-import {dadosContrato,reaisPorExtenso} from './contrato-dados.js';
+import {dadosContrato,reaisPorExtenso,textoPagamentoCondicoes} from './contrato-dados.js';
 import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,condicaoVendaRegistrada,gravarCondicaoVenda,atualizarCondicoes,validarCondicoesVenda,erroRestricoesCondicoes,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
@@ -86,7 +87,7 @@ import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
 import {acessoCRM, ETAPAS_CRM} from './crm-regras.js';
-import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario} from './recusas-metas.js';
+import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
 import {faixaDaPagina, textoDaFaixa} from './paginacao.js';
@@ -117,7 +118,7 @@ import { aplicarCondicionais, expandirLacos, lacunasDoDocumento, ESTILOS_WORD } 
 import { SECAO_CONFRONTANTES, CONFRONTANTES, campoConfrontante, confrontantesDe, confrontantesFaltando, campoComConfrontantes, aplicarLevantamento, versaoConfrontantes, conflitoConfrontantes } from './confrontantes.js';
 import {useCardCalendario} from './use-card-calendario.js';
 import {ocorrenciasDoEvento,diaCivilEvento} from './calendario-ocorrencias.js';
-import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas, atrasadasDaColuna } from './metas-kanban.js';
+import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas, atrasadasDaColuna, gravarOrdemColuna } from './metas-kanban.js';
 import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
@@ -314,13 +315,6 @@ function setPath(o, path, v) {
   let cur = o;
   for (let i = 0; i < ks.length - 1; i++) { if (cur[ks[i]] == null) cur[ks[i]] = {}; cur = cur[ks[i]]; }
   cur[ks[ks.length - 1]] = v;
-}
-function achatar(o, pre = "") {
-  return Object.entries(o || {}).reduce((acc, [k, v]) => {
-    const p = pre ? `${pre}.${k}` : k;
-    if (v && typeof v === "object") Object.assign(acc, achatar(v, p)); else acc[p] = v;
-    return acc;
-  }, {});
 }
 const temValor = (v) => { if (v === null || v === undefined) return false; if (Array.isArray(v)) return v.some(temValor); if (typeof v === "object") return Object.values(v).some(temValor); return String(v).trim() !== ""; };
 function baixarCSV(nome, linhas) {
@@ -832,7 +826,7 @@ function criarSeed() {
         p.social.ocupantes = String((temConjuge(p) ? 2 : 1) + Math.floor(rnd() * 3));
         p.social.rendaFamiliar = String((parseNum(p.requerente.renda) || 0) + (parseNum(p.conjuge.renda) || 0));
         p.social.possuiImovel = "nao";
-        p.social.modalidade = sugerirModalidade(p, nucleo, db).modalidade || "REURB-S";
+        p.social.modalidade = sugerirModalidade(p, nucleo).modalidade || "REURB-S";
         p.checks.parecer = true;
         p.extras.cp_familia = [{ s_nome: p.requerente.nome, s_parentesco: "Requerente", s_nascimento: p.requerente.nascimento }];
         if (temConjuge(p)) p.extras.cp_familia.push({ s_nome: p.conjuge.nome, s_parentesco: "Cônjuge", s_nascimento: p.conjuge.nascimento });
@@ -2986,7 +2980,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
     mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); if (vincular) d.nucleos.find((n) => n.id === nuc.id).remessaId = np.remessaId; return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, nucleoId: np.nucleoId || undefined, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}${nuc ? `, ${nuc.codigo}` : ", sem núcleo"}${vincular ? `. ${nuc.codigo} vinculado à ${nomeR}` : ""}${textoDocs}` });
     fechar(); ir({ pag: "processo", id: np.id });
-    setToast((renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "") + (info.docs ? `${np.codigo} cadastrado com ${info.campos} campos preenchidos pela IA. Revise a ficha.` : `${np.codigo} cadastrado. Adicione os documentos na aba Documentos e IA.`));
+    // The record is queued on this device; the sync bar reports the server confirmation.
+    setToast((renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "") + (info.docs ? `${np.codigo} guardado neste aparelho, com ${info.campos} campos preenchidos pela IA; enviando ao servidor. Revise a ficha.` : `${np.codigo} guardado neste aparelho; enviando ao servidor. Adicione os documentos na aba Documentos e IA.`));
   };
   const adicionarUnidade = (p) => {
     const total = unidadesDe(p).length + 1;
@@ -4693,7 +4688,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [rascunho, setRascunho] = useState(() => {if(!p)return null;const base=({ ...extrair(p), codigo: p.codigo });if(pedidoAgente?.ajustes&&(perm.cadastro||perm.social)){base.requerente={...base.requerente,...pedidoAgente.ajustes};}return base;});
   const baseFormulario=useRef(p?({ ...extrair(p), codigo: p.codigo }):null);
   useEffect(()=>{
-    if (JSON.stringify(rascunho) !== JSON.stringify(baseFormulario.current)) return;
+    if (camposAlteradosFicha(rascunho, baseFormulario.current).length) return;
     const proximo=p ? { ...extrair(p), codigo: p.codigo } : null;
     baseFormulario.current=proximo;
     setRascunho(proximo);
@@ -4706,14 +4701,14 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [confirmandoCadastro, setConfirmandoCadastro] = useState(false);
   const [erroCadastro, setErroCadastro] = useState("");
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
+  const envioSituacao = useConfirmacaoEdicao(mutar, setToast);
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
   const ctx = contexto(db, p);
   const cancelado = !ativo(p);
   const defs = (db.campos?.lista || []).filter((c) => !campoConfrontante(c.id));
-  const planoAtual = achatar(rascunho); const planoSalvo = achatar(baseFormulario.current);
-  const alterados = Object.keys({ ...planoAtual, ...planoSalvo }).filter((k) => String(planoAtual[k] ?? "") !== String(planoSalvo[k] ?? ""));
+  const alterados = camposAlteradosFicha(rascunho, baseFormulario.current);
   const sujo = alterados.length > 0;
 
   const confirmarCadastro = async () => {
@@ -4801,8 +4796,9 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     setToast(`${linhas.length} ${linhas.length === 1 ? "campo preenchido" : "campos preenchidos"}. Revise os destaques e salve.`);
   };
   const salvarSituacao = (situacao, motivo) => {
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.situacao = situacao; q.motivoSituacao = motivo; return d; }, `Situação do morador: ${situacao}`, { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}, de ${p.situacao} para ${situacao}: ${motivo}` });
-    setModal(null); setToast(AMBIENTE.DEMO ? `${p.codigo} agora está ${situacao.toLowerCase()}.` : "Alteração de situação aguardando confirmação.");
+    // The modal stays open until the server confirms; a failure is shown inside it.
+    envioSituacao.executar((d) => { const q = d.processos.find((x) => x.id === p.id); q.situacao = situacao; q.motivoSituacao = motivo; return d; }, `Situação do morador: ${situacao}`, { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}, de ${p.situacao} para ${situacao}: ${motivo}` },
+      `${p.codigo} agora está ${situacao.toLowerCase()}. Gravação confirmada.`, () => setModal(null));
   };
   const irComCuidado = ir;
 
@@ -4898,7 +4894,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       )}
       {modal?.tipo === "motivo" && <ModalMotivo {...modal} onFechar={() => setModal(null)} />}
       {modal?.tipo === "confirmar" && <ModalConfirmar {...modal} onFechar={() => setModal(null)} />}
-      {modal?.tipo === "situacao" && <ModalSituacao p={p} onSalvar={salvarSituacao} onFechar={() => setModal(null)} />}
+      {modal?.tipo === "situacao" && <ModalSituacao p={p} envio={envioSituacao} onSalvar={salvarSituacao} onFechar={() => { if (envioSituacao.fechar()) setModal(null); }} />}
     </div>
   );
 }
@@ -5332,7 +5328,7 @@ function PaginaCampo({ db, usuario, nucleoId, processoId, ir, mutar, setToast, o
 }
 
 function AbaCampo({ db, p, usuario, ir }) {
-  const checklist = checklistDoMunicipio(db, p?.municipioId || n?.municipioId).filter((i) => i.ativo);
+  const checklist = checklistDoMunicipio(db, p?.municipioId).filter((i) => i.ativo);
   const resp = p.campo?.respostas || {};
   const fotos = p.campo?.fotos || [];
   const perm = permissoes(usuario);
@@ -5489,13 +5485,13 @@ function PaginaPRF({ db, usuario, nucleoId, ir, mutar, setToast, onArquivoAgente
   );
 }
 
-function ModalSituacao({ p, onSalvar, onFechar }) {
+function ModalSituacao({ p, envio, onSalvar, onFechar }) {
   const [situacao, setSituacao] = useState(p.situacao);
   const [motivo, setMotivo] = useState("");
   const valido = situacao !== p.situacao && motivo.trim().length >= 10;
   const efeito = { Ativo: "Volta a contar nas etapas do núcleo.", Inativo: "Fica parado e não conta nas etapas do núcleo. Pode voltar a ativo.", Cancelado: "Desistiu ou foi retirado do processo. Não conta nas etapas do núcleo.", Banido: "Impedido de participar, por exemplo por fraude. Não conta nas etapas do núcleo." };
   return (
-    <Modal titulo={`Situação de ${p.codigo}`} onFechar={onFechar} rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className={`btn ${situacao === "Ativo" ? "btn-primario" : "btn-perigo"}`} disabled={!valido} onClick={() => onSalvar(situacao, motivo.trim())}>Salvar situação</button></>}>
+    <Modal titulo={`Situação de ${p.codigo}`} onFechar={onFechar} rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className={`btn ${situacao === "Ativo" ? "btn-primario" : "btn-perigo"}`} disabled={!valido || !!envio?.bloqueada} onClick={() => onSalvar(situacao, motivo.trim())}>Salvar situação</button></>}>
       <div className="flex flex-col gap-2" role="radiogroup" aria-label="Situação">
         {SITUACOES.map((s) => (
           <label key={s} className="flex items-start gap-2" style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 10, background: situacao === s ? "var(--soft)" : "var(--card)", cursor: "pointer" }}>
@@ -5507,6 +5503,7 @@ function ModalSituacao({ p, onSalvar, onFechar }) {
       <label className="rot" htmlFor="motsit" style={{ marginTop: 12 }}>Motivo</label>
       <textarea id="motsit" className="inp" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
       <div className="ajuda">Mínimo de 10 caracteres. Fica no histórico com o seu nome.</div>
+      {envio && <EstadoConfirmacaoEdicao envio={envio} />}
     </Modal>
   );
 }
@@ -8660,7 +8657,7 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
   const autorizado = podeAnalisarDevolutiva(meta,usuario);
   const [nucleoId, setNucleoId] = useState(meta?.associacao_id || "");
   const [municipioId, setMunicipioId] = useState((db.nucleos || []).find(n => n.id === meta?.associacao_id)?.municipioId || "");
-  const [chegada, setChegada] = useState(meta?.devolutiva?.chegada || new Date().toISOString().slice(0, 10));
+  const [chegada, setChegada] = useState(meta?.devolutiva?.chegada || diaCivilEvento(new Date()));
   const [prazo, setPrazo] = useState(meta?.devolutiva?.prazo || "");
   const [textoLivre, setTextoLivre] = useState(meta?.devolutiva?.textoOriginal || meta?.observacoes || "");
   const [arquivosEtapa1, setArquivosEtapa1] = useState([]);
@@ -8889,17 +8886,15 @@ function resumoCondicoes(c) {
   if (parseNum(c.parcelas) > 0) partes.push(`${c.parcelas}x de ${reais(c.valorParcela)}`);
   return `${reais(c.valorTotal)}${partes.length ? `, ${partes.join(" e ")}` : ""}`;
 }
+// O texto vem do mesmo gerador da cláusula do contrato (textoPagamentoCondicoes);
+// aqui só se acrescenta o aviso de reajuste das modalidades parceladas.
 function textoPagamento(c) {
   if (!c) return "____________";
-  if (c.modalidade === ENTRADA_PARCELADA) return descreverEntradaParcelada(c) || "Preencha as parcelas da entrada e do saldo para gerar o contrato.";
-  const venc = c.primeiroVencimento ? `, com o primeiro vencimento em ${dataBR(c.primeiroVencimento)}` : "";
-  const dia = c.diaVencimento ? ` e vencimento todo dia ${c.diaVencimento}` : "";
+  if (c.modalidade === ENTRADA_PARCELADA && !descreverEntradaParcelada(c)) return "Preencha as parcelas da entrada e do saldo para gerar o contrato.";
+  const texto = textoPagamentoCondicoes(c);
+  if (c.modalidade === ENTRADA_PARCELADA || c.modalidade === "À vista" || /^(Isento|Custeado)/.test(c.modalidade || "")) return texto;
   const reaj = c.reajuste && c.reajuste !== "Sem reajuste" ? ` As parcelas são corrigidas pelo ${c.reajuste.replace(" anual", "")}, uma vez por ano.` : "";
-  if (c.modalidade === "À vista") return `O valor de ${reais(c.valorTotal)} (${porExtensoReais(c.valorTotal)}) será pago à vista${venc.replace(", com o primeiro vencimento em", ", até")}.`;
-  if (c.modalidade.startsWith("Isento")) return "O beneficiário está enquadrado na REURB-S e não paga pelos serviços, conforme a Lei 13.465/2017.";
-  if (c.modalidade.startsWith("Custeado")) return "Os serviços são custeados integralmente pela prefeitura, conforme o contrato firmado com o município.";
-  const entrada = numeroDinheiro(c.entrada) > 0 ? `uma entrada de ${reais(c.entrada)} (${porExtensoReais(c.entrada)}) e ` : "";
-  return `O valor total de ${reais(c.valorTotal)} (${porExtensoReais(c.valorTotal)}) será pago em ${entrada}${c.parcelas || "___"} parcelas mensais de ${reais(c.valorParcela)}${dia}${venc}.${reaj}`;
+  return `${texto}${reaj}`;
 }
 
 const DOCS_COMERCIAIS = [
@@ -9362,16 +9357,17 @@ function AbaComercialNucleo({ db, n, usuario, mutar, setToast }) {
   const pode = perm.diretor || perm.setor === "comercial";
   const ativos = db.processos.filter((p) => p.nucleoId === n.id && ativo(p));
   const proprios = ativos.filter((p) => condicaoVendaRegistrada(p));
+  const envio = useConfirmacaoEdicao(mutar, setToast);
   return (
     <div className="flex flex-col gap-3">
       <FormaDeVenda titulo="Forma de venda do núcleo" pode={pode}
         nota="Vale para todos os moradores deste núcleo. Cada morador pode ter uma condição diferente, e o contrato dele muda junto."
         valor={condicaoVendaRegistrada(n)} onSalvar={(f) => {
-          mutar((d) => { const q = d.nucleos.find((x) => x.id === n.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
-            "Forma de venda do núcleo definida", { nucleoId: n.id, remessaId: n.remessaId || undefined, municipioId: n.municipioId, detalhe: `${n.codigo}: ${resumoCondicoes(f)}` });
-          setToast("Forma de venda salva. Os contratos passam a sair com ela.");
+          envio.executar((d) => { const q = d.nucleos.find((x) => x.id === n.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
+            "Forma de venda do núcleo definida", { nucleoId: n.id, remessaId: n.remessaId || undefined, municipioId: n.municipioId, detalhe: `${n.codigo}: ${resumoCondicoes(f)}` },
+            "Forma de venda salva. Gravação confirmada. Os contratos passam a sair com ela.");
         }}
-        rodape={<p className="ajuda" style={{ marginTop: 10 }}>{condicaoVendaRegistrada(n) ? `Definida por ${condicaoVendaRegistrada(n).por} em ${dataBR(condicaoVendaRegistrada(n).atualizadoEm)}. ${ativos.length - proprios.length} de ${ativos.length} moradores seguem esta regra.` : "Ainda não definida. Sem ela o contrato sai com os campos de pagamento em branco."}</p>} />
+        rodape={<><EstadoConfirmacaoEdicao envio={envio} /><p className="ajuda" style={{ marginTop: 10 }}>{condicaoVendaRegistrada(n) ? `Definida por ${condicaoVendaRegistrada(n).por} em ${dataBR(condicaoVendaRegistrada(n).atualizadoEm)}. ${ativos.length - proprios.length} de ${ativos.length} moradores seguem esta regra.` : "Ainda não definida. Sem ela o contrato sai com os campos de pagamento em branco."}</p></>} />
       {proprios.length > 0 && (
         <Secao titulo={`Moradores com condição própria (${proprios.length})`} nota="Estes não seguem a regra do núcleo.">
           {proprios.map((p, i) => (
@@ -9396,6 +9392,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
   const [previa, setPrevia] = useState(null);
   const [gerandoArquivo,setGerandoArquivo]=useState(false);
   const [confirmarProprio, setConfirmarProprio] = useState(false);
+  const envioForma = useConfirmacaoEdicao(mutar, setToast);
   const [escolherProc, setEscolherProc] = useState(null);
   const [escolhaDeclarante,setEscolhaDeclarante] = useState({});
   const timbrado = useTimbrado(db, p.municipioId);
@@ -9437,18 +9434,19 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
       <FormaDeVenda titulo={condicaoVendaRegistrada(p) ? "Forma de pagamento deste morador" : "Forma de pagamento"} pode={pode && !!condicaoVendaRegistrada(p)}
         nota={condicaoVendaRegistrada(p) ? "Esta condição vale só para este morador. O contrato é gerado com ela." : condicaoVendaRegistrada(n) ? `Seguindo a regra do núcleo ${n.codigo}. O contrato sai com esta condição.` : "Nenhuma condição definida no núcleo. Defina no núcleo ou crie uma só para este morador."}
         valor={condicoes} onSalvar={(f) => {
-          mutar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
-            "Forma de pagamento do morador alterada", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${resumoCondicoes(f)}` });
-          setToast("Forma de pagamento salva. O contrato já sai com ela.");
+          envioForma.executar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
+            "Forma de pagamento do morador alterada", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${resumoCondicoes(f)}` },
+            "Forma de pagamento salva. Gravação confirmada. O contrato já sai com ela.");
         }}
-        rodape={(
+        rodape={(<>
+          <EstadoConfirmacaoEdicao envio={envioForma} />
           <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 10 }}>
             {condicaoVendaRegistrada(p) ? <Tag tipo="ok">Condição própria</Tag> : <Tag>Regra do núcleo</Tag>}
             {pode && !condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => { const restricao = erroRestricoesCondicoes(condicoes || condicoesVazias()); if (restricao) { setToast(`${restricao} Corrija a forma de pagamento do núcleo antes de copiá-la.`); return; } mutar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, condicoes || condicoesVazias(), { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; }, "Forma de pagamento própria criada", { processoId: p.id, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}: passou a ter condição própria` }); setToast("Agora dá para alterar só para este morador."); }}><Pencil size={13} />Alterar só para este morador</button>}
             {pode && condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => setConfirmarProprio(true)}><Undo2 size={13} />{p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada" : "Voltar à regra do núcleo"}</button>}
             {n && <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => ir({ pag: "nucleo", id: n.id, aba: "comercial" })}>Ver a regra do núcleo</button>}
           </div>
-        )} />
+        </>)} />
 
       <Secao titulo="Termo de compromisso"><TermoCompromisso db={db} p={p} usuario={usuario} podeEditar={(perm.diretor || perm.setor === "projeto") && ativo(p) && p.etapa >= 4} mutar={mutar} setToast={setToast} /></Secao>
       <SecaoDistrato db={db} p={p} usuario={usuario} pode={perm.diretor || perm.setor === "comercial"} mutar={mutar} setToast={setToast} onGerar={() => abrirDoc(DOCS_COMERCIAIS.find((d) => d.id === "distrato"))} />
@@ -10705,7 +10703,7 @@ const aprovaMetas = (u) => acaoPermitida(u,"metas","aprovar",gerenciaMetas(u));
 const gerenciaOS = (u) => ["diretoria", "posprotocolo"].includes(u.setor);
 const respMeta = responsavelMeta;
 const vePendenteAprovacao = (m) => m.status === "Aguardando aprovação";
-const podeSolicitarConclusao = (m, u) => respMeta(m, u) && !aprovaMetas(u) && !["Concluído", "Cancelado", "Aguardando aprovação"].includes(m.status);
+const podeSolicitarConclusao = podeSolicitarConclusaoMeta;
 const podeAprovarConclusao = (m, u) => aprovaMetas(u) && vePendenteAprovacao(m);
 const podeVerMeta = (m, u) => gerenciaMetas(u) || respMeta(m, u) || m.criadoPor === u.id;
 const podeColaborarMeta = (m, u) => gerenciaMetas(u) || m.criadoPor === u.id || respMeta(m, u);
@@ -10824,7 +10822,7 @@ function ModalOrdemServico({ db, inicial, onSalvar, onFechar, envio }) {
 function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, onDetalhe }) {
   const nova = !meta;
   const [f, setF] = useState(() => nova
-    ? { devolutiva: false, origemDev: "Prefeitura", chegadaDev: new Date().toISOString().slice(0, 10), prazoDev: "", titulo: "", observacoes: "", checklistItens: [], semana_inicio: semanaISO(), prazo: prazoSugeridoMeta(), status: "Em andamento", setor: prefill?.setor || "", associacao_tipo: prefill?.associacao_tipo || "avulsa", associacao_id: prefill?.associacao_id || "", responsaveis: prefill?.responsaveis || [], icone: "" }
+    ? { devolutiva: false, origemDev: "Prefeitura", chegadaDev: diaCivilEvento(new Date()), prazoDev: "", titulo: "", observacoes: "", checklistItens: [], semana_inicio: semanaISO(), prazo: prazoSugeridoMeta(), status: "Em andamento", setor: prefill?.setor || "", associacao_tipo: prefill?.associacao_tipo || "avulsa", associacao_id: prefill?.associacao_id || "", responsaveis: prefill?.responsaveis || [], icone: "" }
     : { devolutiva: !!meta.devolutiva, origemDev: meta.devolutiva?.origem || "Prefeitura", chegadaDev: meta.devolutiva?.chegada || "", prazoDev: meta.devolutiva?.prazo || "", titulo: meta.titulo, observacoes: meta.observacoes || "", checklistItens: (meta.checklist || []).map((c) => ({ id: c.id, titulo: c.titulo, concluido: !!c.concluido })), semana_inicio: meta.semana_inicio || semanaISO(), prazo: meta.prazo || "", status: meta.status, setor: meta.setor || "", associacao_tipo: meta.associacao_tipo || "avulsa", associacao_id: meta.associacao_id || "", responsaveis: [...(meta.responsaveis || [])], icone: meta.icone || "" });
   const camposIniciais = useRef(f);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -10832,7 +10830,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   const [registroDevId, setRegistroDevId] = useState("");
   const registroDev = (db.metas || []).find(m => m.id === registroDevId && m.devolutiva);
   const [salvando, setSalvando] = useState(false);
-  const tentativaMeta = useRef(null), preparandoMeta = useRef(false), avisoAnalisePendente = useRef("");
+  const tentativaMeta = useRef(null), preparandoMeta = useRef(false), avisoAnalisePendente = useRef(""), anexosTentativa = useRef([]);
   // One operation (and one goal id) per opening of the form: saving again
   // resumes the same request instead of creating a second goal.
   const idOperacaoMeta = useRef(null), idMetaNova = useRef(null);
@@ -10848,7 +10846,11 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     } catch (e) {
       // Still queued and not in review: not a failure, and no new goal may be created.
       if (emSegundoPlano(e)) { setToast(MENSAGEM_SEGUNDO_PLANO); onFechar(); return; }
-      setErroDev(tentativaMeta.current.naoEnviada() ? `${e.message} Nada foi enviado. O formulário continua aberto; depois de resolver o aviso, tente novamente.` : `${e.message || "Não foi possível confirmar a gravação."} ${nova ? "Não crie outra meta. " : ""}Confira Pendências de sincronização ou confirme novamente este mesmo pedido.`);
+      // Nothing was sent: release the form (as the client record does) so the next
+      // save uses what is on screen; files kept for this attempt are discarded.
+      const naoEnviada = tentativaMeta.current.naoEnviada();
+      if (naoEnviada) { const soltos = anexosTentativa.current; anexosTentativa.current = []; tentativaMeta.current = null; Promise.allSettled(soltos.map(a => armazenamento.del(a.chave))); }
+      setErroDev(naoEnviada ? `${e.message} Nada foi enviado. O formulário continua aberto; depois de resolver o aviso, tente novamente.` : `${e.message || "Não foi possível confirmar a gravação."} ${nova ? "Não crie outra meta. " : ""}Confira Pendências de sincronização ou confirme novamente este mesmo pedido.`);
     } finally { preparandoMeta.current=false; setSalvando(false); }
   };
   const estadoEdicao = salvando ? "enviando" : tentativaMeta.current && !tentativaMeta.current.naoEnviada() ? "pendente" : rascunhoSujo ? "rascunho" : undefined;
@@ -10905,6 +10907,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       preparandoMeta.current=false; setSalvando(false); return;
     }
     avisoAnalisePendente.current = falhaIA ? AVISO_ANALISE_PENDENTE : "";
+    anexosTentativa.current = anexos.filter(a => !registroDev || !arquivosOriginaisDevolutiva(registroDev).some(original => original.chave === a.chave));
     const itens = f.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo);
     const base = { titulo: f.titulo.trim(), observacoes: f.observacoes.trim(), semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), prazo: f.devolutiva ? f.prazoDev : f.prazo, status: f.status, setor: f.setor, associacao_tipo: f.associacao_tipo, associacao_id: f.associacao_tipo === "avulsa" ? "" : f.associacao_id, responsaveis: f.responsaveis, icone: f.icone,
       devolutiva: f.devolutiva ? { ...meta?.devolutiva, ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
@@ -10921,13 +10924,6 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       await confirmarCriacao();
       return;
     } else {
-      const mud = [];
-      if (f.titulo !== meta.titulo) mud.push("título");
-      if (f.status !== meta.status) mud.push(`status ${f.status}`);
-      if (f.prazo !== (meta.prazo || "")) mud.push(`prazo ${f.prazo ? dataBR(f.prazo) : "sem prazo"}`);
-      if (f.semana_inicio !== meta.semana_inicio) mud.push(`semana de ${dataBR(f.semana_inicio)}`);
-      if (f.setor !== (meta.setor || "")) mud.push(`setor ${f.setor || "sem setor"}`);
-      if (JSON.stringify(f.responsaveis) !== JSON.stringify(meta.responsaveis || [])) mud.push("responsáveis");
       // Apply only what this form changed since it was opened; fields another
       // user changed meanwhile stay as they are.
       const fi = camposIniciais.current;
@@ -10935,14 +10931,16 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         devolutiva: fi.devolutiva ? { ...meta.devolutiva, origem: fi.origemDev, chegada: fi.chegadaDev, prazo: fi.prazoDev } : null };
       const alterado = camposAlterados(inicial, base);
       const checklistAlterado = JSON.stringify(fi.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo)) !== JSON.stringify(itens);
+      // The history describes exactly what is written below, not a comparison with the copy on screen.
+      const mud = resumoEdicaoMeta(alterado, base, dataBR, checklistAlterado);
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
         const q = d.metas.find((x) => x.id === meta.id);
         if (alterado.status) {
           if (q.status === "Aguardando aprovação" && base.status === "Em andamento") recusarConclusaoMeta(q,usuario,"Conclusão devolvida para ajustes pela edição da meta.",uid("h"),new Date().toISOString(),d.usuarios);
           if (base.status !== "Aguardando aprovação") q.solicitacaoConclusao = null;
         }
-        for (const k of Object.keys(alterado)) q[k] = base[k];
-        if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : q.nucleos;
+        for (const k of Object.keys(alterado)) q[k] = k === "devolutiva" ? devolutivaAoSalvar(q.devolutiva, inicial.devolutiva, base.devolutiva) : base[k];
+        if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : [];
         const antesChecklist = q.checklist || [];
         if (checklistAlterado) {
           const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"));
@@ -11341,7 +11339,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
     const idsVisiveis = new Set(visiveisOrdenadas);
     let proxima = 0;
     ordem.forEach((id, k) => { if (idsVisiveis.has(id)) ordem[k] = visiveisOrdenadas[proxima++]; });
-    mutar((d) => { ordem.forEach((id, k) => { const q = d.metas.find((x) => x.id === id); if (q) q.ordemColuna = k; }); return d; }, "Ordem das metas alterada", { detalhe: `${lista[i].titulo} movida para a posição ${j + 1}` });
+    mutar((d) => { gravarOrdemColuna(d.metas, u, ordem); return d; }, "Ordem das metas alterada", { detalhe: `${lista[i].titulo} movida para a posição ${j + 1}` });
   };
   const salvarSetor = (dados) => {
     const inicial = setorModal?.id ? setorModal : null;
@@ -11573,7 +11571,7 @@ function AbaMetasNucleo({ db, n, usuario, ir, mutar, setToast }) {
   const [nova, setNova] = useState(false);
   const [editando, setEditando] = useState(null);
   const gerencia = gerenciaMetas(usuario);
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = diaCivilEvento(new Date());
   const doNucleo = (db.metas || []).filter((m) => (m.associacao_tipo === "nucleo" && m.associacao_id === n.id) || (m.nucleos || []).includes(n.id)).filter((m) => podeVerMeta(m, usuario));
   return (
     <Secao titulo="Metas" nota="Semana, responsáveis, checklist e aprovação."

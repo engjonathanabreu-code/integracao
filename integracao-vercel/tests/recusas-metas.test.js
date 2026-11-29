@@ -54,3 +54,37 @@ test('requester and refusal persist through shared-data writes and a cold reload
  assert.equal(totalRecusasMeta(cold.db.metas[0]),1);assert.equal(totalRecusasUsuario(cold.db.metas,agent.id,cold.db.usuarios),1);
  assert.deepEqual(prepararEdicao(cold.db,copy(cold.db),cold,admin),[]);
 });
+
+import {podeSolicitarConclusaoMeta} from '../src/recusas-metas.js';
+import {registrarContrato,limparContratos} from '../src/permissoes-contrato.js';
+import fs from 'node:fs';
+test('COD-M7: botão Concluir e pedido de conclusão usam a mesma regra',()=>{
+ limparContratos();
+ registrarContrato('aprovadora',{regras:{metas:{aprovar:true}}});
+ registrarContrato('diretor-sem-aprovar',{regras:{metas:{aprovar:false}}});
+ const pessoas=[
+  ana,
+  {id:'perfil-local',erpRef:'erp_ana-erp',nome:'Ana ERP',setor:'topografia'},
+  {id:'aprovadora',nome:'Carla',setor:'projeto'},
+  {id:'diretor-sem-aprovar',nome:'Dir',setor:'diretoria'},
+  diretor,
+  {id:'fora',nome:'Fora',setor:'projeto'},
+ ];
+ const metas=[
+  {id:'m1',status:'Em andamento',responsaveis:['ana','ana-erp','aprovadora','diretor-sem-aprovar','diretor'],historico:[]},
+  {id:'m2',status:'Aguardando aprovação',responsaveis:['ana'],historico:[]},
+  {id:'m3',status:'Concluído',responsaveis:['ana'],historico:[]},
+ ];
+ for(const u of pessoas)for(const m of metas){
+  const tela=podeSolicitarConclusaoMeta(m,u),copia=structuredClone(m);
+  let funcao;try{funcao=solicitarConclusaoMeta(copia,u,'s',dia(1));}catch(e){assert.match(e.message,/permissão/);funcao=false;}
+  assert.equal(funcao,tela,`${u.id} em ${m.id}`);
+ }
+ // Responsável registrado pela referência do ERP consegue concluir (antes: botão aparecia e falhava).
+ const m=structuredClone(metas[0]);assert.equal(solicitarConclusaoMeta(m,pessoas[1],'s',dia(1)),true);assert.equal(m.status,'Aguardando aprovação');
+ limparContratos();
+});
+test('COD-M7: a tela usa a regra de recusas-metas.js',()=>{
+ const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ assert.match(fonte,/const podeSolicitarConclusao = podeSolicitarConclusaoMeta;/);
+});

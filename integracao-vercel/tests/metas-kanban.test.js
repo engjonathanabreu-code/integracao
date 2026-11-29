@@ -1,5 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';
-import {SEM_SETOR_META,metaNoSetor,colunaMetasAtivas,colunasMetasAtivas} from '../src/metas-kanban.js';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {SEM_SETOR_META,metaNoSetor,colunaMetasAtivas,colunasMetasAtivas,gravarOrdemColuna} from '../src/metas-kanban.js';
 const ana={id:'a',erpRef:'ea'},bia={id:'b'},caio={id:'c'};
 const metas=[
  {id:1,setor:'Projetos',status:'Em andamento',responsaveis:['ea'],ordemColuna:1},
@@ -33,4 +33,25 @@ test('VIZ-M7: cabeçalho da coluna conta as metas em aberto já vencidas',async(
  assert.match(fonte,/\{emAtraso > 0 && <Tag tipo="bloq">.*\{emAtraso\} em atraso<\/Tag>\}/);
  const css=readFileSync(new URL('../src/metas-visual.css',import.meta.url),'utf8');
  assert.match(css,/\.quadro-metas-ativas \.quadro-col-cabeca\{position:sticky;top:0/);
+});
+
+test('COD-M5: reordenar a coluna de uma pessoa não muda a ordem da outra na mesma meta',()=>{
+ const lista=[
+  {id:'x',status:'Em andamento',responsaveis:['a','b'],ordemColuna:0},
+  {id:'y',status:'Em andamento',responsaveis:['a','b'],ordemColuna:1},
+  {id:'z',status:'Em andamento',responsaveis:['b'],ordemColuna:2},
+ ];
+ assert.deepEqual(colunaMetasAtivas(lista,ana).map(m=>m.id),['x','y'],'sem ordem própria vale a posição antiga');
+ gravarOrdemColuna(lista,ana,['y','x']);
+ assert.deepEqual(colunaMetasAtivas(lista,ana).map(m=>m.id),['y','x']);
+ assert.deepEqual(colunaMetasAtivas(lista,bia).map(m=>m.id),['x','y','z'],'a coluna da Bia continua igual');
+ gravarOrdemColuna(lista,bia,['z','x','y']);
+ assert.deepEqual(colunaMetasAtivas(lista,bia).map(m=>m.id),['z','x','y']);
+ assert.deepEqual(colunaMetasAtivas(lista,ana).map(m=>m.id),['y','x'],'e a da Ana não volta');
+ assert.deepEqual(lista.map(m=>m.ordemColuna),[0,1,2],'a posição antiga não é regravada');
+});
+test('COD-M5: a tela grava a ordem só para a pessoa da coluna',()=>{
+ const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const mover=fonte.slice(fonte.indexOf('const moverNaColuna = '),fonte.indexOf('const salvarSetor = '));
+ assert.match(mover,/gravarOrdemColuna\(d\.metas, u, ordem\)/);assert.doesNotMatch(mover,/q\.ordemColuna = k/);
 });
