@@ -9375,7 +9375,7 @@ function montarDocumentoComercial(tipo, d, db, extras) {
   return tipo==="contrato"?`<div data-documento="contrato">${html}</div>`:html;
 }
 
-function FormaDeVenda({ titulo, nota, valor, pode, onSalvar, rodape }) {
+function FormaDeVenda({ titulo, nota, valor, pode, onSalvar, rodape, bloqueada = false }) {
   const [f, setF] = useState(() => ({ ...condicoesVazias(), ...(valor || {}) }));
   useEffect(() => { setF({ ...condicoesVazias(), ...(valor || {}) }); }, [JSON.stringify(valor)]); // eslint-disable-line
   const [erro,setErro] = useState("");
@@ -9413,9 +9413,10 @@ function FormaDeVenda({ titulo, nota, valor, pode, onSalvar, rodape }) {
       <textarea id={`${titulo}-obs`} className="inp" rows={2} value={f.observacoes} disabled={!pode} onChange={(e) => set("observacoes", e.target.value)} />
       <div className="faixa-especifica" style={{ marginTop: 12 }}>
         <span className="ajuda" style={{ margin: 0 }}>{textoPagamento(f)}{ultimaParcela(f) && numeroDinheiro(ultimaParcela(f)) !== numeroDinheiro(f.valorParcela) && !semParcelas && !entradaParcelada ? ` Última parcela ajustada para ${reais(ultimaParcela(f))}.` : ""}</span>
-        {pode && <button className="btn btn-primario" disabled={!sujo} onClick={() => { const mensagem=validarCondicoesVenda(f); setErro(mensagem); if(!mensagem)onSalvar(f); }}><Check size={15} />Salvar</button>}
+        {pode && <button className="btn btn-primario" disabled={!sujo || bloqueada} onClick={() => { const mensagem=validarCondicoesVenda(f); setErro(mensagem); if(!mensagem)onSalvar(f); }}><Check size={15} />Salvar</button>}
       </div>
       {erro && <p role="alert" className="msg-erro">{erro}</p>}
+      {pode && bloqueada && sujo && <p className="ajuda" data-salvar-bloqueado="">A gravação anterior ainda aguarda confirmação. Confirme o mesmo pedido antes de salvar esta alteração.</p>}
       {rodape}
     </Secao>
   );
@@ -9556,7 +9557,7 @@ function AbaComercialNucleo({ db, n, usuario, mutar, setToast }) {
   const envio = useConfirmacaoEdicao(mutar, setToast);
   return (
     <div className="flex flex-col gap-3">
-      <FormaDeVenda titulo="Forma de venda do núcleo" pode={pode}
+      <FormaDeVenda titulo="Forma de venda do núcleo" pode={pode} bloqueada={envio.bloqueada}
         nota="Vale para todos os moradores deste núcleo. Cada morador pode ter uma condição diferente, e o contrato dele muda junto."
         valor={condicaoVendaRegistrada(n)} onSalvar={(f) => {
           envio.executar((d) => { const q = d.nucleos.find((x) => x.id === n.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
@@ -9628,7 +9629,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
   const gerados = p.documentosGerados || [];
   return (
     <div className="flex flex-col gap-3">
-      <FormaDeVenda titulo={condicaoVendaRegistrada(p) ? "Forma de pagamento deste morador" : "Forma de pagamento"} pode={pode && !!condicaoVendaRegistrada(p)}
+      <FormaDeVenda titulo={condicaoVendaRegistrada(p) ? "Forma de pagamento deste morador" : "Forma de pagamento"} pode={pode && !!condicaoVendaRegistrada(p)} bloqueada={envioForma.bloqueada}
         nota={condicaoVendaRegistrada(p) ? "Esta condição vale só para este morador. O contrato é gerado com ela." : condicaoVendaRegistrada(n) ? `Seguindo a regra do núcleo ${n.codigo}. O contrato sai com esta condição.` : "Nenhuma condição definida no núcleo. Defina no núcleo ou crie uma só para este morador."}
         valor={condicoes} onSalvar={(f) => {
           envioForma.executar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
@@ -10935,6 +10936,7 @@ function aprovarConclusaoMeta(d, metaId, usuario) {
   novaNotificacao(d, { titulo: `Conclusão aprovada: ${q.titulo}`, texto: `${usuario.nome} aprovou a conclusão.`, rota: { pag: "metas" }, usuarios: q.responsaveis, metaId: q.id });
   return d;
 }
+const AVISO_TENTATIVA_PENDENTE = "A gravação anterior ainda aguarda confirmação. Confirme o mesmo pedido antes de salvar outra alteração.";
 function useConfirmacaoEdicao(mutar, setToast) {
   const tentativa = useRef(null), ocupada = useRef(false);
   const [estado, setEstado] = useState(null);
@@ -10957,7 +10959,9 @@ function useConfirmacaoEdicao(mutar, setToast) {
     }
   };
   const executar = (fn, acao, dados, mensagem, aoConfirmar) => {
-    if (tentativa.current || ocupada.current) return;
+    // A pending attempt keeps its own captured request: never drop a new save
+    // silently; tell the user to finish (or retry) the previous one first.
+    if (tentativa.current || ocupada.current) { setToast(AVISO_TENTATIVA_PENDENTE); return; }
     tentativa.current = { pedido: criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)(fn, acao, dados, { permitirOffline: true })), mensagem, aoConfirmar };
     return confirmar();
   };

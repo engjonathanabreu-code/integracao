@@ -53,3 +53,29 @@ test('o aviso de confirmação só aparece depois que a gravação é confirmada
  confirmar();await p;
  assert.deepEqual(avisos,['Forma de pagamento salva. Gravação confirmada.']);assert.deepEqual(fechou,[1]);
 });
+
+test('COD-C6: segundo Salvar com o primeiro em segundo plano avisa e não some calado',async()=>{
+ const hook=corte('const AVISO_TENTATIVA_PENDENTE','\nfunction EstadoConfirmacaoEdicao(');
+ const {criarConfirmacaoMeta}=await import('../src/confirmacao-criacao-meta.js');
+ const refs=[],estados=[];let ri=0,si=0;
+ const avisos=[],chamadas=[];
+ const ctx=vm.createContext({criarConfirmacaoMeta,AMBIENTE:{DEMO:false},confirmarSaidaEdicao:()=>true,
+  useRef:v=>{const n=ri++;if(!(n in refs))refs[n]={current:v};return refs[n];},useState:v=>{const n=si++;if(!(n in estados))estados[n]=v;return [estados[n],x=>{estados[n]=x;}];}});
+ vm.runInContext(`${hook};this.hook=useConfirmacaoEdicao;`,ctx);
+ const render=()=>{ri=0;si=0;return ctx.hook(mutar,t=>avisos.push(t));};
+ const mutar=()=>{throw Error('sem gravação otimista');};
+ mutar.confirmado=(fn,acao,dados)=>{chamadas.push(dados);return Promise.reject(Object.assign(Error('Enviando em segundo plano — você pode continuar; avisaremos se precisar de revisão.'),{code:'CONFIRMACAO_SEGUNDO_PLANO',segundoPlano:true,retentarConfirmacao:()=>Promise.resolve()}));};
+ await render().executar(d=>d,'Forma de pagamento do morador alterada',{valorParcela:'100'},'Forma de pagamento salva.');
+ const envio=render();
+ assert.equal(envio.estado.fase,'pendente');assert.equal(envio.bloqueada,true,'o formulário recebe o bloqueio');
+ const r=envio.executar(d=>d,'Forma de pagamento do morador alterada',{valorParcela:'150'},'Forma de pagamento salva.');
+ assert.equal(r,undefined);assert.equal(chamadas.length,1);
+ assert.equal(avisos.length,1,'o segundo salvamento avisa em vez de sumir calado');
+ assert.match(avisos[0],/aguarda confirmação/);
+ const forma=corte('function FormaDeVenda(','\n}\n');
+ assert.match(forma,/disabled=\{!sujo \|\| bloqueada\}/);
+ assert.match(forma,/bloqueada && sujo && <p/);
+ const nucleo=corte('function AbaComercialNucleo(','\n}\n'),cliente=corte('function AbaComercialCliente(','\n}\n');
+ assert.match(nucleo,/<FormaDeVenda[^>]*bloqueada=\{envio\.bloqueada\}/);
+ assert.match(cliente,/<FormaDeVenda[^>]*bloqueada=\{envioForma\.bloqueada\}/);
+});
