@@ -23,6 +23,20 @@ test('USO-M7: na meta nova, o resumo diz para quem, semana, prazo e checklist',(
 });
 
 test('USO-M7: o resumo aparece no formulário, comparando com o que estava quando ele abriu',()=>{
- assert.match(form,/resumoAntesDeSalvarMeta\(nova \? null : camposIniciais\.current, f, /);
+ assert.match(form,/resumoAntesDeSalvarMeta\(nova \? null : camposIniciais\.current, \{ \.\.\.f, semana_inicio: semanaAoSalvar\(f\.semana_inicio, meta\?\.semana_inicio\) \}, /);
  assert.match(form,/\{nova \? "Ao salvar, a meta será criada" : "Ao salvar, muda"\}/);
+});
+
+test('USO-M7: o resumo mostra a semana que será gravada (a segunda-feira), não a data digitada',async()=>{
+ const {default:vm}=await import('node:vm');
+ const {semanaAoSalvar}=await import('../src/metas-semana.js');
+ const m=form.match(/resumoAntesDeSalvarMeta\(nova \? null : camposIniciais\.current, (.+?), \(id\) =>/);
+ assert.ok(m,'chamada do resumo encontrada');
+ const depoisDe=(f,meta)=>vm.runInNewContext(`(${m[1]})`,{f,meta,semanaAoSalvar});
+ const salva={...base,semana_inicio:'2026-11-30'};
+ // Edição: a quarta 02/12 é gravada como a segunda 30/11, então a semana não muda.
+ assert.deepEqual(resumoAntesDeSalvarMeta(salva,depoisDe({...salva,semana_inicio:'2026-12-02'},salva),nome),[]);
+ assert.deepEqual(resumoAntesDeSalvarMeta(salva,depoisDe({...salva,semana_inicio:'2026-12-09'},salva),nome),['Semana: 30/11/2026 → 07/12/2026']);
+ // Meta nova com a quarta 02/12: o resumo diz a semana de 30/11, como será gravada.
+ assert.deepEqual(resumoAntesDeSalvarMeta(null,depoisDe({...base,semana_inicio:'2026-12-02'},null),nome),['Para Ana e Bruno, semana de 30/11/2026, prazo 13/11/2026, 1 item no checklist.']);
 });

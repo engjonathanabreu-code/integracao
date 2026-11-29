@@ -11268,7 +11268,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       {ev.responsaveis && <div className="msg-erro" role="alert">{ev.responsaveis}</div>}
       {tentouSalvar && erros.length > 0 && <div className="msg-erro" role="alert" style={{ marginTop: 10 }}>Confira os campos destacados acima antes de salvar.{ev.geral ? ` ${ev.geral}` : ""}</div>}
       {/* USO-M7: o que o Salvar vai gravar, visível antes de salvar. */}
-      {(() => { const resumo = resumoAntesDeSalvarMeta(nova ? null : camposIniciais.current, f, (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "Usuário removido"); return resumo.length > 0 && <div className="card" role="status" style={{ padding: "10px 14px", marginTop: 12, background: "var(--soft)" }}><strong style={{ color: "var(--titulo)" }}>{nova ? "Ao salvar, a meta será criada" : "Ao salvar, muda"}</strong><ul style={{ margin: "4px 0 0 18px", padding: 0 }}>{resumo.map((l) => <li key={l}>{l}</li>)}</ul></div>; })()}
+      {(() => { const resumo = resumoAntesDeSalvarMeta(nova ? null : camposIniciais.current, { ...f, semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) }, (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "Usuário removido"); return resumo.length > 0 && <div className="card" role="status" style={{ padding: "10px 14px", marginTop: 12, background: "var(--soft)" }}><strong style={{ color: "var(--titulo)" }}>{nova ? "Ao salvar, a meta será criada" : "Ao salvar, muda"}</strong><ul style={{ margin: "4px 0 0 18px", padding: 0 }}>{resumo.map((l) => <li key={l}>{l}</li>)}</ul></div>; })()}
       </div>
       {sugerir && <SugestoesMetas setorMeta={f.setor} onUsar={usarSugestao} />}
       </div>
