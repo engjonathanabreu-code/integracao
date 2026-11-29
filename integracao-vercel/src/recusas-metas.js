@@ -1,3 +1,5 @@
+import {responsavelMeta} from './metas-identidade.js';
+import {acaoPermitida} from './permissoes-contrato.js';
 const normalizar = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 const ehRecusa = h => ['conclusao recusada', 'conclusao rejeitada', 'conclusao reprovada'].includes(normalizar(h.acao));
 const ehSolicitacao = h => normalizar(h.acao) === 'conclusao solicitada';
@@ -26,8 +28,14 @@ export function recusasDaMeta(meta, usuarios = []) {
 export const totalRecusasMeta = meta => recusasDaMeta(meta).length;
 export const totalRecusasUsuario = (metas, usuarioId, usuarios = []) => (metas || []).reduce((total,m) => total + recusasDaMeta(m,usuarios).filter(e => e.solicitanteId === usuarioId).length, 0);
 
+// One rule for the Concluir button and for the request itself: a responsible
+// person (by id or ERP reference, as responsavelMeta) who does not approve goals.
+export const aprovaConclusaoMetas = u => acaoPermitida(u, 'metas', 'aprovar', u?.setor === 'diretoria');
+const podeSolicitar = (meta, u) => !!u && u.setor !== 'diretoria' && !aprovaConclusaoMetas(u) && responsavelMeta(meta, u);
+export const podeSolicitarConclusaoMeta = (meta, u) => podeSolicitar(meta, u) && !['Concluído', 'Cancelado', 'Aguardando aprovação'].includes(meta.status);
+
 export function solicitarConclusaoMeta(meta, usuario, id, data) {
-  if (usuario.setor === 'diretoria' || !(meta.responsaveis || []).includes(usuario.id)) throw new Error('Sem permissão para solicitar conclusão.');
+  if (!podeSolicitar(meta, usuario)) throw new Error('Sem permissão para solicitar conclusão.');
   if (meta.status !== 'Em andamento') return false;
   meta.status = 'Aguardando aprovação';
   meta.solicitacaoConclusao = {id, solicitanteId:usuario.id, data};
