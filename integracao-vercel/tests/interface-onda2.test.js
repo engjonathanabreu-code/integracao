@@ -30,3 +30,38 @@ test('UI-M7: a barra geral de Metas esconde semana, busca, setor e densidade ond
  // Botões de troca de visão e de criação continuam sempre à vista.
  for(const r of ['Ordens de Serviço','Devolutivas','Ofícios','Metas Ativas','Nova Meta'])assert.match(barra,new RegExp(`\\n        (\\{gerencia && )?<button[^\\n]*${r}</button>`),r);
 });
+
+test('UI-M8: Novo plano só grava ao salvar, e plano salvo pode ser excluído com confirmação',async()=>{
+ const {fixture,blank,id}=await import('./fixture.js');
+ const {projetar,prepararEdicao,copy}=await import('../src/dados-compartilhados.js');
+ const {criarPlanoPlanejamento,excluirPlanoPlanejamento,converterPlanoPlanejamento}=await import('../src/planejamento-metas.js');
+ const {confirmacaoExclusaoPlano}=await import('../src/interface-regras-onda2.js');
+ const aplicar=(base,ops)=>{const b=copy(base);for(const op of ops){const rows=b[op.table]||=[];const igual=r=>Object.entries(op.key).every(([k,v])=>r[k]===v);if(op.insert)rows.push({...op.key,...op.changes});else{assert.ok(rows.find(igual),op.table);if(op.remove)b[op.table]=rows.filter(r=>!igual(r));else Object.assign(rows.find(igual),op.changes);}}return b;};
+ const base=fixture(),state=projetar(base,blank()),ator=state.db.usuarios[0],antes=copy(state.db),d=copy(antes);
+ criarPlanoPlanejamento(d,{id:id(700),titulo:'Plano fictício para excluir',semana:'2026-10-12',setor:''},ator);
+ const salvo=aplicar(base,prepararEdicao(antes,d,state,ator)),relido=projetar(salvo,blank());
+ assert.ok(relido.db.metas.some(m=>m.id===id(700)));
+ const meta=relido.db.metas.find(m=>m.id!==id(700));
+ assert.throws(()=>excluirPlanoPlanejamento(copy(relido.db),id(700),{...ator,setor:'campo'}),/administração atual de Metas/);
+ const semMeta=excluirPlanoPlanejamento(copy(relido.db),meta.id,ator);
+ assert.ok(semMeta.metas.some(m=>m.id===meta.id),'meta de verdade nunca é excluída por aqui');
+ const depois=excluirPlanoPlanejamento(copy(relido.db),id(700),ator);
+ const ops=prepararEdicao(relido.db,depois,relido,ator);
+ assert.deepEqual(ops.map(o=>[o.table,!!o.remove]),[['integracao_metas',true]],'só o complemento do plano é removido');
+ const final=projetar(aplicar(salvo,ops),blank());
+ assert.ok(!final.db.metas.some(m=>m.id===id(700)));
+ assert.deepEqual(final.db.metas.find(m=>m.id===meta.id),meta);
+ const convertida=converterPlanoPlanejamento(copy(relido.db),id(700),ator);
+ assert.equal(excluirPlanoPlanejamento(copy(convertida),id(700),ator).metas.filter(m=>m.id===id(700)).length,1,'plano convertido em meta não é mais excluído como plano');
+ assert.deepEqual(confirmacaoExclusaoPlano(' Visita técnica '),{titulo:'Excluir este plano?',texto:'"Visita técnica" sairá do Planejamento futuro. Metas já existentes não são alteradas.',rotuloBotao:'Excluir plano'});
+ assert.match(confirmacaoExclusaoPlano('').texto,/^"Plano sem título"/);
+ const tela=readFileSync(new URL('../src/PlanejamentoMetas.jsx',import.meta.url),'utf8');
+ const novo=tela.slice(tela.indexOf('const novoPlano='),tela.indexOf('const salvarIdeia='));
+ assert.doesNotMatch(novo,/mutar/,'abrir a janela de novo plano não grava nada');
+ assert.match(novo,/setIdeia\(\{id:crypto\.randomUUID\(\),titulo:'',[^}]*novo:true\}\)/);
+ assert.match(tela,/if\(ideia\.novo\)\{[^\n]*mutar\(d=>\{criarPlanoPlanejamento\(d,/,'o plano novo é criado no Salvar plano');
+ assert.match(tela,/\{!ideia\.novo&&<button className="btn btn-perigo" onClick=\{\(\)=>setExclusao\(confirmacaoExclusaoPlano\(ideia\.titulo\)\)\}>Excluir plano<\/button>\}/,'a lixeira só abre a pergunta');
+ assert.match(tela,/\{exclusao&&ideia&&ModalConfirmar&&<ModalConfirmar \{\.\.\.exclusao\} onConfirmar=\{excluirPlano\}/);
+ assert.match(tela,/const excluirPlano=\(\)=>\{[^\n]*mutar\(d=>excluirPlanoPlanejamento\(d,id,usuario\),'Plano de planejamento excluído'/);
+ assert.match(fonte,/<PlanejamentoMetas [^\n]*ModalConfirmar=\{ModalConfirmar\}\/>/);
+});

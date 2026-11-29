@@ -11,3 +11,11 @@ export function controlesBarraMetas(tela) {
   const filtros = VISOES_COM_FILTROS.has(tela);
   return { semana: tela === "home", filtros };
 }
+
+/* ---------- Planejamento futuro: excluir plano ---------- */
+// Confirmação (formato do ModalConfirmar) antes de excluir um plano que ainda
+// não virou meta.
+export function confirmacaoExclusaoPlano(titulo) {
+  const alvo = String(titulo || "").trim() || "Plano sem título";
+  return { titulo: "Excluir este plano?", texto: `"${alvo}" sairá do Planejamento futuro. Metas já existentes não são alteradas.`, rotuloBotao: "Excluir plano" };
+}

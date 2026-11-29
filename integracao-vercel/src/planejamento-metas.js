@@ -35,3 +35,8 @@ export function criarPlanoPlanejamento(db,args,usuario){
   criarIdeiaPlanejamento(db,{...args,id},usuario);const m=db.metas.find(m=>m.id===id);m.planejamento.tipo='plano';m.status='Plano';return db;
 }
 export const converterPlanoPlanejamento=converterIdeiaPlanejamento;
+// Só um plano (ainda não convertido em meta) pode ser excluído do planejamento.
+export function excluirPlanoPlanejamento(db,id,usuario){
+  exigirGestao(usuario);if(!ideiaPlanejamento(db.metas.find(m=>m.id===id)))return db;
+  db.metas=db.metas.filter(m=>m.id!==id);return db;
+}
