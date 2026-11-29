@@ -114,7 +114,7 @@ async function testeMeta(page,mobile) {
   await abrir(page,mobile,'Metas');
   await page.getByRole('button',{name:'Nova Meta',exact:true}).click();
   const dialogo = page.getByRole('dialog',{name:'Nova Meta'});
-  const titulo = dialogo.getByLabel('Título da nova meta');
+  const titulo = dialogo.getByLabel('Título da meta');
   await titulo.fill('Rascunho fictício da meta');
   let pedidos = 0;
   page.on('dialog',dialog=>{
@@ -126,7 +126,7 @@ async function testeMeta(page,mobile) {
   assert.equal(await titulo.inputValue(),'Rascunho fictício da meta');
   await dialogo.getByRole('button',{name:'Fechar',exact:true}).click();
   assert.equal(await titulo.inputValue(),'Rascunho fictício da meta');
-  await dialogo.getByRole('button',{name:'Voltar',exact:true}).click();
+  await dialogo.getByRole('button',{name:'Cancelar',exact:true}).click();
   await dialogo.waitFor({state:'hidden'});
   assert.equal(pedidos,3);
   await page.getByRole('button',{name:'Nova Meta',exact:true}).click();

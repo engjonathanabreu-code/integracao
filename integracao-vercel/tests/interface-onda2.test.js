@@ -65,3 +65,17 @@ test('UI-M8: Novo plano só grava ao salvar, e plano salvo pode ser excluído co
  assert.match(tela,/const excluirPlano=\(\)=>\{[^\n]*mutar\(d=>excluirPlanoPlanejamento\(d,id,usuario\),'Plano de planejamento excluído'/);
  assert.match(fonte,/<PlanejamentoMetas [^\n]*ModalConfirmar=\{ModalConfirmar\}\/>/);
 });
+
+test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título da meta e Cancelar',()=>{
+ const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ assert.match(detalhe,/podeSolicitarConclusao\(m, usuario\) \? <button className="btn btn-primario" disabled=\{envio\.bloqueada\} onClick=\{concluir\}>Enviar para aprovação<\/button>/);
+ assert.match(detalhe,/"Meta: conclusão solicitada", \{detalhe:m\.titulo\}, "Meta enviada para aprovação\."/,'o botão e a mensagem de retorno dizem a mesma coisa');
+ assert.match(detalhe,/onClick=\{\(\) => concluir\(true\)\}>Enviar sem revisão<\/button>/);
+ assert.doesNotMatch(detalhe,/>Concluir(<| sem revisão)/);
+ const cartao=trecho('function CartaoMeta(','function PaginaMetas(');
+ assert.match(cartao,/const acao = podeSolicitarConclusao\(m, usuario\) \? "Enviar para aprovação" :/);
+ const formulario=trecho('function ModalMetaERP(','function ModalDetalheMeta(');
+ assert.match(formulario,/htmlFor="mtt">Título da meta \(obrigatório\)<\/label>/,'vale para criar e para editar');
+ assert.doesNotMatch(formulario,/Título da nova meta/);
+ assert.match(formulario,/rodape=\{<><button className="btn" disabled=\{salvando\} onClick=\{fechar\}>Cancelar<\/button><button className="btn btn-primario"/);
+});
