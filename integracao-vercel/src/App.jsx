@@ -16,6 +16,7 @@ import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
+import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo.js';
 import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
@@ -3240,6 +3241,10 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
 
 function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
   const grupos = ps.map((p) => ({ p, pend: pendencias(db, p), alertas: alertasDados(p, contexto(db, p)) })).filter((g) => g.pend.length || g.alertas.length);
+  const [tipoPend, setTipoPend] = useState("");
+  const tipos = resumoTiposPendencia(grupos);
+  const tipoAtivo = tipos.some((t) => t.chave === tipoPend) ? tipoPend : "";
+  const listados = filtrarPendenciasPorTipo(grupos, tipoAtivo);
   const exportar = async () => {
     try { await exigirAcao("clientes","exportar"); if(log?.nucleoId)await exigirAcao("nucleos","exportar"); if(log?.remessaId)await exigirAcao("remessas","exportar"); }catch(e){setToast(e.message);return;}
     const linhas = [["Código", "Morador", "Núcleo", "Etapa", "Tipo", "Pendência", "Detalhe"]];
@@ -3256,7 +3261,12 @@ function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
   return (
     <Secao titulo="O que falta para cada morador" nota="Lista gerada pelas regras de cada etapa. Some sozinha quando o requisito é cumprido." acao={<button className="btn btn-sm" onClick={exportar} disabled={!grupos.length || !acaoPermitida(usuario,"clientes","exportar") || (log?.nucleoId && !acaoPermitida(usuario,"nucleos","exportar")) || (log?.remessaId && !acaoPermitida(usuario,"remessas","exportar"))}><Download size={14} />Exportar planilha</button>}>
       {!grupos.length && <p style={{ margin: 0, color: "var(--muted)" }}>Nenhuma pendência aqui.</p>}
-      {grupos.map(({ p, pend, alertas }) => (
+      {grupos.length > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label="Resumo das pendências por tipo" style={{ marginBottom: 10 }}>
+        <button type="button" className={`btn btn-sm${!tipoAtivo ? " btn-primario" : ""}`} aria-pressed={!tipoAtivo} onClick={() => setTipoPend("")}>Todos os moradores ({grupos.length})</button>
+        {tipos.map((t) => <button key={t.chave} type="button" className={`btn btn-sm${tipoAtivo === t.chave ? " btn-primario" : ""}`} aria-pressed={tipoAtivo === t.chave} onClick={() => setTipoPend(tipoAtivo === t.chave ? "" : t.chave)}>{t.rotulo} ({t.qtd})</button>)}
+      </div>}
+      {tipoAtivo && <p className="ajuda" role="status" style={{ margin: "0 0 6px" }}>{listados.length} morador(es) com esta pendência. A planilha exportada continua com todas as pendências.</p>}
+      {listados.map(({ p, pend, alertas }) => (
         <div key={p.id} style={{ padding: "12px 0", borderTop: "1px solid var(--line2)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button className="btn-link" onClick={() => ir({ pag: "processo", id: p.id })}>{p.codigo} {p.requerente.nome || "Sem nome"}</button>
