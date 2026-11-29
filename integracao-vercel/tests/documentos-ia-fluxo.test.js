@@ -1,9 +1,9 @@
-import {pessoasDocumentais, destinoDocumento} from '../src/documentos-pessoas.js';
+import {pessoasDocumentais, destinoDocumento, pessoasParaIA} from '../src/documentos-pessoas.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { criarSessaoDocumentosIA, regrasDocumentoCliente } from '../src/documentos-ia-sessao.js';
-import { selecaoInicialSugestoes, sugestoesSelecionadas } from '../src/documentos-ia-plausibilidade.js';
+import { selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from '../src/documentos-ia-plausibilidade.js';
 
 // Executa os handlers reais da aba com hooks mínimos. Não renderiza JSX nem usa clientes reais.
 const source = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
@@ -19,7 +19,7 @@ function tela({ responder = async () => ({ tipo: 'outro', campos: {}, regras: []
     useState(inicial) { const n = index++; hooks[n] ||= { valor: inicial }; return [hooks[n].valor, v => { hooks[n].valor = typeof v === 'function' ? v(hooks[n].valor) : v; }]; },
     useRef(inicial) { const n = index++; hooks[n] ||= { current: inicial }; return hooks[n]; },
     useEffect(fn, deps) { const n = index++, anterior = hooks[n]; if (!anterior || deps.some((v, i) => v !== anterior.deps[i])) efeitos.push(() => { anterior?.cleanup?.(); hooks[n] = { deps, cleanup: fn() }; }); },
-    criarSessaoDocumentosIA, regrasDocumentoCliente, pessoasDocumentais, destinoDocumento, selecaoInicialSugestoes, sugestoesSelecionadas,
+    criarSessaoDocumentosIA, regrasDocumentoCliente, pessoasDocumentais, pessoasParaIA, destinoDocumento, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes,
     useTimbrado: () => null,
     regrasDoMunicipio: () => [], nucleoDe: () => null, municipioDe: () => null, cpfValido: () => false,
     DOC_TIPOS: { outro: 'Outro' }, montarLinhas: () => [], uid: () => `d${p.docs.length}`,

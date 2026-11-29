@@ -5,7 +5,7 @@ import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
 import {INSTRUCAO_RESIDENCIA_SEIS_MESES, regrasResidenciaPadrao, avaliarPrazoResidencia, limiteResidencia, diaReferenciaResidencia} from './prazo-residencia.js';
 import {empresaDoMunicipio, timbradoDoMunicipio, prepararEmpresaMunicipal} from './empresa-municipio.js';
-import {pessoasDocumentais, destinoDocumento, linhaDocumentalAtual} from './documentos-pessoas.js';
+import {pessoasDocumentais, destinoDocumento, linhaDocumentalAtual, pessoasParaIA} from './documentos-pessoas.js';
 import {documentoPorDeclarante,opcoesDeclaracao} from './declarantes-comerciais.js';
 import {documentoComBloqueio,pendenciasDocumento,unirPendencias,assinantesDocumento} from './documentos-bloqueio.js';
 import {registrarVerificacaoHumana,documentoMaisRecente} from './documentos-verificacao-humana.js';
@@ -4149,13 +4149,14 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
     const m = municipioDe(db, p.municipioId);
     return {
       requerente: rascunho.requerente.nome, conjuge: rascunho.conjuge.nome,
-      cpf: cpfValido(rascunho.requerente.cpf) ? fmtCPF(rascunho.requerente.cpf) : "",
+      // IA-C6: o CPF do requerente só vai quando o documento pode ser dele.
+      cpf: (!pessoaEscolhida || pessoaEscolhida === "requerente") && cpfValido(rascunho.requerente.cpf) ? fmtCPF(rascunho.requerente.cpf) : "",
       endereco: `${rascunho.endereco.logradouro || ""}${rascunho.endereco.numero ? `, ${rascunho.endereco.numero}` : ""}${rascunho.endereco.bairro ? `, ${rascunho.endereco.bairro}` : ""}`.replace(/^,\s*/, "").trim(),
       municipio: m ? `${m.nome}/${m.uf}` : "",
       nucleo: n ? nomeNucleo(n) : "",
       pessoaEscolhida,
-      pessoas: pessoasDocumentais(rascunho).map(x => ({id:x.id, papel:x.papel, nome:x.pessoa.nome, cpf:x.pessoa.cpf || "", nascimento:x.pessoa.nascimento || ""})),
-      membros: (rascunho.social?.membros || []).map((x) => x.nome).filter(Boolean).join(", "),
+      pessoas: pessoasParaIA(rascunho, pessoaEscolhida),
+      membros: pessoaEscolhida ? "" : (rascunho.social?.membros || []).map((x) => x.nome).filter(Boolean).join(", "),
     };
   };
   const contextoAnalise = contextoDoProcesso();
