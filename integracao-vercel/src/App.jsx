@@ -1833,7 +1833,8 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 .rb .layout-proc{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
 @media (min-width:1500px){.rb .layout-proc{grid-template-columns:minmax(0,1fr) 400px;gap:22px}}
 .rb .lateral{position:sticky;top:82px}
-.rb .barra-salvar{position:fixed;left:245px;right:0;bottom:0;background:var(--text);color:var(--bg);z-index:40}
+.rb .barra-salvar{position:fixed;left:245px;right:0;bottom:0;background:var(--text);color:var(--bg);z-index:40;padding-bottom:env(safe-area-inset-bottom,0px)}
+.rb div.contem{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
 .rb .toast{position:fixed;bottom:88px;left:calc(50% + 122px);transform:translateX(-50%);background:var(--text);color:var(--bg);padding:11px 16px;border-radius:10px;font-size:14px;z-index:90;max-width:92vw;box-shadow:0 10px 30px rgba(15,95,91,.25)}
 .rb .toast-erro{display:flex;align-items:flex-start;gap:10px;padding-right:8px}.rb .toast-fechar{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-6px 0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}.rb .toast-fechar:hover{background:rgba(127,127,127,.25)}
 @media (max-width:640px){.rb .toast-fechar{min-width:44px;min-height:44px;margin:-11px 0}}
@@ -2105,7 +2106,7 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 .rb .confrontantes-grid textarea{resize:vertical;min-height:80px}
 @media (max-width:640px){
  .rb .form-campo .inp,.rb .confrontantes-grid textarea{font-size:16px}
- .rb .form-campo .barra-salvar>div{padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))!important}
+ .rb .form-campo .barra-salvar>div{padding:10px 14px!important}
  .rb .form-campo .barra-salvar>div>span{width:100%;min-width:0}
  .rb .form-campo .barra-salvar .btn{white-space:normal}
 }
