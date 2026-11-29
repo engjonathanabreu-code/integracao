@@ -2979,7 +2979,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
     mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); if (vincular) d.nucleos.find((n) => n.id === nuc.id).remessaId = np.remessaId; return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, nucleoId: np.nucleoId || undefined, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}${nuc ? `, ${nuc.codigo}` : ", sem núcleo"}${vincular ? `. ${nuc.codigo} vinculado à ${nomeR}` : ""}${textoDocs}` });
     fechar(); ir({ pag: "processo", id: np.id });
-    setToast((renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "") + (info.docs ? `${np.codigo} cadastrado com ${info.campos} campos preenchidos pela IA. Revise a ficha.` : `${np.codigo} cadastrado. Adicione os documentos na aba Documentos e IA.`));
+    // The record is queued on this device; the sync bar reports the server confirmation.
+    setToast((renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "") + (info.docs ? `${np.codigo} guardado neste aparelho, com ${info.campos} campos preenchidos pela IA; enviando ao servidor. Revise a ficha.` : `${np.codigo} guardado neste aparelho; enviando ao servidor. Adicione os documentos na aba Documentos e IA.`));
   };
   const adicionarUnidade = (p) => {
     const total = unidadesDe(p).length + 1;
@@ -4676,6 +4677,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [confirmandoCadastro, setConfirmandoCadastro] = useState(false);
   const [erroCadastro, setErroCadastro] = useState("");
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
+  const envioSituacao = useConfirmacaoEdicao(mutar, setToast);
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4771,8 +4773,9 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     setToast(`${linhas.length} ${linhas.length === 1 ? "campo preenchido" : "campos preenchidos"}. Revise os destaques e salve.`);
   };
   const salvarSituacao = (situacao, motivo) => {
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.situacao = situacao; q.motivoSituacao = motivo; return d; }, `Situação do morador: ${situacao}`, { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}, de ${p.situacao} para ${situacao}: ${motivo}` });
-    setModal(null); setToast(AMBIENTE.DEMO ? `${p.codigo} agora está ${situacao.toLowerCase()}.` : "Alteração de situação aguardando confirmação.");
+    // The modal stays open until the server confirms; a failure is shown inside it.
+    envioSituacao.executar((d) => { const q = d.processos.find((x) => x.id === p.id); q.situacao = situacao; q.motivoSituacao = motivo; return d; }, `Situação do morador: ${situacao}`, { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}, de ${p.situacao} para ${situacao}: ${motivo}` },
+      `${p.codigo} agora está ${situacao.toLowerCase()}. Gravação confirmada.`, () => setModal(null));
   };
   const irComCuidado = ir;
 
@@ -4868,7 +4871,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       )}
       {modal?.tipo === "motivo" && <ModalMotivo {...modal} onFechar={() => setModal(null)} />}
       {modal?.tipo === "confirmar" && <ModalConfirmar {...modal} onFechar={() => setModal(null)} />}
-      {modal?.tipo === "situacao" && <ModalSituacao p={p} onSalvar={salvarSituacao} onFechar={() => setModal(null)} />}
+      {modal?.tipo === "situacao" && <ModalSituacao p={p} envio={envioSituacao} onSalvar={salvarSituacao} onFechar={() => { if (envioSituacao.fechar()) setModal(null); }} />}
     </div>
   );
 }
@@ -5459,13 +5462,13 @@ function PaginaPRF({ db, usuario, nucleoId, ir, mutar, setToast, onArquivoAgente
   );
 }
 
-function ModalSituacao({ p, onSalvar, onFechar }) {
+function ModalSituacao({ p, envio, onSalvar, onFechar }) {
   const [situacao, setSituacao] = useState(p.situacao);
   const [motivo, setMotivo] = useState("");
   const valido = situacao !== p.situacao && motivo.trim().length >= 10;
   const efeito = { Ativo: "Volta a contar nas etapas do núcleo.", Inativo: "Fica parado e não conta nas etapas do núcleo. Pode voltar a ativo.", Cancelado: "Desistiu ou foi retirado do processo. Não conta nas etapas do núcleo.", Banido: "Impedido de participar, por exemplo por fraude. Não conta nas etapas do núcleo." };
   return (
-    <Modal titulo={`Situação de ${p.codigo}`} onFechar={onFechar} rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className={`btn ${situacao === "Ativo" ? "btn-primario" : "btn-perigo"}`} disabled={!valido} onClick={() => onSalvar(situacao, motivo.trim())}>Salvar situação</button></>}>
+    <Modal titulo={`Situação de ${p.codigo}`} onFechar={onFechar} rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className={`btn ${situacao === "Ativo" ? "btn-primario" : "btn-perigo"}`} disabled={!valido || !!envio?.bloqueada} onClick={() => onSalvar(situacao, motivo.trim())}>Salvar situação</button></>}>
       <div className="flex flex-col gap-2" role="radiogroup" aria-label="Situação">
         {SITUACOES.map((s) => (
           <label key={s} className="flex items-start gap-2" style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 10, background: situacao === s ? "var(--soft)" : "var(--card)", cursor: "pointer" }}>
@@ -5477,6 +5480,7 @@ function ModalSituacao({ p, onSalvar, onFechar }) {
       <label className="rot" htmlFor="motsit" style={{ marginTop: 12 }}>Motivo</label>
       <textarea id="motsit" className="inp" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
       <div className="ajuda">Mínimo de 10 caracteres. Fica no histórico com o seu nome.</div>
+      {envio && <EstadoConfirmacaoEdicao envio={envio} />}
     </Modal>
   );
 }
@@ -9329,16 +9333,17 @@ function AbaComercialNucleo({ db, n, usuario, mutar, setToast }) {
   const pode = perm.diretor || perm.setor === "comercial";
   const ativos = db.processos.filter((p) => p.nucleoId === n.id && ativo(p));
   const proprios = ativos.filter((p) => condicaoVendaRegistrada(p));
+  const envio = useConfirmacaoEdicao(mutar, setToast);
   return (
     <div className="flex flex-col gap-3">
       <FormaDeVenda titulo="Forma de venda do núcleo" pode={pode}
         nota="Vale para todos os moradores deste núcleo. Cada morador pode ter uma condição diferente, e o contrato dele muda junto."
         valor={condicaoVendaRegistrada(n)} onSalvar={(f) => {
-          mutar((d) => { const q = d.nucleos.find((x) => x.id === n.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
-            "Forma de venda do núcleo definida", { nucleoId: n.id, remessaId: n.remessaId || undefined, municipioId: n.municipioId, detalhe: `${n.codigo}: ${resumoCondicoes(f)}` });
-          setToast("Forma de venda salva. Os contratos passam a sair com ela.");
+          envio.executar((d) => { const q = d.nucleos.find((x) => x.id === n.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
+            "Forma de venda do núcleo definida", { nucleoId: n.id, remessaId: n.remessaId || undefined, municipioId: n.municipioId, detalhe: `${n.codigo}: ${resumoCondicoes(f)}` },
+            "Forma de venda salva. Gravação confirmada. Os contratos passam a sair com ela.");
         }}
-        rodape={<p className="ajuda" style={{ marginTop: 10 }}>{condicaoVendaRegistrada(n) ? `Definida por ${condicaoVendaRegistrada(n).por} em ${dataBR(condicaoVendaRegistrada(n).atualizadoEm)}. ${ativos.length - proprios.length} de ${ativos.length} moradores seguem esta regra.` : "Ainda não definida. Sem ela o contrato sai com os campos de pagamento em branco."}</p>} />
+        rodape={<><EstadoConfirmacaoEdicao envio={envio} /><p className="ajuda" style={{ marginTop: 10 }}>{condicaoVendaRegistrada(n) ? `Definida por ${condicaoVendaRegistrada(n).por} em ${dataBR(condicaoVendaRegistrada(n).atualizadoEm)}. ${ativos.length - proprios.length} de ${ativos.length} moradores seguem esta regra.` : "Ainda não definida. Sem ela o contrato sai com os campos de pagamento em branco."}</p></>} />
       {proprios.length > 0 && (
         <Secao titulo={`Moradores com condição própria (${proprios.length})`} nota="Estes não seguem a regra do núcleo.">
           {proprios.map((p, i) => (
@@ -9363,6 +9368,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
   const [previa, setPrevia] = useState(null);
   const [gerandoArquivo,setGerandoArquivo]=useState(false);
   const [confirmarProprio, setConfirmarProprio] = useState(false);
+  const envioForma = useConfirmacaoEdicao(mutar, setToast);
   const [escolherProc, setEscolherProc] = useState(null);
   const [escolhaDeclarante,setEscolhaDeclarante] = useState({});
   const timbrado = useTimbrado(db, p.municipioId);
@@ -9404,18 +9410,19 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
       <FormaDeVenda titulo={condicaoVendaRegistrada(p) ? "Forma de pagamento deste morador" : "Forma de pagamento"} pode={pode && !!condicaoVendaRegistrada(p)}
         nota={condicaoVendaRegistrada(p) ? "Esta condição vale só para este morador. O contrato é gerado com ela." : condicaoVendaRegistrada(n) ? `Seguindo a regra do núcleo ${n.codigo}. O contrato sai com esta condição.` : "Nenhuma condição definida no núcleo. Defina no núcleo ou crie uma só para este morador."}
         valor={condicoes} onSalvar={(f) => {
-          mutar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
-            "Forma de pagamento do morador alterada", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${resumoCondicoes(f)}` });
-          setToast("Forma de pagamento salva. O contrato já sai com ela.");
+          envioForma.executar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
+            "Forma de pagamento do morador alterada", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${resumoCondicoes(f)}` },
+            "Forma de pagamento salva. Gravação confirmada. O contrato já sai com ela.");
         }}
-        rodape={(
+        rodape={(<>
+          <EstadoConfirmacaoEdicao envio={envioForma} />
           <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 10 }}>
             {condicaoVendaRegistrada(p) ? <Tag tipo="ok">Condição própria</Tag> : <Tag>Regra do núcleo</Tag>}
             {pode && !condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => { const restricao = erroRestricoesCondicoes(condicoes || condicoesVazias()); if (restricao) { setToast(`${restricao} Corrija a forma de pagamento do núcleo antes de copiá-la.`); return; } mutar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, condicoes || condicoesVazias(), { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; }, "Forma de pagamento própria criada", { processoId: p.id, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}: passou a ter condição própria` }); setToast("Agora dá para alterar só para este morador."); }}><Pencil size={13} />Alterar só para este morador</button>}
             {pode && condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => setConfirmarProprio(true)}><Undo2 size={13} />{p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada" : "Voltar à regra do núcleo"}</button>}
             {n && <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => ir({ pag: "nucleo", id: n.id, aba: "comercial" })}>Ver a regra do núcleo</button>}
           </div>
-        )} />
+        </>)} />
 
       <Secao titulo="Termo de compromisso"><TermoCompromisso db={db} p={p} usuario={usuario} podeEditar={(perm.diretor || perm.setor === "projeto") && ativo(p) && p.etapa >= 4} mutar={mutar} setToast={setToast} /></Secao>
       <SecaoDistrato db={db} p={p} usuario={usuario} pode={perm.diretor || perm.setor === "comercial"} mutar={mutar} setToast={setToast} onGerar={() => abrirDoc(DOCS_COMERCIAIS.find((d) => d.id === "distrato"))} />
