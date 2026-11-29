@@ -12,7 +12,8 @@ async function fixture(run) {
   let ativo = true;
   globalThis.fetch = async (url, options) => {
     if (url.includes('/auth/')) return Response.json({ id: 'usuario-ficticio' });
-    if (url.includes('/profiles?')) return Response.json([{ ativo }]);
+    if (url.includes('/profiles?')) return Response.json([{ ativo, tipo: 'Comercial' }]);
+    if (url.includes('/rpc/integracao_ia_consumir_cota')) return Response.json({ permitido: true, usadas: 1, limite: 300 });
     chamadas.push(JSON.parse(options.body)); return Response.json(concluida());
   };
   console.info = (...p) => logs.push(p);

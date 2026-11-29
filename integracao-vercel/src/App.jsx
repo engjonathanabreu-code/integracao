@@ -5,7 +5,8 @@ import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
 import {INSTRUCAO_RESIDENCIA_SEIS_MESES, regrasResidenciaPadrao, avaliarPrazoResidencia, limiteResidencia, diaReferenciaResidencia} from './prazo-residencia.js';
 import {empresaDoMunicipio, timbradoDoMunicipio, prepararEmpresaMunicipal} from './empresa-municipio.js';
-import {pessoasDocumentais, destinoDocumento, linhaDocumentalAtual} from './documentos-pessoas.js';
+import {pessoasDocumentais, destinoDocumento, linhaDocumentalAtual, pessoasParaIA} from './documentos-pessoas.js';
+import { anotarSugestoesIA, resumoSugestoesIA, contagemSugestoesIA } from './documentos-ia-registro.js';
 import {documentoPorDeclarante,opcoesDeclaracao} from './declarantes-comerciais.js';
 import {documentoComBloqueio,pendenciasDocumento,unirPendencias,assinantesDocumento} from './documentos-bloqueio.js';
 import {registrarVerificacaoHumana,documentoMaisRecente} from './documentos-verificacao-humana.js';
@@ -31,8 +32,8 @@ import {escopoRegrasMunicipio,alterarRegrasMunicipio,requisitosDoMunicipio} from
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_DOCUMENTO_IA, LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
-import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas } from "./documentos-ia-plausibilidade.js";
-import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE } from "./devolutivas-ia-validacao.js";
+import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from "./documentos-ia-plausibilidade.js";
+import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
 import {useRespostaChat, CitacaoMensagem, PreviaResposta, BotaoResponder, irParaMensagem} from './ChatResposta.jsx';
@@ -53,6 +54,7 @@ import UI_GUIDE_CSS from './ui-guide.css?raw';
 import MetasVendas from './MetasVendas.jsx';
 import EstrategiasAgentes from './EstrategiasAgentes.jsx';
 import { catalogoDevolutivas } from "./devolutivas-catalogo.js";
+import { avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
 import { podeUsarAgentes } from "./permissoes.js";
 import * as documentoPdf from "./documento-pdf.js";
 import * as documentoDocx from "./documento-docx.js";
@@ -1095,12 +1097,15 @@ async function blocosDeArquivosIA(arquivos) {
   }
   return blocos;
 }
-async function chamarIA(content, maxTokens = 4000) {
+// formato: nome de um formato de resposta do servidor (server/formatos-ia.js), exigido na própria chamada.
+async function chamarIA(content, maxTokens = 4000, formato = undefined) {
+  const body = JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }], ...(formato ? { formato } : {}) });
+  conferirTamanhoPedidoIA(body); // IA-M5: passa do limite da rota? Avisa sem enviar.
   const resp = await fetch(URL_IA, {
     signal: AbortSignal.timeout(130000),
     method: "POST",
     headers: await cabecalhosIA(),
-    body: JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }] }),
+    body,
   });
   if (!resp.ok) { let msg = `o serviço respondeu com código ${resp.status}`; try { const j = await resp.json(); if (j.erro) msg = j.erro; } catch (e) { /* resposta sem JSON */ } throw new Error(msg); }
   const dados = await resp.json();
@@ -1122,8 +1127,10 @@ Para cada exigência identificada, gere um item com a categoria mais próxima da
 Se houver trechos da devolutiva que você não conseguiu interpretar com segurança (texto ilegível, referência ambígua, exigência confusa), NÃO invente: liste esses trechos em "naoIdentificado" para o técnico revisar manualmente.
 Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSON, neste formato:
 {"resumo":"até 40 palavras resumindo a devolutiva","itens":[{"categoria":"pessoas|areas|memoriais|lei|decreto|tabela_planta|vertices|nome_lote|outro","descricao":"o que o município pediu para alterar","statusEsperado":"o que deve constar depois de corrigido"}],"naoIdentificado":["trecho ou ponto que não deu para interpretar com segurança"]}
+Exemplo de resposta válida (fictício, só para mostrar o formato; não copie o conteúdo):
+{"resumo":"A prefeitura pede a correção da área do lote 3 da quadra B.","itens":[{"categoria":"areas","descricao":"Corrigir a área do lote 3 da quadra B, que diverge do memorial.","statusEsperado":"Área do lote 3 igual na planta e no memorial."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }]).catch(erroRespostaDevolutivaIA));
+  return validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }], 4000, "devolutiva_teor").catch(erroRespostaDevolutivaIA));
 }
 // Etapa 2: a mesma IA recebe a devolutiva original (arquivos e/ou texto) e o trabalho já corrigido,
 // confere item a item o que a etapa 1 apontou e diz o que ainda falta fazer antes de responder ao município.
@@ -1147,8 +1154,10 @@ Se encontrar no trabalho corrigido alguma alteração relevante que a devolutiva
 "pronto" só é true se não houver nenhuma pendência e nenhum item "nao_corrigido".
 Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSON, neste formato:
 {"resumo":"até 40 palavras resumindo a conferência","pronto":true,"itens":[{"refItemId":"id do item da lista acima","status":"corrigido|nao_corrigido|nao_verificavel","observacao":"até 25 palavras explicando o que foi visto no documento"}],"pendencias":[{"refItemId":"id do item da lista, ou vazio se for algo novo","descricao":"o que ainda falta","oQueFazer":"orientação objetiva para a equipe, até 40 palavras"}],"naoIdentificado":["alteração ou ponto encontrado no documento que não estava na lista, ou item que não deu para conferir e por quê"]}
+Exemplo de resposta válida (fictício, só para mostrar o formato; use os ids da lista acima e não copie o conteúdo):
+{"resumo":"Uma exigência foi atendida e outra não pôde ser conferida.","pronto":false,"itens":[{"refItemId":"iv_exemplo1","status":"corrigido","observacao":"A planta nova mostra a área corrigida do lote 3."},{"refItemId":"iv_exemplo2","status":"nao_verificavel","observacao":"O memorial corrigido não foi anexado."}],"pendencias":[{"refItemId":"iv_exemplo2","descricao":"Memorial do lote 3 não conferido.","oQueFazer":"Anexar o memorial corrigido e conferir de novo."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000).catch(erroRespostaDevolutivaIA), itensEtapa1);
+  return validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000, "devolutiva_conferencia").catch(erroRespostaDevolutivaIA), itensEtapa1);
 }
 // Recupera um anexo guardado com a meta como File, para reenviar à IA
 async function arquivoDoArmazenamento(arq) {
@@ -2447,6 +2456,7 @@ function ListaHistorico({ itens, vazio }) {
           <span>
             <strong style={{ fontWeight: 650 }}>{a.acao}</strong>{a.detalhe ? <span style={{ color: "var(--muted)" }}>. {a.detalhe}</span> : null}
             {Array.isArray(a.alteracoes) && a.alteracoes.length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 13, color: "var(--muted)", overflowWrap: "anywhere" }}>{a.alteracoes.map((x, i) => <li key={i}>{textoAlteracao(x)}</li>)}</ul>}
+            {Array.isArray(a.camposIA) && a.camposIA.length > 0 && <details style={{ fontSize: 12.5, color: "var(--muted)" }}><summary>Campos sugeridos pela IA ({a.camposIA.length})</summary><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{a.camposIA.map((c, i) => <li key={i}>{c.campo}: {c.resultado === "aceito" ? "aceito" : c.resultado === "editado" ? "editado" : "recusado"}. Antes “{c.anterior || "vazio"}”, IA “{c.sugerido || "vazio"}”, salvo “{c.aceito || "vazio"}”.</li>)}</ul></details>}
             <span style={{ display: "block", fontSize: 12.5, color: "var(--muted)" }}>{a.usuario}{a.papel ? `, ${a.papel}` : ""}</span>
           </span>
         </li>
@@ -4206,13 +4216,14 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
     const m = municipioDe(db, p.municipioId);
     return {
       requerente: rascunho.requerente.nome, conjuge: rascunho.conjuge.nome,
-      cpf: cpfValido(rascunho.requerente.cpf) ? fmtCPF(rascunho.requerente.cpf) : "",
+      // IA-C6: o CPF do requerente só vai quando o documento pode ser dele.
+      cpf: (!pessoaEscolhida || pessoaEscolhida === "requerente") && cpfValido(rascunho.requerente.cpf) ? fmtCPF(rascunho.requerente.cpf) : "",
       endereco: `${rascunho.endereco.logradouro || ""}${rascunho.endereco.numero ? `, ${rascunho.endereco.numero}` : ""}${rascunho.endereco.bairro ? `, ${rascunho.endereco.bairro}` : ""}`.replace(/^,\s*/, "").trim(),
       municipio: m ? `${m.nome}/${m.uf}` : "",
       nucleo: n ? nomeNucleo(n) : "",
       pessoaEscolhida,
-      pessoas: pessoasDocumentais(rascunho).map(x => ({id:x.id, papel:x.papel, nome:x.pessoa.nome, cpf:x.pessoa.cpf || "", nascimento:x.pessoa.nascimento || ""})),
-      membros: (rascunho.social?.membros || []).map((x) => x.nome).filter(Boolean).join(", "),
+      pessoas: pessoasParaIA(rascunho, pessoaEscolhida),
+      membros: pessoaEscolhida ? "" : (rascunho.social?.membros || []).map((x) => x.nome).filter(Boolean).join(", "),
     };
   };
   const contextoAnalise = contextoDoProcesso();
@@ -4255,7 +4266,7 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
     const r2 = { ...res, tipo };
     const destino = destinoDocumento(r2, rascunho, pessoaEscolhida);
     const linhas = montarLinhas(r2, rascunho, pessoaEscolhida);
-    const sel = selecaoInicialSugestoes(linhas, (l) => podeSecao(l.path) && !pessoaEscolhida && !!destino);
+    const sel = selecaoInicialSugestoes(linhas, (l) => podePreMarcarSugestoes(r2) && podeSecao(l.path) && !pessoaEscolhida && !!destino);
     setSelecao(sel);
     setResultado({ ...r2, simulado, linhas, regrasAvaliadas: avaliadas, meta });
     if (!processandoRef.current) setEstado("resultado");
@@ -4509,6 +4520,7 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
             <p style={{ margin: 0, color: "var(--muted)" }}>Nenhum dado novo. O que a IA leu confere com o cadastro.</p>
           ) : (
             <>
+              {!podePreMarcarSugestoes(resultado) && <p role="status" className="ajuda" style={{ margin: "0 0 8px", color: "var(--warning)" }}>{resultado.legivel === false ? "Documento ilegível" : "Leitura com confiança baixa"}: nenhum campo veio marcado. Confira no documento e marque só o que estiver legível.</p>}
               <div className="rolagem">
                 <table className="tab">
                   <thead><tr><th style={{ width: 36 }}><span className="sr-only">Aplicar</span></th><th>Campo</th><th>No cadastro</th><th>No documento</th></tr></thead>
@@ -4741,6 +4753,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     setRascunho(proximo);
   },[p]); // eslint-disable-line react-hooks/exhaustive-deps
   const [iaPaths, setIaPaths] = useState([]);
+  const iaSugestoes = useRef({});
   const [modal, setModal] = useState(null);
 
   const tentativaCadastro = useRef(null), enviandoCadastro = useRef(false), fichaAtual = useRef(p);
@@ -4787,7 +4800,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         baseFormulario.current = { ...extrair(ficha), codigo: ficha.codigo };
         setRascunho(baseFormulario.current);
       }
-      setIaPaths([]); escolhasCadastro.current = {}; setConflitosCadastro([]);
+      setIaPaths([]); iaSugestoes.current = {}; escolhasCadastro.current = {}; setConflitosCadastro([]);
       setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
     } catch (e) {
       // Still queued and not in review: keep the same request, without an error.
@@ -4845,6 +4858,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     const novoNumero = alteracaoCodigo?.numeroCliente;
     const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
+    // IA-C4: cada campo sugerido pela IA vai ao histórico com o valor anterior, o sugerido e o aceito.
+    const camposIA = resumoSugestoesIA(iaSugestoes.current, (path) => getPath(rascunho, path));
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
     const escolhas = escolhasCadastro.current;
     // Histórico com valor anterior e novo (CPF só como "alterado"); campo em conflito resolvido com o valor atual não é desta edição.
@@ -4865,7 +4880,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       q.qualificacao = atualizarQualificacao(q, usuario);
       if (vincular) d.nucleos.find((x) => x.id === nucleoSel.id).remessaId = rascunho.remessaId;
       return d;
-    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}`, alteracoes }, { permitirOffline: true, retomarTransporteCadastro: true }));
+    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${camposIA.length ? `. ${contagemSugestoesIA(camposIA)}` : viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}`, alteracoes, ...(camposIA.length ? { camposIA } : {}) }, { permitirOffline: true, retomarTransporteCadastro: true }));
     await confirmarCadastro();
   };
   const aplicarIA = (linhas) => {
@@ -4874,6 +4889,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     setObservacaoPendente(false);
     setRascunho((rr) => { const c = clone(rr); linhas.forEach((l) => { const atual = linhaDocumentalAtual(l, c); if (atual) setPath(c, atual.path, atual.sugerido); }); return c; });
     setIaPaths((a) => Array.from(new Set([...a, ...linhas.map((l) => l.path)])));
+    iaSugestoes.current = anotarSugestoesIA(iaSugestoes.current, linhas.map((l) => linhaDocumentalAtual(l, rascunho)).filter(Boolean));
     mutar((d) => d, "Sugestões da IA levadas ao cadastro para revisão", { processoId: p.id, remessaId: p.remessaId, detalhe: `${linhas.length} campo(s)` });
     setAba("cadastro");
     setToast(`${linhas.length} ${linhas.length === 1 ? "campo preenchido" : "campos preenchidos"}. Revise os destaques e salve.`);
@@ -8658,6 +8674,7 @@ function ModalRelatorioDevolutiva({ meta, onFechar }) {
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Etapa 1 — Teor da devolutiva</h3>
           <p style={{ margin: "0 0 8px" }}>{etapa1.resumo}</p>
+          <p className="ajuda" style={{ margin: "0 0 8px" }}>{etapa1ConferidaDevolutiva(etapa1) ? `Exigências conferidas pela equipe${etapa1.conferencia.por ? ` (${etapa1.conferencia.por})` : ""} em ${dataHoraBR(etapa1.conferencia.em)}.` : "Exigências como a IA listou, ainda não conferidas pela equipe."}</p>
           {etapa1.itens.map((it) => (
             <div key={it.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
               <Tag tipo="neutra">{CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}</Tag>
@@ -8753,14 +8770,28 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
   const [etapa1, setEtapa1] = useState(meta?.devolutiva?.analiseIA?.etapa1 || null);
   const [etapa2, setEtapa2] = useState(meta?.devolutiva?.analiseIA?.etapa2 || null);
   const [salvando, setSalvando] = useState(false);
+  // IA-M4: as exigências da IA podem ser corrigidas e só são gravadas depois de conferidas pela equipe.
+  const [conferido, setConferido] = useState(false);
+  const [edicaoItem, setEdicaoItem] = useState(null);
+  useEffect(() => { setConferido(false); setEdicaoItem(null); }, [etapa1]);
+  const alterarItensEtapa1 = (fn) => { setEtapa1((e) => editarItensEtapa1Devolutiva(e, fn(e?.itens || []))); setEtapa2(null); };
+  const concluirEdicaoItem = () => {
+    if (!edicaoItem.descricao.trim()) { setErro(ERRO_ITEM_DEVOLUTIVA_VAZIO); return; }
+    setErro("");
+    const item = { categoria: edicaoItem.categoria, descricao: edicaoItem.descricao.trim(), statusEsperado: edicaoItem.statusEsperado.trim() };
+    alterarItensEtapa1((itens) => itens.some((it) => it.id === edicaoItem.id) ? itens.map((it) => it.id === edicaoItem.id ? { ...it, ...item } : it) : [...itens, { ...item, id: edicaoItem.id }]);
+  };
   const opcoesNucleo = (db.nucleos || []).filter(n => !nova || n.municipioId === municipioId).map((n) => [n.id, `${rotuloNucleo(db, n)}${n.nome ? `, ${n.nome}` : ""}${n.responsavel ? ` — ${n.responsavel}` : ""}`]).sort((a, b) => a[1].localeCompare(b[1], "pt-BR", { numeric: true, sensitivity: "base" }));
 
-  const validarArquivos = (lista) => {
+  const validarArquivos = (lista, juntos = []) => {
     const arr = Array.from(lista);
     if (arr.length > MAX_LOTE_DEVOLUTIVA) { setErro(`Envie no máximo ${MAX_LOTE_DEVOLUTIVA} arquivos por vez.`); return null; }
     const grande = arr.find((a) => a.size > MAX_ARQUIVO);
     if (grande) { setErro(`"${grande.name}" passa do tamanho permitido.`); return null; }
-    setErro("");
+    // IA-M5: soma com o que vai junto na mesma análise (na etapa 2, a devolutiva original).
+    const aviso = avisoTamanhoArquivosIA([...arr, ...juntos], { nativos: TIPOS_NATIVOS_IA, maxEnvio: MAX_ENVIO_IA });
+    if (aviso?.bloqueia) { setErro(aviso.mensagem); return null; }
+    setErro(aviso ? aviso.mensagem : "");
     return arr;
   };
 
@@ -8818,6 +8849,12 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
         etapa1Salvar = {geradoEm:new Date().toISOString(),resumo:resultado.resumo || "",itens:(resultado.itens || []).map(it => ({...it,id:uid("iv")})),naoIdentificado:resultado.naoIdentificado || []};
         setEtapa1(etapa1Salvar);
         } catch (e) { falhaIA = e; }
+        if (etapa1Salvar) { setErro("A IA listou as exigências da devolutiva. Confira, corrija se preciso e marque a conferência antes de salvar."); return; }
+      }
+      if (etapa1Salvar && !etapa1ConferidaDevolutiva(etapa1Salvar)) {
+        if (edicaoItem) { setErro("Conclua ou cancele a correção da exigência antes de salvar."); return; }
+        if (!conferido) { setErro("Confira as exigências listadas pela IA e marque a conferência antes de salvar."); return; }
+        etapa1Salvar = conferirEtapa1Devolutiva(etapa1Salvar, usuario);
       }
       const gravarLote = async (arquivos) => {
         const anexos = [];
@@ -8900,13 +8937,34 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
         {etapa1 && (
           <div style={{ marginTop: 14, borderTop: "1px solid var(--line2)", paddingTop: 10 }}>
             <p style={{ margin: "0 0 8px" }}>{etapa1.resumo}</p>
-            {etapa1.itens.map((it) => (
+            {etapa1.itens.map((it) => edicaoItem?.id === it.id ? null : (
               <div key={it.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
-                <Tag tipo="neutra">{CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}</Tag>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Tag tipo="neutra">{CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}</Tag>
+                  {autorizado && !edicaoItem && <span className="flex gap-2" style={{ marginLeft: "auto" }}>
+                    <button type="button" className="btn btn-sm" aria-label={`Corrigir exigência: ${it.descricao}`} onClick={() => setEdicaoItem({ id: it.id, categoria: it.categoria, descricao: it.descricao || "", statusEsperado: it.statusEsperado || "" })}><Pencil size={13} />Corrigir</button>
+                    <button type="button" className="btn btn-sm" aria-label={`Remover exigência: ${it.descricao}`} onClick={() => alterarItensEtapa1((itens) => itens.filter((x) => x.id !== it.id))}><Trash2 size={13} />Remover</button>
+                  </span>}
+                </div>
                 <div style={{ marginTop: 4 }}>{it.descricao}</div>
                 {it.statusEsperado && <div className="ajuda" style={{ margin: "2px 0 0" }}>Esperado: {it.statusEsperado}</div>}
               </div>
             ))}
+            {edicaoItem && (
+              <div style={{ padding: "8px 0", borderTop: "1px solid var(--line2)" }}>
+                <label className="rot" htmlFor="adedcat">Categoria</label>
+                <select id="adedcat" className="inp" value={edicaoItem.categoria} onChange={(e) => setEdicaoItem((x) => ({ ...x, categoria: e.target.value }))}>{Object.entries(CATEGORIAS_ANALISE_DEVOLUTIVA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <label className="rot" htmlFor="adeddesc" style={{ marginTop: 8 }}>O que o município pediu</label>
+                <textarea id="adeddesc" className="inp" rows={2} value={edicaoItem.descricao} onChange={(e) => setEdicaoItem((x) => ({ ...x, descricao: e.target.value }))} />
+                <label className="rot" htmlFor="adedesp" style={{ marginTop: 8 }}>O que deve constar depois de corrigido (opcional)</label>
+                <textarea id="adedesp" className="inp" rows={2} value={edicaoItem.statusEsperado} onChange={(e) => setEdicaoItem((x) => ({ ...x, statusEsperado: e.target.value }))} />
+                <div className="flex gap-2" style={{ marginTop: 8 }}><button type="button" className="btn btn-sm" onClick={() => setEdicaoItem(null)}>Cancelar</button><button type="button" className="btn btn-sm btn-primario" onClick={concluirEdicaoItem}><Check size={13} />Concluir correção</button></div>
+              </div>
+            )}
+            {autorizado && !edicaoItem && <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setEdicaoItem({ id: uid("iv"), categoria: "outro", descricao: "", statusEsperado: "" })}><Plus size={13} />Incluir exigência</button>}
+            {etapa1ConferidaDevolutiva(etapa1)
+              ? <p className="ajuda" style={{ margin: "10px 0 0" }}>Exigências conferidas{etapa1.conferencia.por ? ` por ${etapa1.conferencia.por}` : ""} em {dataHoraBR(etapa1.conferencia.em)}.</p>
+              : autorizado && <label className="flex items-start gap-2" style={{ marginTop: 10, fontSize: 13.5 }}><input type="checkbox" checked={conferido} disabled={!!edicaoItem} onChange={(e) => setConferido(e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, accentColor: "#0F5F5B" }} /><span>Conferi as exigências listadas com a devolutiva original. Só depois disso elas são gravadas na meta.</span></label>}
             {!!etapa1.naoIdentificado?.length && (
               <div className="msg-erro" style={{ marginTop: 10 }}>
                 <strong>A IA não conseguiu identificar com segurança (revisar manualmente):</strong>
@@ -8923,7 +8981,7 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
           <p className="ajuda" style={{ margin: "0 0 10px" }}>Anexe as plantas, memoriais e documentos já corrigidos. A mesma IA compara a devolutiva original com o material novo, confere item por item e lista o que ainda falta antes de responder ao município.{meta && !arquivosEtapa1.length ? ` A devolutiva original guardada com a meta (${anexosOriginais().length} arquivo(s)) vai junto.` : ""}</p>
           {!etapa1 && <p role="status" className="ajuda">Você já pode selecionar o material corrigido. Primeiro conclua a análise da devolutiva na etapa 1 para liberar a comparação.</p>}
           <label className="rot" htmlFor="adarq2">Arquivos do trabalho corrigido (PDF ou imagem)</label>
-          <input id="adarq2" disabled={!!carregando||salvando} type="file" className="inp" multiple accept={EXTENSOES_ACEITAS} onChange={(e) => { const arr = validarArquivos(e.target.files); if (arr) {setArquivosEtapa2(arr);setEtapa2(null);} }} />
+          <input id="adarq2" disabled={!!carregando||salvando} type="file" className="inp" multiple accept={EXTENSOES_ACEITAS} onChange={(e) => { const arr = validarArquivos(e.target.files, arquivosEtapa1.length ? arquivosEtapa1 : anexosOriginais()); if (arr) {setArquivosEtapa2(arr);setEtapa2(null);} }} />
           <button className="btn btn-sm btn-primario" style={{ marginTop: 10 }} disabled={!autorizado || !!carregando || salvando || !etapa1 || !arquivosEtapa2.length} onClick={rodarEtapa2}>{carregando === "etapa2" ? <Loader2 size={14} className="girando" /> : <Sparkles size={14} />}{etapa2 ? "Conferir de novo" : "Conferir se ainda falta algo"}</button>
 
         </div>

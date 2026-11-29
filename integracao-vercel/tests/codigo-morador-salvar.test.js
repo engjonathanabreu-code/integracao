@@ -8,6 +8,7 @@ import {avisoErrosCadastro} from '../src/interface-regras.js';
 import { erroCodigoMorador, resolverCodigoMorador } from '../src/codigo-morador.js';
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
 import {alteracoesFicha,caminhoPlano} from '../src/ficha-historico.js';
+import { resumoSugestoesIA, contagemSugestoesIA } from '../src/documentos-ia-registro.js';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const start=source.indexOf('  const confirmarCadastro = async () => {',source.indexOf('function PaginaProcesso('));
 const salvar=source.slice(start,source.indexOf('  const aplicarIA =',start));
@@ -28,7 +29,7 @@ function fixture(codigo,permissao=true) {
   p,rascunho,db,perm:{cadastro:permissao},cancelado:false,erroCodigoMorador,resolverCodigoMorador,
  exigeDocumentoCRM:()=>false,ehPJ:()=>false,cpfValido:()=>true,cnpjValido:()=>true,so:s=>String(s||'').replace(/\D/g,''),
  remessaDe:()=>({id:'r',municipioId:'m'}),nucleoDe:()=>({id:'n',remessaId:'r'}),nomeRemessa:()=>'',proximoNumeroCliente:()=>214,codigoCliente:()=>'',
- alterados:['codigo'],defs:[],CONFRONTANTES:[],iaPaths:[],rotuloCaminho:k=>k,
+ alterados:['codigo'],defs:[],CONFRONTANTES:[],iaPaths:[],iaSugestoes:{current:{}},resumoSugestoesIA,contagemSugestoesIA,getPath:(o,k)=>k.split('.').reduce((a,x)=>a?.[x],o),rotuloCaminho:k=>k,
  SECOES:['requerente','conjuge','corequerentes','ocupantes','endereco','enderecoImovel','remessaId','nucleoId','extras'],clone:structuredClone,
  atualizarQualificacao:q=>q.qualificacao,usuario:{nome:'Teste'},setIaPaths:()=>{},setToast:t=>mensagens.push(t),
  // Onda 2 (EDI-C5, C6, C7, C8): conferências e histórico da ficha.

@@ -50,7 +50,8 @@ test('EDI-C8: caminho da conciliação (itens pelo id) vira o caminho plano da f
 
 test('EDI-C8: a ficha grava as alterações na auditoria e o histórico mostra de X para Y',()=>{
  assert.match(ficha,/const alteracoes = alteracoesFicha\(planoSalvo, planoAtual, alterados,/);
- assert.match(ficha,/"Cadastro alterado", \{[^\n]*, alteracoes \}, \{ permitirOffline: true, retomarTransporteCadastro: true \}\)\);/);
+ // Integração onda 2: a mesma entrada também leva camposIA (IA-C4) quando a IA sugeriu campos.
+ assert.match(ficha,/"Cadastro alterado", \{[^\n]*, alteracoes(, \.\.\.\(camposIA\.length \? \{ camposIA \} : \{\}\))? \}, \{ permitirOffline: true, retomarTransporteCadastro: true \}\)\);/);
  assert.match(lista,/a\.alteracoes\.map\(\(x, i\) => <li key=\{i\}>\{textoAlteracao\(x\)\}<\/li>\)/);
  assert.match(ficha,/Valores de CPF não são gravados no histórico\./);
 });

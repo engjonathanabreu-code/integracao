@@ -64,8 +64,32 @@ test('IA-M3: JSON quebrado vira mensagem de formato; falha de serviço passa com
   assert.throws(() => erroRespostaDevolutivaIA(rede), e => e === rede);
 });
 test('IA-M3/IA-M1: a tela só usa respostas da IA de devolutiva depois do validador', () => {
-  assert.match(fonte, /return validarAnaliseTeorDevolutiva\(await chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\]\)\.catch\(erroRespostaDevolutivaIA\)\);/);
-  assert.match(fonte, /return validarConferenciaDevolutiva\(await chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000\)\.catch\(erroRespostaDevolutivaIA\), itensEtapa1\);/);
+  assert.match(fonte, /return validarAnaliseTeorDevolutiva\(await chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\], 4000, "devolutiva_teor"\)\.catch\(erroRespostaDevolutivaIA\)\);/);
+  assert.match(fonte, /return validarConferenciaDevolutiva\(await chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000, "devolutiva_conferencia"\)\.catch\(erroRespostaDevolutivaIA\), itensEtapa1\);/);
   // Nenhuma outra chamada direta devolve a resposta crua.
   assert.equal(fonte.match(/chamarIA\(/g).length, 3);
+});
+
+import { etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO } from '../src/devolutivas-ia-validacao.js';
+test('IA-M4: corrigir a lista desfaz a conferência; conferir exige descrição e registra quem conferiu', () => {
+  const e1 = { resumo: 'r', itens: [{ id: 'a', categoria: 'lei', descricao: 'Ajustar a lei', statusEsperado: '' }] };
+  assert.equal(etapa1ConferidaDevolutiva(e1), false);
+  for (const v of [null, undefined, {}, { conferencia: true }, { conferencia: { em: '' } }, { conferencia: { em: 5 } }]) assert.equal(etapa1ConferidaDevolutiva(v), false);
+  const c = conferirEtapa1Devolutiva(e1, { id: 'u', nome: 'Pessoa fictícia' }, '2026-11-29T10:00:00.000Z');
+  assert.deepEqual(c.conferencia, { em: '2026-11-29T10:00:00.000Z', por: 'Pessoa fictícia', porId: 'u' });
+  assert.equal(etapa1ConferidaDevolutiva(c), true); assert.equal(e1.conferencia, undefined);
+  const editada = editarItensEtapa1Devolutiva(c, [...c.itens, { id: 'b', categoria: 'outro', descricao: 'Nova', statusEsperado: '' }]);
+  assert.equal(etapa1ConferidaDevolutiva(editada), false); assert.equal(editada.itens.length, 2); assert.equal(editada.editadoPelaEquipe, true); assert.equal(editada.resumo, 'r');
+  assert.throws(() => conferirEtapa1Devolutiva({ itens: [{ id: 'x', descricao: '' }] }, {}), new RegExp(ERRO_ITEM_DEVOLUTIVA_VAZIO.slice(0, 30)));
+  assert.throws(() => conferirEtapa1Devolutiva(null, {}), /formato inválido/);
+  assert.deepEqual(conferirEtapa1Devolutiva({ itens: [] }, {}, 'x').itens, []);
+});
+test('IA-M4: a tela permite corrigir, remover e incluir exigências e pede a conferência antes de gravar', () => {
+  assert.match(fonte, /aria-label=\{`Corrigir exigência: \$\{it\.descricao\}`\}/);
+  assert.match(fonte, /aria-label=\{`Remover exigência: \$\{it\.descricao\}`\}/);
+  assert.match(fonte, /<Plus size=\{13\} \/>Incluir exigência<\/button>/);
+  assert.match(fonte, /Conferi as exigências listadas com a devolutiva original\./);
+  assert.match(fonte, /useEffect\(\(\) => \{ setConferido\(false\); setEdicaoItem\(null\); \}, \[etapa1\]\);/);
+  assert.match(fonte, /etapa1Salvar = conferirEtapa1Devolutiva\(etapa1Salvar, usuario\);/);
+  assert.match(fonte, /Exigências como a IA listou, ainda não conferidas pela equipe\./);
 });
