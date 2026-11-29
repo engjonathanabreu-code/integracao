@@ -129,6 +129,7 @@ import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
+import {contarPendenciasPorConta,textoPendenciasLogin,textoSairComPendencias} from './pendencias-por-conta.js';
 import {useAtualizacoesAdiadas,aplicarAdiadas,adiadaParaMeta,camposMetaAlterados,listaEmPortugues,adiadaParaFicha,conferirFichaNoServidor} from './atualizacoes-adiadas.js';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
 import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
@@ -5990,7 +5991,7 @@ async function entrarPeloERP(email, senha) {
   };
 }
 
-function Login({ usuarios, onEntrar, aviso, progresso }) {
+function Login({ usuarios, onEntrar, aviso, progresso, guardadas }) {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -6026,6 +6027,7 @@ function Login({ usuarios, onEntrar, aviso, progresso }) {
       <div className="login-cartao">
         <h1 style={{ display: "flex", justifyContent: "center", margin: "0 0 28px" }}><LogoIntegracao tamanho={60} texto={27} /></h1>
         {aviso && <div className="login-aviso" role="alert"><Lock size={13} />{aviso}</div>}
+        {guardadas && <div className="login-aviso" role="status"><CloudUpload size={13} />{guardadas}</div>}
         <div onKeyDown={aoTeclar}>
           <label className="login-rot" htmlFor="login-email">E-mail</label>
           <input id="login-email" className="login-inp" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErro(""); }} />
@@ -12823,6 +12825,14 @@ export default function App() {
     return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); };
   }, [usuarioId]); // eslint-disable-line
 
+  // SYNC-M8: na tela de entrada, quantas alterações cada conta guarda aqui.
+  const [guardadasLogin, setGuardadasLogin] = useState("");
+  useEffect(() => {
+    if (AMBIENTE.DEMO || usuarioId || !db) return undefined;
+    let vivo = true;
+    contarPendenciasPorConta().then((contas) => { if (vivo) setGuardadasLogin(textoPendenciasLogin(contas, db.usuarios)); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [usuarioId, !db]); // eslint-disable-line react-hooks/exhaustive-deps
   useAvisosMetasVencidas({ db, usuario, mutar, pronto: AMBIENTE.DEMO || (compartilhado.ready() && compartilhado.summaryReady && navigator.onLine !== false) });
 
   mutar.confirmado = (fn,acao,extra={},opcoes) => {
@@ -12877,6 +12887,8 @@ export default function App() {
   const sair = async () => {
     if (!confirmarSaidaEdicao(estadoEdicaoAtual())) return;
     if(compartilhado.pendencias?.some(i=>i.estado==='persistencia_falhou')&&!window.confirm("Há alterações que o navegador não conseguiu guardar. Baixe uma cópia em Pendências antes de sair. Sair mesmo assim?"))return;
+    const naoEnviadas=(compartilhado.pendencias||[]).filter(i=>i.estado!=='persistencia_falhou').length;
+    if(naoEnviadas&&!AMBIENTE.DEMO&&!window.confirm(textoSairComPendencias(naoEnviadas)))return;
     if(document.querySelector('.obs-doc[data-edicao-pendente="true"]')&&!window.confirm("Há uma observação não salva. Sair do sistema e descartar o texto?"))return;
     let falhaRegistro=false;
     if(!AMBIENTE.DEMO && temSessao()) {try{await registrarAcesso("logout","manual");}catch{falhaRegistro=true;}}
@@ -12919,7 +12931,7 @@ export default function App() {
   const comercial = useComercialOffline({ db, usuario, mutar, setToast, carregarMunicipio });
   if (db) sincronizarTiposDocumento([...(db.tiposDocumento||[]),...Object.values(db.ajustesMunicipio||{}).flatMap(a=>a?.tiposDocumento||[])]);
   if (!db) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><style>{CSS}{UI_GUIDE_CSS}</style><Loader2 size={18} className="girando" />Carregando</div>;
-  if (!usuario) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`}><style>{CSS}{UI_GUIDE_CSS}</style><Login usuarios={db.usuarios} onEntrar={entrar} aviso={aviso} progresso={compartilhado.status} /></div>;
+  if (!usuario) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`}><style>{CSS}{UI_GUIDE_CSS}</style><Login usuarios={db.usuarios} onEntrar={entrar} aviso={aviso} progresso={compartilhado.status} guardadas={guardadasLogin} /></div>;
 
   const perm = permissoes(usuario);
   const naHierarquia = ["municipios", "municipio", "remessa", "nucleo", "processo", "campo", "prf"].includes(rota.pag);
