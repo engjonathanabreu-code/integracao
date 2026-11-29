@@ -247,14 +247,23 @@ export async function lerMoradoresMunicipio(municipio) {
   // parameter (PGRST202) the load falls back to every client on page 0.
   let paginado=true;
   const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
+  // Pages are separate statements: each paged one carries revisao_clientes, and
+  // a change between pages (which shifts OFFSET without changing the total)
+  // restarts the read; after three attempts the caller sees CARGA_ALTERADA.
+  const alterada=()=>Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
+  for(let tentativa=1;;tentativa++){
   let carga;
   try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202')throw e;paginado=false;carga=await pagina(0);}
   scope.conferir();
   const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
-  for(let inicio=500;inicio<Math.max(carga.total||0,totalClientes??0);inicio+=500){const next=await pagina(inicio);scope.conferir();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
+  const revisada=paginado&&Object.prototype.hasOwnProperty.call(carga,'revisao_clientes');
+  try{
+  for(let inicio=500;inicio<Math.max(carga.total||0,totalClientes??0);inicio+=500){const next=await pagina(inicio);scope.conferir();if(revisada&&next.revisao_clientes!==carga.revisao_clientes)throw alterada();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
   if(totalClientes!==null)carga.clientes=[...new Map(carga.clientes.map(c=>[c.id,c])).values()];
-  if(totalClientes!==null&&carga.clientes.length!==totalClientes)throw Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
+  if(totalClientes!==null&&carga.clientes.length!==totalClientes)throw alterada();
+  }catch(e){if(e?.code==='CARGA_ALTERADA'&&tentativa<3)continue;throw e;}
   return carga;
+  }
 }
 export async function lerResumoMoradores(db) {
   const scope=capturarSessao();scope.conferir();

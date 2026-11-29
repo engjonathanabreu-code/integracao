@@ -30,6 +30,16 @@ test('BD-C2: municipal load reads clients in pages and falls back while the data
   // Shifted pages (a client removed while reading) never become a silent partial list.
   global.fetch=async(url,options)=>{const p=JSON.parse(options.body);const lista=p.inicio?clientes.slice(1):clientes;return Response.json({clientes:lista.slice(p.inicio,p.inicio+500),complementos:[],total:p.inicio?null:0,total_clientes:p.inicio?null:1203});};
   await assert.rejects(lerMoradoresMunicipio(id(2)),e=>e.code==='CARGA_ALTERADA');
+  // BD-C2: a delete plus an insert between pages keeps the total but changes
+  // revisao_clientes: the read restarts and returns the new consistent list.
+  const depois=[...clientes.slice(1),{id:'c9999'}];let mudou=false;requests=[];
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p.inicio);const lista=mudou?depois:clientes,rev=mudou?'2':'1';if(p.inicio===500&&!mudou)mudou=true;return Response.json({clientes:lista.slice(p.inicio,p.inicio+500),complementos:[],total:p.inicio?null:0,total_clientes:p.inicio?null:1203,revisao_clientes:rev});};
+  r=await lerMoradoresMunicipio(id(2));
+  assert.deepEqual(r.clientes,depois,'sem cliente perdido nem excluído mantido');
+  assert.deepEqual(requests,[0,500,1000,0,500,1000]);
+  let rev=0;
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);return Response.json({clientes:clientes.slice(p.inicio,p.inicio+500),complementos:[],total:p.inicio?null:0,total_clientes:p.inicio?null:1203,revisao_clientes:String(rev++)});};
+  await assert.rejects(lerMoradoresMunicipio(id(2)),e=>e.code==='CARGA_ALTERADA');
   // Database without the new parameter: one PGRST202, then the previous contract.
   requests=[];
   global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);if(p.clientes_paginados)return Response.json({code:'PGRST202',message:'Could not find the function'},{status:404});return Response.json({clientes:p.inicio?[]:clientes,complementos:complementos.slice(p.inicio,p.inicio+500),total:p.inicio?null:700});};

@@ -88,3 +88,26 @@ test('BD-C2: carga de clientes em páginas de 500 traz exatamente o mesmo conjun
   await assert.rejects(pg.query('select integracao_moradores_carga(null,true,0,true)'));
  }finally{await pg.close();}
 });
+
+test('BD-C2: exclusão e inclusão entre páginas mudam revisao_clientes, mesmo com o total igual',async()=>{
+ const pg=await preparar();
+ try{
+  // Como em produção (tempo-real.sql): mudanças nos clientes sobem a versão do módulo.
+  await pg.exec(`create function public.sinalizar() returns trigger language plpgsql as $$begin update public.integracao_revisoes set versao=versao+1 where modulo='clientes';return null;end $$;
+   create trigger integracao_revisao after insert or update or delete on public.fin_receb_clientes for each statement execute function public.sinalizar();`);
+  await pg.exec(await ler('20261129180700_moradores_carga_paginada.sql'));
+  await como(pg,1);
+  const p0=await chamar(pg,'select integracao_moradores_carga($1,false,0,true) r',[municipioA]);
+  assert.equal(p0.total_clientes,1101);assert.equal(typeof p0.revisao_clientes,'string');
+  const estavel=await chamar(pg,'select integracao_moradores_carga($1,false,500,true) r',[municipioA]);
+  assert.equal(estavel.revisao_clientes,p0.revisao_clientes,'sem mudança a revisão é a mesma em todas as páginas');
+  await pg.exec('reset role');
+  await pg.exec(`delete from public.fin_receb_clientes where id='${id(10)}';
+   insert into public.fin_receb_clientes values('${id(5000)}','${municipioA}',null,'C5000','Cliente novo','00000005000',true,1);`);
+  await como(pg,1);
+  const p1=await chamar(pg,'select integracao_moradores_carga($1,false,500,true) r',[municipioA]);
+  const t0=await chamar(pg,'select integracao_moradores_carga($1,false,0,true) r',[municipioA]);
+  assert.equal(t0.total_clientes,1101,'o total não denuncia a mudança');
+  assert.notEqual(p1.revisao_clientes,p0.revisao_clientes,'a revisão denuncia');
+ }finally{await pg.close();}
+});

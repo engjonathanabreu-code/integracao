@@ -8,6 +8,11 @@
 -- 500 (mesma ordem por id, mesmo contador "inicio" dos complementos) e a página 0 traz
 -- total_clientes, além de total (complementos). Quem chama lê até
 -- inicio >= max(total, total_clientes).
+-- Cada página paginada traz também revisao_clientes (versão do módulo 'clientes' em
+-- integracao_revisoes, que sobe a cada mudança em fin_receb_clientes e
+-- integracao_moradores), lida no mesmo instante das linhas. Quem chama compara a
+-- revisão de todas as páginas e recomeça a leitura se ela mudou: uma exclusão e uma
+-- inclusão entre duas páginas deslocam o OFFSET sem mudar o total.
 --
 -- Compatível: sem o parâmetro (padrão false) a resposta é idêntica à de hoje, para o app
 -- já publicado, server/contatos-nucleo.js e chamadas posicionais. Mesma segurança: sem
@@ -33,7 +38,7 @@ CREATE FUNCTION public.integracao_moradores_carga(municipio text DEFAULT NULL::t
  SET search_path TO ''
  SET jit TO 'off'
 AS $function$
-DECLARE clientes jsonb; complementos jsonb; total bigint; total_clientes bigint;
+DECLARE clientes jsonb; complementos jsonb; total bigint; total_clientes bigint; revisao_clientes text;
 BEGIN
  IF NOT resumo AND municipio IS NULL THEN RAISE EXCEPTION 'Informe o município para abrir os moradores'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=(SELECT auth.uid()) AND ativo) THEN RAISE EXCEPTION 'Perfil ativo necessário' USING ERRCODE='42501'; END IF;
@@ -52,7 +57,8 @@ BEGIN
  IF inicio=0 THEN SELECT count(*) INTO total FROM public.integracao_moradores e WHERE e.colecao='processos' AND (municipio IS NULL OR e.referencia_id IN (SELECT c.id FROM public.fin_receb_clientes c WHERE c.municipio_id::text=municipio) OR (e.referencia_id IS NULL AND e.dados->>'municipioId'=municipio)); END IF;
  IF NOT clientes_paginados THEN RETURN jsonb_build_object('clientes',clientes,'complementos',complementos,'total',total); END IF;
  IF inicio=0 THEN SELECT count(*) INTO total_clientes FROM public.fin_receb_clientes c WHERE municipio IS NULL OR c.municipio_id::text=municipio; END IF;
- RETURN jsonb_build_object('clientes',clientes,'complementos',complementos,'total',total,'total_clientes',total_clientes);
+ SELECT r.versao::text INTO revisao_clientes FROM public.integracao_revisoes r WHERE r.modulo='clientes';
+ RETURN jsonb_build_object('clientes',clientes,'complementos',complementos,'total',total,'total_clientes',total_clientes,'revisao_clientes',revisao_clientes);
 END $function$;
 
 REVOKE ALL ON FUNCTION public.integracao_moradores_carga(text, boolean, integer, boolean) FROM PUBLIC, anon;
