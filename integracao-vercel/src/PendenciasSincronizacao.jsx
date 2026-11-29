@@ -7,6 +7,9 @@ import {orientacaoPendencia,revisaoDeRecusa,classificarFalha,falhaPreparacaoSemE
 // dependency walk below keeps the grouping by root cause.
 import * as estadoSync from './estado-sincronizacao.js';
 import * as filaSync from './fila-intencoes.js';
+import {avisoAguardandoEnvio} from './aviso-aguardando-envio.js';
+import {temConexao} from './conexao-rede.js';
+import {temSessao} from './dados-compartilhados.js';
 const estados={persistencia_falhou:'Ainda não guardada — exporte antes de sair',legado_revisao:'Original preservado para revisão',pendente_local:'Guardada no aparelho',resultado_desconhecido:'Resultado desconhecido',confirmado_aguardando_leitura:'Confirmada; aguardando leitura',bloqueado_conflito:'Valores diferentes — revisar',bloqueado_validacao:'Campos ou vínculos — revisar',falha_transitoria:'Aguardando nova tentativa'};
 const motivos={RESPONSAVEL_INDISPONIVEL:'O responsável escolhido não está ativo no cadastro atual.',IDENTIDADE_OUTRA_META:'Um item pertence a outra meta. Preserve o histórico.',23503:'Uma referência está indisponível.',ARQUIVO_LOCAL_AUSENTE:'O arquivo original não está disponível neste aparelho.'};
 const rotulo=i=>{if(falhaPreparacaoSemEnvio(i))return 'Falhou antes de enviar';const categoria=i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;return categoria==='sessao'?'Sessão expirada — autenticar novamente':categoria==='permissao'?'Permissão insuficiente — solicitar revisão':estados[i.estado]||i.estado;};
@@ -64,7 +67,9 @@ export default function PendenciasSincronizacao({sync}){
    {!atraso&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.abrirPendencia(i.id))}>Revisar esta alteração</button>}</>;
  };
  if(!sync.pendencias?.length&&!p&&!sync.falhasAtualizacao?.length)return null;
+ const aguardandoEnvio=avisoAguardandoEnvio(sync.pendencias,{online:temConexao(),sessao:temSessao()});
  return <section style={{padding:'8px 18px'}} aria-label="Sincronização de alterações">
+  {aguardandoEnvio&&<p role="status" style={{margin:'0 0 6px',fontSize:13}}>{aguardandoEnvio}</p>}
   {sync.pendencias?.some(requerRevisaoFila)&&!sync.erroGlobal&&<div className="topo-acoes" aria-label="Ações da fila">
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.flush)}>Retomar tentativas automáticas</button>
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.reopen)}>Baixar cópia completa de recuperação</button>
