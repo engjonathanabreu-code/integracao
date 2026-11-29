@@ -1720,7 +1720,7 @@ const CSS = `
 .rb .mensagens{background:var(--chat-fundo,transparent)}
 .rb .mensagem{background:var(--chat-outro,var(--soft));color:var(--chat-texto-outro,inherit)}
 .rb .mensagem.minha{background:var(--chat-meu,var(--primary));color:var(--chat-texto-meu,#fff)}
-.rb{color-scheme:light;--surface:var(--card);--border:var(--line);--bg:#F4F8F7;--card:#FFFFFF;--line:#D9E6E4;--line2:#E8F0EE;--muted:#6B7F7D;--primary:#0F5F5B;--primary-2:#147A74;--primary-3:#1A9A92;--text:#18302E;--titulo:#102A2A;--danger:#B63A3A;--danger-bg:#F8E5E3;--ok:#1B7B4B;--ok-bg:#E2F3E9;--warning:#B87912;--warning-bg:#F8EED8;--pill:#E8F2F1;--soft:#EDF6F5;--hover:#F8FBFA;--sombra:0 5px 18px rgba(15,95,91,.06);
+.rb{color-scheme:light;--surface:var(--card);--border:var(--line);--bg:#F4F8F7;--card:#FFFFFF;--line:#D9E6E4;--line2:#E8F0EE;--muted:#566A66;--primary:#0F5F5B;--primary-2:#147A74;--primary-3:#1A9A92;--text:#18302E;--titulo:#102A2A;--danger:#B63A3A;--danger-bg:#F8E5E3;--ok:#1B7B4B;--ok-bg:#E2F3E9;--warning:#8B4A13;--warning-bg:#F8EED8;--pill:#E8F2F1;--soft:#EDF6F5;--hover:#F8FBFA;--sombra:0 5px 18px rgba(15,95,91,.06);
 font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text);background:var(--bg);min-height:100vh;font-size:15px;line-height:1.45}
 .rb *{box-sizing:border-box}
 .rb h1,.rb h2,.rb h3{color:var(--titulo);letter-spacing:-.01em}

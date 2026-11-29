@@ -79,3 +79,24 @@ test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título 
  assert.doesNotMatch(formulario,/Título da nova meta/);
  assert.match(formulario,/rodape=\{<><button className="btn" disabled=\{salvando\} onClick=\{fechar\}>Cancelar<\/button><button className="btn btn-primario"/);
 });
+
+test('UI-M10: texto de apoio (cinza) e etiqueta de pendente (amarelo) passam de 4,5:1 nos fundos claros e escuros',()=>{
+ const guia=readFileSync(new URL('../src/ui-guide.css',import.meta.url),'utf8');
+ const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const luz=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
+ const contraste=(a,b)=>{const x=luz(a),y=luz(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+ const tokens=bloco=>Object.fromEntries([...bloco.matchAll(/--([a-z0-9-]+):(#[0-9A-Fa-f]{6})\b/g)].map(m=>[m[1],m[2]]));
+ const blocos={
+  'guia claro':tokens(guia.match(/\.rb\[data-ui-guide\]\{([^}]*)\}/)[1]),
+  'guia escuro':tokens(guia.match(/\.rb\.escuro\[data-ui-guide\]\{([^}]*)\}/)[1]),
+  'base clara':tokens(css.match(/\n\.rb\{color-scheme:light;([^}]*)\}/)[1]),
+  'base escura':tokens(css.match(/\n\.rb\.escuro\{([^}]*)\}/)[1]),
+ };
+ for(const [nome,t] of Object.entries(blocos)){
+  for(const fundo of ['card','bg','soft','hover','pill'])if(t[fundo])assert.ok(contraste(t.muted,t[fundo])>=4.5,`${nome}: --muted ${t.muted} sobre --${fundo} ${t[fundo]} = ${contraste(t.muted,t[fundo]).toFixed(2)}`);
+  for(const fundo of ['warning-bg','card'])assert.ok(contraste(t.warning,t[fundo])>=4.5,`${nome}: --warning sobre --${fundo} = ${contraste(t.warning,t[fundo]).toFixed(2)}`);
+ }
+ // A etiqueta de pendente e o texto de ajuda usam esses dois tokens, sem cor fixa.
+ assert.match(guia,/\.rb\[data-ui-guide\] \.tag-pend\{background:var\(--warning-bg\);color:var\(--warning\)\}/);
+ assert.match(css,/\.rb \.ajuda\{[^}]*color:var\(--muted\)/);
+});

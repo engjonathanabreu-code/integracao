@@ -1,7 +1,7 @@
 /* UI guide preview. Explicit scope, semantic pairs, no changes to document output. */
 .rb[data-ui-guide]{
   --bg:#F1F8F4;--card:#FFFFFF;--soft:#EAF4F2;--hover:#F0F5F3;
-  --line:#D6E2DF;--line2:#E4EAE6;--text:#183532;--titulo:#102F2D;--muted:#5D726E;
+  --line:#D6E2DF;--line2:#E4EAE6;--text:#183532;--titulo:#102F2D;--muted:#566A66;
   --primary:#115E59;--primary-2:#0F766E;--primary-3:#187D73;--on-primary:#FFFFFF;
   --danger:#B33434;--danger-bg:#FBEAEA;--on-danger:#FFFFFF;
   --ok:#216C49;--ok-bg:#E7F4EC;--on-ok:#FFFFFF;
