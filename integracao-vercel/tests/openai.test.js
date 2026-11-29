@@ -26,7 +26,7 @@ test('OpenAI recebe chave apenas no servidor, store false e parâmetros compatí
 });
 test('endpoint exige sessão e perfil ativo antes de chamar OpenAI; rota antiga usa mesmo handler',async()=>{
  const restore=preservar();process.env.OPENAI_API_KEY='test-only';let ativo=true,ai=0;
- global.fetch=async(url)=>{if(url.includes('/auth/'))return Response.json({id:'test-id'});if(url.includes('/profiles?'))return Response.json([{ativo}]);ai++;return Response.json(concluida('{"resumo":"Análise fictícia"}'));};
+ global.fetch=async(url)=>{if(url.includes('/auth/'))return Response.json({id:'test-id'});if(url.includes('/profiles?'))return Response.json([{ativo}]);if(url.includes('/rpc/'))return Response.json({permitido:true,usadas:1,limite:300});ai++;return Response.json(concluida('{"resumo":"Análise fictícia"}'));};
  const invoke=async(authorization='Bearer teste',body={messages:[{role:'user',content:'texto'}]})=>{const res={status(c){this.code=c;return this},json(d){this.data=d;return this},setHeader(){}};await handler({method:'POST',headers:{authorization,origin:'https://integracao.example',host:'integracao.example'},body},res);return res;};
  try{assert.equal(legacy,handler);assert.equal((await invoke('')).code,401);assert.equal(ai,0);ativo=false;assert.equal((await invoke()).code,403);assert.equal(ai,0);ativo=true;const r=await invoke();assert.equal(r.code,200);assert.equal(ai,1);assert.equal(r.data.content[0].text,'{"resumo":"Análise fictícia"}');assert.equal((await invoke('Bearer teste',{messages:[]})).code,400);assert.equal(ai,1);
  }finally{restore();}

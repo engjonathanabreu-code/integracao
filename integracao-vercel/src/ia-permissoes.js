@@ -6,3 +6,5 @@ export const setorDoPerfilIA = perfil => setorDoPerfilERP(perfil || {}, SETOR_PO
 const ativo = perfil => perfil?.ativo === true;
 // IA-C7: o Leitor de Matrículas aparece para quem tem perm.prf (Diretoria ou Projeto).
 export const podeLerMatriculaIA = perfil => ativo(perfil) && ['diretoria', 'projeto'].includes(setorDoPerfilIA(perfil));
+// IA-M6: análise de documento do cliente é para quem altera clientes (perm.editarClientes: setor diferente de Consulta).
+export const podeAnalisarDocumentosClienteIA = perfil => ativo(perfil) && setorDoPerfilIA(perfil) !== 'consulta';
