@@ -57,6 +57,14 @@ const COBRANCA_CONTRATO=['5.2. O pagamento referente à prestação de serviços
 const COBRANCA_GRATUITA=['5.2. Após a conclusão e entrega dos serviços pela CONTRATADA, dar-se-á como resolvido o objeto do contrato.'];
 // Itens 5.2 em diante da cláusula quinta, já como parágrafos do modelo.
 export const cobrancaContrato=c=>(contratoGratuito(c)?COBRANCA_GRATUITA:COBRANCA_CONTRATO).map(t=>'{{p:'+esc(t)+'}}').join('\n');
+// Cláusula 1.2: uma frase por unidade do cliente. Com uma unidade, o texto da transcrição.
+// As unidades do cliente ficam no mesmo endereço do imóvel (o cadastro não tem endereço por unidade).
+export function clausulaUnidadesContrato(d){
+ const lista=Array.isArray(d.listaUnidades)?d.listaUnidades:[],m2=a=>(a||'____________')+' m²',endereco=d.enderecoImovelContrato??'____________';
+ if(lista.length<2)return 'A unidade imobiliária a ser regularizada, código de processo '+(d.codigo??'____________')+', possui área de '+m2(d.area)+' e está localizada na '+endereco+'.';
+ const itens=lista.map(u=>'unidade '+u.codigo+', com '+m2(u.area));
+ return 'As unidades imobiliárias a serem regularizadas, código de processo '+(d.codigo??'____________')+', estão localizadas na '+endereco+' e possuem as seguintes áreas: '+itens.slice(0,-1).join('; ')+'; e '+itens.at(-1)+'.';
+}
 export function dadosContrato(d){
  const c=d.condicoes||{},valorGlobal=c.modalidade===ENTRADA_PARCELADA?calcularEntradaParcelada(c).total/100:c.valorTotal,total=parseNum(valorGlobal),gratuito=contratoGratuito(c),gratis=textosGratuidade(c);
  const empresa={razaoSocial:'INTEGRAL SOLUÇÕES EM ENGENHARIA',cnpj:'29.212.382/0001-07',endereco:'Rua Tiradentes, nº 262, 1º andar, Bairro Centro, Ibirama/SC, CEP 89.140-000',email:'documentos@minhacasalegal.com',...Object.fromEntries(Object.entries(d.elaboracao||{}).filter(([,v])=>v))};
@@ -77,6 +85,7 @@ export function dadosContrato(d){
  faturamentoContrato:esc(gratuito?gratis.faturamento:'O preço global acima consignado será pago à CONTRATADA, mediante boleto bancário em forma de carnê fornecido pela CONTRATADA, nos termos dos itens abaixo.'),
  pagamentoContrato:esc(gratuito?gratis.pagamento:pagamento+ajuste),
  cobrancaContrato:cobrancaContrato(c),
+ unidadesContrato:esc(clausulaUnidadesContrato(d)),
  valorAlteracaoContrato:esc(moedaExtenso(total==null?null:Math.round(total*30)/100)),
  assinatura_contrato:'<p style="text-align:center;margin-top:30px">'+esc(d.dataExtenso)+'.</p>'+(d.assinantes?.length?d.assinantes:[[d.nome,d.cpf]]).map(([nome,doc])=>assinatura(nome,'Contratante - CPF/CNPJ '+(doc||'____________'))).join('')+assinatura(empresa.razaoSocial,'Contratada')+assinatura('Testemunha 1: ________________________','CPF: ________________________')+assinatura('Testemunha 2: ________________________','CPF: ________________________')
  };

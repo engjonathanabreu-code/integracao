@@ -99,3 +99,15 @@ test('DOC-C9: cônjuge de cadastro antigo não entra em declarações e assinatu
  assert.equal(uniao.conjuge,'Ex Cônjuge');
  for(const estadoCivil of ['Divorciado(a)','Viúvo(a)','Separado(a)',''])assert.equal(dadosDocumento(db,morador({requerente:{nome:'T',cpf:'1',estadoCivil}}),{nome:'Teste'}).conjuge,'',estadoCivil);
 });
+
+test('DOC-C10: contrato lista todas as unidades do cliente, com a área de cada uma',()=>{
+ const dadosDocumento=carregarDadosDocumento();
+ const p=morador({unidades:[{id:'u1',area:'200,50'},{id:'u2',area:'150'},{id:'u3',area:''}]});
+ const d=dadosDocumento(db,p,{nome:'Teste'});
+ assert.deepEqual(JSON.parse(JSON.stringify(d.listaUnidades)),[{codigo:'TESTE_001A',area:'200,50'},{codigo:'TESTE_001B',area:'150'},{codigo:'TESTE_001C',area:''}]);
+ const t=texto(montar('contrato',{...dadosExemplo,listaUnidades:d.listaUnidades,condicoes:parcelado},{modelosDoc:{}},{}));
+ assert.match(t,/1\.2\. As unidades imobiliárias a serem regularizadas, código de processo TESTE-001, estão localizadas na Rua das Flores, nº 123, Município Exemplo\/SC e possuem as seguintes áreas: unidade TESTE_001A, com 200,50 m²; unidade TESTE_001B, com 150 m²; e unidade TESTE_001C, com ____________ m²\./);
+ // Uma unidade: o texto da transcrição, sem mudança.
+ const um=texto(montar('contrato',{...dadosExemplo,listaUnidades:[{codigo:'TESTE_001',area:'200'}],condicoes:parcelado},{modelosDoc:{}},{}));
+ assert.match(um,/1\.2\. A unidade imobiliária a ser regularizada, código de processo TESTE-001, possui área de 200 m² e está localizada na Rua das Flores, nº 123, Município Exemplo\/SC\./);
+});
