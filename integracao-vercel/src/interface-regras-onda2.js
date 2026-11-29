@@ -53,3 +53,23 @@ export function posicaoRolagemAba(rolagem, listaInicio, listaLargura, abaInicio,
   if (inicio + abaLargura > listaLargura) return rolagem + inicio + abaLargura - listaLargura + folga;
   return null;
 }
+
+/* ---------- Ficha: remover outro requerente ou ocupante ---------- */
+// true quando a pessoa da lista tem algum dado além do que vem preenchido de
+// fábrica num item novo (modelo). Identificadores não contam.
+const temValor = (v) => v !== null && v !== undefined && v !== false && !(typeof v === "string" && !v.trim());
+export function pessoaTemDados(item, modelo = {}) {
+  const visitar = (v, m, chave) => {
+    if (chave === "id") return false;
+    if (Array.isArray(v)) return v.length > 0 && JSON.stringify(v) !== JSON.stringify(m ?? []);
+    if (v && typeof v === "object") return Object.keys(v).some((k) => visitar(v[k], m && typeof m === "object" ? m[k] : undefined, k));
+    return temValor(v) && v !== m;
+  };
+  return visitar(item, modelo, "");
+}
+// Confirmação (formato do ModalConfirmar) antes de remover a pessoa da ficha.
+export function confirmacaoRemocaoPessoa(papel, nome) {
+  const p = String(papel || "pessoa").trim().toLowerCase();
+  const alvo = String(nome || "").trim();
+  return { titulo: `Remover este ${p}?`, texto: `${alvo ? `"${alvo}"` : `O ${p}`} e todos os dados preenchidos dele sairão da ficha. A remoção só vale depois de salvar a ficha.`, rotuloBotao: `Remover ${p}` };
+}

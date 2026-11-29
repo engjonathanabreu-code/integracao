@@ -118,7 +118,7 @@ import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
 import {alertaSemContatoMorador,temContatoMorador} from './contato-morador.js';
-import { controlesBarraMetas, avisoPersistente, confirmacaoSaidaNovoMorador, posicaoRolagemAba } from './interface-regras-onda2.js';
+import { controlesBarraMetas, avisoPersistente, confirmacaoSaidaNovoMorador, posicaoRolagemAba, pessoaTemDados, confirmacaoRemocaoPessoa } from './interface-regras-onda2.js';
 import { Headset } from 'lucide-react';
 import { errosVisiveisMeta, confirmacaoRemocaoMeta, confirmacaoDescarteCadastro, avisoErrosCadastro, campoFaltando, irAoPrimeiroErro, motivosBotaoBloqueado, podeSimularAnalise, exigirAnaliseReal } from './interface-regras.js';
 import { exigeDocumentoCRM } from './crm-edicao.js';
@@ -3891,6 +3891,9 @@ function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }
   const lista = getPath(form.rascunho, chave) || [];
   const setLista = (nova) => form.set(chave, nova);
   const [aberto, setAberto] = useState(null);
+  const [remocao, setRemocao] = useState(null);
+  // Pessoa com dados preenchidos só sai da ficha depois de confirmar (UI-C10).
+  const remover = (item) => { const tirar = () => setLista(lista.filter((y) => y.id !== item.id)); if (pessoaTemDados(item, novo.criar())) setRemocao({ ...confirmacaoRemocaoPessoa(titulo, item.pessoa?.nome), onConfirmar: () => { setRemocao(null); tirar(); } }); else tirar(); };
   return (
     <div>
       {lista.length === 0 && <p className="ajuda" style={{ margin: "0 0 10px" }}>{vazio}</p>}
@@ -3906,7 +3909,7 @@ function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }
               </button>
               <span className="flex items-center gap-2">
                 {faltas.length ? <Tag tipo="pend">Falta {faltas.slice(0, 2).join(", ")}{faltas.length > 2 ? ` +${faltas.length - 2}` : ""}</Tag> : <Tag tipo="ok"><Check size={12} />Qualificação completa</Tag>}
-                {!dis && <button type="button" className="btn-icone" aria-label={`Remover ${x.nome || titulo}`} onClick={() => setLista(lista.filter((y) => y.id !== item.id))}><Trash2 size={14} /></button>}
+                {!dis && <button type="button" className="btn-icone" aria-label={`Remover ${x.nome || titulo}`} onClick={() => remover(item)}><Trash2 size={14} /></button>}
               </span>
             </div>
             {expandido && <div style={{ marginTop: 10 }}>{novo.render(item, i)}</div>}
@@ -3914,6 +3917,7 @@ function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }
         );
       })}
       {!dis && <button type="button" className="btn btn-sm" onClick={() => { const item = novo.criar(); setLista([...lista, item]); setAberto(item.id); }}><Plus size={14} />{novo.rotulo}</button>}
+      {remocao && <ModalConfirmar {...remocao} onFechar={() => setRemocao(null)} />}
     </div>
   );
 }

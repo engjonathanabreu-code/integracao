@@ -185,3 +185,29 @@ test('UI-C9: a barra de salvar reserva a área segura inferior do aparelho (iPho
  const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
  assert.match(ficha,/<div className="barra-salvar">/);
 });
+
+test('UI-C10: remover outro requerente ou ocupante com dados pergunta antes; item recém-criado e vazio sai direto',async()=>{
+ const {pessoaTemDados,confirmacaoRemocaoPessoa}=await import('../src/interface-regras-onda2.js');
+ const pessoa=()=>({nome:'',cpf:'',nacionalidade:'Brasileira',tipoPessoa:'fisica',beneficiario:'sim',filhos:[]});
+ const modeloReq=()=>({id:'cr-modelo',tipo:'normal',representanteId:'',beneficiario:'sim',unidadeId:'',pessoa:pessoa(),conjuge:pessoa()});
+ const vazio={...modeloReq(),id:'cr-1'};
+ assert.equal(pessoaTemDados(vazio,modeloReq()),false,'valores de fábrica não contam');
+ assert.equal(pessoaTemDados({...vazio,pessoa:{...vazio.pessoa,nome:'  '}},modeloReq()),false,'espaços não contam');
+ assert.equal(pessoaTemDados({...vazio,pessoa:{...vazio.pessoa,nome:'Herdeira Fictícia'}},modeloReq()),true);
+ assert.equal(pessoaTemDados({...vazio,conjuge:{...vazio.conjuge,cpf:'529.982.247-25'}},modeloReq()),true,'dado do cônjuge conta');
+ assert.equal(pessoaTemDados({...vazio,tipo:'menor'},modeloReq()),true,'escolha feita na lista conta');
+ assert.equal(pessoaTemDados({...vazio,pessoa:{...vazio.pessoa,filhos:['x']}},modeloReq()),true);
+ assert.equal(pessoaTemDados({id:'oc-antigo',pessoa:{nome:'Ocupante Antigo'}},{id:'oc',parentesco:'',vinculo:'principal',pessoa:pessoa()}),true,'cadastro antigo sem todos os campos');
+ assert.equal(pessoaTemDados({id:'oc-antigo',parentesco:'',pessoa:{}},{id:'oc',parentesco:'',vinculo:'principal',pessoa:pessoa()}),false);
+ assert.deepEqual(confirmacaoRemocaoPessoa('Requerente','Herdeira Fictícia'),{titulo:'Remover este requerente?',texto:'"Herdeira Fictícia" e todos os dados preenchidos dele sairão da ficha. A remoção só vale depois de salvar a ficha.',rotuloBotao:'Remover requerente'});
+ assert.deepEqual(confirmacaoRemocaoPessoa('Ocupante',''),{titulo:'Remover este ocupante?',texto:'O ocupante e todos os dados preenchidos dele sairão da ficha. A remoção só vale depois de salvar a ficha.',rotuloBotao:'Remover ocupante'});
+ const lista=trecho('function ListaPessoas(','function AbaCadastro(');
+ assert.match(lista,/const remover = \(item\) => \{ const tirar = \(\) => setLista\(lista\.filter\(\(y\) => y\.id !== item\.id\)\); if \(pessoaTemDados\(item, novo\.criar\(\)\)\) setRemocao\(\{ \.\.\.confirmacaoRemocaoPessoa\(titulo, item\.pessoa\?\.nome\), onConfirmar: \(\) => \{ setRemocao\(null\); tirar\(\); \} \}\); else tirar\(\); \};/);
+ assert.match(lista,/aria-label=\{`Remover \$\{x\.nome \|\| titulo\}`\} onClick=\{\(\) => remover\(item\)\}/,'a lixeira passa pela regra');
+ assert.equal(lista.split('setLista(lista.filter(').length,2,'um único caminho remove a pessoa');
+ assert.match(lista,/\{remocao && <ModalConfirmar \{\.\.\.remocao\} onFechar=\{\(\) => setRemocao\(null\)\} \/>\}/);
+ // As duas listas da ficha usam o componente.
+ const cadastro=trecho('function AbaCadastro(','function PaginaProcesso(');
+ assert.match(cadastro,/<ListaPessoas form=\{form\} chave="corequerentes"[^\n]*titulo="Requerente"/);
+ assert.match(cadastro,/<ListaPessoas form=\{form\} chave="ocupantes"[^\n]*titulo="Ocupante"/);
+});
