@@ -61,7 +61,9 @@ test('COD-C5: prévia da forma de pagamento e cláusula do contrato saem do mesm
  for(const c of formas){
   const tela=ctx.pagamento(c),contrato=dadosContrato({condicoes:c,pagamento:tela,dataExtenso:'x',nome:'A',cpf:'1'});
   assert.equal(tela,textoPagamentoCondicoes(c),c.modalidade);
-  assert.equal(contrato.pagamentoContrato,tela,c.modalidade);
+  // Integração onda 2: no contrato gratuito cada cláusula tem texto próprio (DOC-C6);
+  // nas modalidades pagas a cláusula repete a prévia.
+  if(!/^(Isento|Custeado)/.test(c.modalidade))assert.equal(contrato.pagamentoContrato,tela,c.modalidade);
  }
  const parcelas=ctx.pagamento(formas[1]);
  assert.match(parcelas,/^Em um pagamento inicial no valor de R\$\s500,00 \(quinhentos reais\), a ser pago no ato da assinatura deste contrato, mais 20 \(vinte\) parcelas de R\$\s150,00 \(cento e cinquenta reais\) com vencimento no dia 15 \(quinze\) de cada mês, com primeiro vencimento em 15\/01\/2027\.$/);
@@ -69,5 +71,5 @@ test('COD-C5: prévia da forma de pagamento e cláusula do contrato saem do mesm
  const comReajuste={...formas[2],reajuste:'IPCA anual'};
  assert.equal(ctx.pagamento(comReajuste),textoPagamentoCondicoes(comReajuste)+' As parcelas são corrigidas pelo IPCA, uma vez por ano.');
  assert.equal(dadosContrato({condicoes:comReajuste}).pagamentoContrato,textoPagamentoCondicoes(comReajuste));
- const isento=dadosContrato({condicoes:formas[3]});assert.equal(isento.precoContrato,textoPagamentoCondicoes(formas[3]));
+ const isento=dadosContrato({condicoes:formas[3]});assert.match(isento.precoContrato,/sem custo para a CONTRATANTE, enquadrada na modalidade REURB-S/);assert.equal(isento.pagamentoContrato,'Nenhum pagamento é devido pela CONTRATANTE em razão deste contrato.');
 });
