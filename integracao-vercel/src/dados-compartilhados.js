@@ -7,7 +7,7 @@ import {registrarContrato,limparContratos} from './permissoes-contrato.js';
 import {ideiaPlanejamento} from './planejamento-metas.js';
 import {buscarREST} from './transporte-rest.js';
 import {horarioNovoChecklist} from './contrato-checklist.js';
-import {setorDoPerfilERP} from './permissoes.js';
+import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from './permissoes.js';
 import {expandirResumo} from './resumo-transporte.js';
 import {falhaTransitoria} from './sincronizacao-regras.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
@@ -271,7 +271,7 @@ const vazio=v=>v==null || (typeof v==='string' && !v.trim());
 const numeroComercial=codificarNumeroFinanceiro;
 const group = (rows, key, id) => (rows || []).filter(r => r[key] === id);
 const nestedFields={nucleos:['andamentos','observacoes','historicoEtapas'],metas:['responsaveis','checklist','comentarios','historico','arquivos','associacao_tipo','associacao_id'],planos:['etapas','comentarios','documentos'],etapas:['responsaveis','entregaveis','comentarios'],ordensServico:['comentarios'],eventos:['respostas','participantes','entidade','agendaId','serieERP'],conversas:['mensagens','participantes','entidade','criadoPor','exclusaoSolicitada']};
-const sectors = { Administrador:'diretoria', 'Diretor Técnico':'diretoria', 'Diretor de Projetos':'diretoria', Financeiro:'financeiro', Comercial:'comercial', Atendimentos:'comercial', Topografia:'topografia', Projetos:'projeto', 'Pós-protocolo':'posprotocolo', 'Jurídico':'juridico' };
+const sectors = SETOR_POR_TIPO_PERFIL;
 
 // Metadata is kept separately from each rendered entity, so it never becomes app data.
 export function projetar(base, local) {
