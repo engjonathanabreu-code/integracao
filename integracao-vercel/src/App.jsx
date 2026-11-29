@@ -16,7 +16,7 @@ import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {conferirNovoMorador} from './novo-morador.js';
-import {textoBarraCadastro,textoCadastroSalvo} from './ficha-salvamento.js';
+import {textoBarraCadastro,textoCadastroSalvo,ESPERA_SALVAMENTO_AUTOMATICO_MS,podeSalvarSozinho,rascunhoAposSalvar} from './ficha-salvamento.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
 import ArquivoMetas from './ArquivoMetas.jsx';
@@ -2979,8 +2979,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
     mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); if (vincular) d.nucleos.find((n) => n.id === nuc.id).remessaId = np.remessaId; return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, nucleoId: np.nucleoId || undefined, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}${nuc ? `, ${nuc.codigo}` : ", sem núcleo"}${vincular ? `. ${nuc.codigo} vinculado à ${nomeR}` : ""}${textoDocs}` });
-    fechar(); ir({ pag: "processo", id: np.id });
-    setToast((renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "") + (info.docs ? `${np.codigo} cadastrado com ${info.campos} campos preenchidos pela IA. Revise a ficha.` : `${np.codigo} cadastrado. Adicione os documentos na aba Documentos e IA.`));
+    fechar(); ir({ pag: "processo", id: np.id, continuar: true });
+    setToast((renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "") + (info.docs ? `${np.codigo} cadastrado com ${info.campos} campos preenchidos pela IA. Continue preenchendo: a ficha é salva sozinha.` : `${np.codigo} cadastrado. Continue preenchendo: a ficha é salva sozinha.`));
   };
   const adicionarUnidade = (p) => {
     const total = unidadesDe(p).length + 1;
@@ -4656,7 +4656,7 @@ function AbaObservacoesProcesso({ p, usuario, mutar, setToast, cancelado, pedido
   );
 }
 
-function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInicial, pedidoAgente, recarregar }) {
+function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInicial, pedidoAgente, recarregar, continuarPreenchendo }) {
   const p = db.processos.find((x) => x.id === processoId);
   const perm = permissoes(usuario);
   const [aba, setAba] = useState(abaInicial || "cadastro");
@@ -4678,6 +4678,16 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [erroCadastro, setErroCadastro] = useState("");
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
   const [salvoEm, setSalvoEm] = useState(null);
+  // USO-C1: a ficha do cliente recém-cadastrado grava sozinha a cada pausa na digitação.
+  const [autoSalvar, setAutoSalvar] = useState(!!continuarPreenchendo);
+  const [esperaAuto, setEsperaAuto] = useState("");
+  const rascunhoAtual = useRef(rascunho), rascunhoEnviado = useRef(null), salvandoAuto = useRef(false), recusaAuto = useRef(""), salvarAutoRef = useRef(null);
+  rascunhoAtual.current = rascunho;
+  useEffect(() => {
+    if (!autoSalvar) return undefined;
+    const espera = setTimeout(() => salvarAutoRef.current?.(), ESPERA_SALVAMENTO_AUTOMATICO_MS);
+    return () => clearTimeout(espera);
+  }, [rascunho, autoSalvar, confirmandoCadastro]);
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4697,13 +4707,15 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       tentativaCadastro.current = null;
       const ficha = fichaAtual.current;
       if (ficha) {
-        baseFormulario.current = { ...extrair(ficha), codigo: ficha.codigo };
-        setRascunho(baseFormulario.current);
+        const salvo = { ...extrair(ficha), codigo: ficha.codigo }, enviado = rascunhoEnviado.current;
+        baseFormulario.current = salvo;
+        setRascunho((atual) => rascunhoAposSalvar(enviado, atual, salvo));
       }
       setIaPaths([]);
-      setSalvoEm({ data: new Date().toISOString() });
-      setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
+      setSalvoEm({ data: new Date().toISOString(), automatico: salvandoAuto.current });
+      if (!salvandoAuto.current) setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
     } catch (e) {
+      if (salvandoAuto.current) recusaAuto.current = JSON.stringify(rascunhoAtual.current);
       // Still queued and not in review: keep the same request, without an error.
       if (emSegundoPlano(e)) { setErroCadastro(""); setToast(MENSAGEM_SEGUNDO_PLANO); return; }
       const naoEnviada=tentativaCadastro.current.naoEnviada();
@@ -4714,8 +4726,9 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       setConfirmandoCadastro(false);
     }
   };
-  const salvar = async () => {
+  const salvar = async ({ automatico = false } = {}) => {
     if (enviandoCadastro.current) return;
+    salvandoAuto.current = automatico === true;
     if (tentativaCadastro.current) return confirmarCadastro();
     const invalidos = [];
     // Antes da etapa Contrato o cadastro ainda é comercial: o documento pode ficar em branco, mas, se informado, precisa ser válido.
@@ -4727,23 +4740,27 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     (rascunho.ocupantes || []).forEach((o) => { if (o.pessoa?.cpf && !cpfValido(o.pessoa.cpf)) invalidos.push(`CPF de ${o.pessoa.nome || "ocupante"}`); });
     if (rascunho.endereco.cep && so(rascunho.endereco.cep).length !== 8) invalidos.push("CEP da residência");
     if (rascunho.enderecoImovel?.cep && so(rascunho.enderecoImovel.cep).length !== 8) invalidos.push("CEP do imóvel");
-    const avisoCadastro = avisoErrosCadastro(invalidos); setFaltandoCadastro(avisoCadastro.faltando);
+    const avisoCadastro = avisoErrosCadastro(invalidos);
+    if (invalidos.length && salvandoAuto.current) return recusarAuto(avisoCadastro.mensagem);
+    setFaltandoCadastro(avisoCadastro.faltando);
+    const avisar = salvandoAuto.current ? recusarAuto : setToast;
     if (invalidos.length) { setErroCadastro(avisoCadastro.mensagem); if (aba !== "cadastro" && !observacaoPendente) setAba("cadastro"); setTimeout(() => irAoPrimeiroErro(document), 0); return; }
     const remessaNova = remessaDe(db, rascunho.remessaId);
-    if (!remessaNova || remessaNova.municipioId !== p.municipioId) { setToast("Escolha uma remessa do município do morador."); return; }
+    if (!remessaNova || remessaNova.municipioId !== p.municipioId) { avisar("Escolha uma remessa do município do morador."); return; }
     const nucleoSel = rascunho.nucleoId ? nucleoDe(db, rascunho.nucleoId) : null;
-    if (nucleoSel && nucleoSel.remessaId && nucleoSel.remessaId !== rascunho.remessaId) { setToast(`O ${nucleoSel.codigo} pertence a ${nomeRemessa(db, remessaDe(db, nucleoSel.remessaId))}. Escolha outro núcleo.`); return; }
+    if (nucleoSel && nucleoSel.remessaId && nucleoSel.remessaId !== rascunho.remessaId) { avisar(`O ${nucleoSel.codigo} pertence a ${nomeRemessa(db, remessaDe(db, nucleoSel.remessaId))}. Escolha outro núcleo.`); return; }
     const vincular = nucleoSel && !nucleoSel.remessaId;
     let alteracaoCodigo;
     try {
       if (rascunho.codigo !== baseFormulario.current.codigo && (cancelado || !(perm.editarClientes || perm.cadastro))) throw new Error("Você não tem permissão para editar o código do morador.");
       alteracaoCodigo = resolverCodigoMorador({ atual: { ...p, codigo: baseFormulario.current.codigo }, rascunho, processos: (db._baseArquivo || db).processos });
-    } catch (e) { setToast(e.message); return; }
+    } catch (e) { avisar(e.message); return; }
     const novoCodigo = alteracaoCodigo?.codigo;
     const novoNumero = alteracaoCodigo?.numeroCliente;
     const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
+    rascunhoEnviado.current = rascunho; setEsperaAuto("");
     tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
       const q = d.processos.find((x) => x.id === p.id);
       if (!q) throw new Error("Este cadastro está indisponível. Reabra a ficha.");
@@ -4772,6 +4789,13 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     mutar((d) => d, "Sugestões da IA levadas ao cadastro para revisão", { processoId: p.id, remessaId: p.remessaId, detalhe: `${linhas.length} campo(s)` });
     setAba("cadastro");
     setToast(`${linhas.length} ${linhas.length === 1 ? "campo preenchido" : "campos preenchidos"}. Revise os destaques e salve.`);
+  };
+  const recusarAuto = (mensagem) => { recusaAuto.current = JSON.stringify(rascunhoAtual.current); setEsperaAuto(`Salvamento automático em espera. ${mensagem}`); };
+  salvarAutoRef.current = () => {
+    if (!podeSalvarSozinho({ ligado: autoSalvar, sujo, pendente: !!tentativaCadastro.current, enviando: enviandoCadastro.current, recusado: recusaAuto.current, assinatura: JSON.stringify(rascunho) })) return;
+    // Sugestão da IA levada ao cadastro espera a revisão e o Salvar de quem revisou.
+    if (alterados.some((k) => iaPaths.includes(k))) return recusarAuto("Revise os campos sugeridos pela IA e toque em Salvar alterações.");
+    salvar({ automatico: true });
   };
   const salvarSituacao = (situacao, motivo) => {
     mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.situacao = situacao; q.motivoSituacao = motivo; return d; }, `Situação do morador: ${situacao}`, { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}, de ${p.situacao} para ${situacao}: ${motivo}` });
@@ -4833,7 +4857,9 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
             ))}
           </div>
           {aba === "cadastro" && !sujo && !tentativaCadastro.current && salvoEm && <div className="tag tag-ok" role="status" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", marginBottom: 10 }}><Check size={14} />{textoCadastroSalvo(salvoEm)}</div>}
-          {aba === "cadastro" && <fieldset disabled={confirmandoCadastro || !!tentativaCadastro.current} style={{border:0,margin:0,padding:0,minWidth:0}}><AbaCadastro p={p} db={db} rascunho={rascunho} setRascunho={setRascunho} iaPaths={iaPaths} faltando={faltandoCadastro} perm={perm} cancelado={cancelado} /></fieldset>}
+          {aba === "cadastro" && autoSalvar && <div className="card flex flex-wrap items-center justify-between gap-2" style={{ padding: "10px 14px", marginBottom: 10, background: "var(--soft)" }}><span><strong style={{ color: "var(--titulo)" }}>Continuar preenchendo.</strong> A ficha é salva sozinha alguns segundos depois que você para de digitar.</span><button type="button" className="btn btn-sm" onClick={() => setAutoSalvar(false)}>Salvar só quando eu pedir</button></div>}
+          {aba === "cadastro" && autoSalvar && esperaAuto && sujo && <div className="tag tag-pend" role="status" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", marginBottom: 10 }}><AlertTriangle size={14} />{esperaAuto}</div>}
+          {aba === "cadastro" && <fieldset disabled={confirmandoCadastro ? !salvandoAuto.current : !!tentativaCadastro.current} style={{border:0,margin:0,padding:0,minWidth:0}}><AbaCadastro p={p} db={db} rascunho={rascunho} setRascunho={setRascunho} iaPaths={iaPaths} faltando={faltandoCadastro} perm={perm} cancelado={cancelado} /></fieldset>}
           {aba === "documentos" && <div data-observacao-pendente={observacaoPendente ? "true" : undefined}><AbaDocumentos p={p} db={db} usuario={usuario} perm={perm} mutar={mutar} setToast={setToast} rascunho={rascunho} aplicarIA={aplicarIA} cancelado={cancelado} onEdicaoPendente={setObservacaoPendente} recarregar={recarregar} /></div>}
           {aba === "cadastro" && p.geo && (
             <div className="card" style={{ padding: "10px 14px", marginTop: 10 }}>
@@ -4861,7 +4887,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       {(sujo || confirmandoCadastro || !!tentativaCadastro.current || erroCadastro) && (
         <div className="barra-salvar">
           <div className="flex flex-wrap items-center justify-between gap-2" style={{ maxWidth: 1320, margin: "0 auto", padding: "12px 26px" }}>
-            <span role="status">{confirmandoCadastro ? "Aguardando confirmação do cadastro…" : tentativaCadastro.current ? "Confirmação do cadastro pendente" : textoBarraCadastro(alterados)}</span>
+            <span role="status">{confirmandoCadastro ? (salvandoAuto.current ? "Salvando automaticamente…" : "Aguardando confirmação do cadastro…") : tentativaCadastro.current ? "Confirmação do cadastro pendente" : textoBarraCadastro(alterados)}</span>
             {erroCadastro && <span role="alert">{erroCadastro}</span>}
             <div className="flex gap-2">
               <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); } })}>Descartar</button>
@@ -13008,7 +13034,7 @@ export default function App() {
           {rota.pag === "municipio" && <PaginaMunicipio key={rota.id} {...props} municipioId={rota.id} />}
           {rota.pag === "remessa" && <PaginaRemessa key={rota.id} {...props} remessaId={rota.id} aba={rota.aba || "nucleos"} />}
           {rota.pag === "nucleo" && <><PaginaNucleo key={rota.id || `sem_${rota.semNucleo}`} {...props} nucleoId={rota.id} semNucleo={rota.semNucleo} aba={rota.aba} />{rota.aba === "historico" && <div className="contem"><BibliotecaTeste tipo="PRF" nucleoId={rota.id}/></div>}</>}
-          {rota.pag === "processo" && <PaginaProcesso key={`${rota.id}_${rota.aba || ""}`} {...props} processoId={rota.id} abaInicial={rota.aba} pedidoAgente={rota.agente?{pedido:rota.pedido,conteudo:rota.conteudo,ajustes:rota.ajustes}:null} {...(rota.agente?{mutar:mutarAgente}:{})} />}
+          {rota.pag === "processo" && <PaginaProcesso key={`${rota.id}_${rota.aba || ""}`} {...props} processoId={rota.id} abaInicial={rota.aba} continuarPreenchendo={!!rota.continuar} pedidoAgente={rota.agente?{pedido:rota.pedido,conteudo:rota.conteudo,ajustes:rota.ajustes}:null} {...(rota.agente?{mutar:mutarAgente}:{})} />}
           {rota.pag === "campo" && <PaginaCampo key={`${rota.nucleoId}_${rota.processoId || ""}`} {...props} nucleoId={rota.nucleoId} processoId={rota.processoId} />}
           {rota.agente&&rota.pedido&&rota.pag!=="prf"&&<div className="contem"><Aviso tipo="info">Pedido ao agente: {rota.pedido}. Confira as informações no formulário oficial antes de salvar.</Aviso></div>}
           {rota.pag === "prf" && <PaginaPRF key={rota.nucleoId} {...props} nucleoId={rota.nucleoId} pedidoAgente={rota.pedido} {...(rota.agente?{mutar:mutarAgente,onArquivoAgente:f=>registrarArquivoNativo(usuario,f)}: {})} />}

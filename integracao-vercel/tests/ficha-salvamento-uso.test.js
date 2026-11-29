@@ -23,3 +23,82 @@ test('USO-C2: depois de salvar, a confirmação fica visível na ficha até a pr
  assert.match(sucesso,/setSalvoEm\(/,'só a gravação confirmada registra o horário');
  assert.match(ficha,/aba === "cadastro" && !sujo && !tentativaCadastro\.current && salvoEm && <div className="tag tag-ok" role="status"/,'a confirmação some quando há nova alteração ou pedido pendente');
 });
+
+import vm from 'node:vm';
+import {conciliarEdicoes} from '../src/concorrencia.js';
+import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO} from '../src/confirmacao-criacao-meta.js';
+import {avisoErrosCadastro} from '../src/interface-regras.js';
+import {podeSalvarSozinho,rascunhoAposSalvar,ESPERA_SALVAMENTO_AUTOMATICO_MS} from '../src/ficha-salvamento.js';
+
+test('USO-C1: salvamento automático só parte com alteração, sem pedido aberto e sem repetir rascunho recusado',()=>{
+ const ok={ligado:true,sujo:true,pendente:false,enviando:false,recusado:'',assinatura:'{"a":1}'};
+ assert.equal(podeSalvarSozinho(ok),true);
+ for(const mud of [{ligado:false},{sujo:false},{pendente:true},{enviando:true},{recusado:'{"a":1}'}])assert.equal(podeSalvarSozinho({...ok,...mud}),false,JSON.stringify(mud));
+ assert.equal(podeSalvarSozinho({...ok,recusado:'{"a":0}'}),true,'depois de corrigir, volta a salvar');
+ assert.ok(ESPERA_SALVAMENTO_AUTOMATICO_MS>=3000,'espera uma pausa real na digitação');
+});
+
+test('USO-C1: o que foi digitado durante a confirmação continua no rascunho, sobre o que foi salvo',()=>{
+ const enviado={requerente:{nome:'Ana',profissao:''},social:{modalidade:''}};
+ const salvo={requerente:{nome:'Ana',profissao:''},social:{modalidade:'REURB-S'}};// outra pessoa mudou a modalidade
+ assert.equal(rascunhoAposSalvar(enviado,structuredClone(enviado),salvo),salvo,'sem digitação nova, o rascunho é o salvo');
+ const atual={requerente:{nome:'Ana',profissao:'Pedreiro'},social:{modalidade:''}};
+ assert.deepEqual(rascunhoAposSalvar(enviado,atual,salvo),{requerente:{nome:'Ana',profissao:'Pedreiro'},social:{modalidade:'REURB-S'}});
+ assert.equal(rascunhoAposSalvar(null,atual,salvo),salvo);
+ assert.equal(rascunhoAposSalvar(enviado,atual,null),atual);
+});
+
+const inicioSalvar=ficha.indexOf('  const confirmarCadastro = async () => {');
+const trechoSalvar=ficha.slice(inicioSalvar,ficha.indexOf('  const aplicarIA =',inicioSalvar));
+function cenario(cpf){
+ const p={id:'a',codigo:'ITA01_212',municipioId:'m',remessaId:'r',nucleoId:'',requerente:{nome:'Ana',cpf:'',statusCRM:''},conjuge:{},corequerentes:[],ocupantes:[],endereco:{},enderecoImovel:{},extras:{}};
+ const SECOES=['requerente','conjuge','corequerentes','ocupantes','endereco','enderecoImovel','remessaId','nucleoId','extras'];
+ const extrair=x=>Object.fromEntries(SECOES.map(k=>[k,structuredClone(x[k])]));
+ const rascunho={...extrair(p),codigo:p.codigo,requerente:{...p.requerente,cpf}};
+ const db={processos:[p]};let gravacoes=0;const toasts=[],estados={salvo:null,espera:'',rascunho:null};
+ const mutar=()=>{throw Error('gravação sem confirmação');};
+ mutar.confirmado=fn=>{gravacoes++;fn(db);return Promise.resolve();};
+ const ctx=vm.createContext({
+  fichaAtual:{current:p},baseFormulario:{current:{...extrair(p),codigo:p.codigo}},extrair,conciliarEdicoes,rascunhoAposSalvar,
+  tentativaCadastro:{current:null},enviandoCadastro:{current:false},salvandoAuto:{current:false},rascunhoEnviado:{current:null},rascunhoAtual:{current:rascunho},recusaAuto:{current:''},
+  setConfirmandoCadastro:()=>{},setErroCadastro:()=>{},setFaltandoCadastro:()=>{},avisoErrosCadastro,setIaPaths:()=>{},
+  setSalvoEm:v=>{estados.salvo=v;},setEsperaAuto:v=>{estados.espera=v;},setRascunho:f=>{estados.rascunho=typeof f==='function'?f(rascunho):f;},
+  recusarAuto:m=>{ctx.recusaAuto.current=JSON.stringify(rascunho);estados.espera=m;},
+  criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,AMBIENTE:{DEMO:false},mutar,p,rascunho,db,perm:{cadastro:true},cancelado:false,
+  erroCodigoMorador:()=>'',resolverCodigoMorador:()=>null,exigeDocumentoCRM:()=>false,ehPJ:()=>false,cpfDispensado:()=>false,cpfValido:c=>c==='529.982.247-25',cnpjValido:()=>true,
+  so:s=>String(s||'').replace(/\D/g,''),remessaDe:()=>({id:'r',municipioId:'m'}),nucleoDe:()=>null,nomeRemessa:()=>'',
+  alterados:['requerente.cpf'],defs:[],CONFRONTANTES:[],iaPaths:[],rotuloCaminho:k=>k,SECOES,atualizarQualificacao:q=>q.qualificacao,usuario:{nome:'Teste'},
+  setToast:t=>toasts.push(t),aba:'cadastro',observacaoPendente:false,setAba:()=>{},irAoPrimeiroErro:()=>{},setTimeout:()=>{},
+ });
+ return {ctx,estados,toasts,gravacoes:()=>gravacoes,p,rodar:arg=>vm.runInContext(`(()=>{${trechoSalvar}return salvar(${arg});})()`,ctx)};
+}
+test('USO-C1: salvamento automático com dado inválido não grava, não mostra erro de campo e espera a correção',async()=>{
+ const c=cenario('111.111.111-11');
+ await c.rodar('{automatico:true}');
+ assert.equal(c.gravacoes(),0);
+ assert.match(c.estados.espera,/Corrija antes de salvar: CPF do requerente/);
+ assert.ok(c.ctx.recusaAuto.current,'o mesmo rascunho não é tentado de novo');
+ assert.deepEqual(c.toasts,[]);
+});
+test('USO-C1: salvamento automático válido usa a mesma gravação confirmada, sem aviso solto, e registra o horário',async()=>{
+ const c=cenario('529.982.247-25');
+ await c.rodar('{automatico:true}');
+ assert.equal(c.gravacoes(),1);
+ assert.equal(c.p.requerente.cpf,'529.982.247-25');
+ assert.equal(c.estados.salvo.automatico,true);
+ assert.deepEqual(c.toasts,[],'o salvamento automático não abre um aviso a cada pausa');
+ assert.equal(c.ctx.tentativaCadastro.current,null);
+ const m=cenario('529.982.247-25');
+ await m.rodar('');
+ assert.equal(m.gravacoes(),1);assert.equal(m.estados.salvo.automatico,false);assert.match(m.toasts[0],/Gravação confirmada/);
+});
+test('USO-C1: só o cliente recém-cadastrado abre em continuar preenchendo, e a ficha segue editável durante o envio automático',()=>{
+ const salvarMorador=fonte.slice(fonte.indexOf('  const salvarMorador = (municipio) =>'),fonte.indexOf('  const adicionarUnidade'));
+ assert.match(salvarMorador,/ir\(\{ pag: "processo", id: np\.id, continuar: true \}\)/);
+ assert.match(fonte,/<PaginaProcesso [^\n]*continuarPreenchendo=\{!!rota\.continuar\}/);
+ assert.match(ficha,/useState\(!!continuarPreenchendo\)/);
+ assert.match(ficha,/<fieldset disabled=\{confirmandoCadastro \? !salvandoAuto\.current : !!tentativaCadastro\.current\}/);
+ assert.match(ficha,/Salvar só quando eu pedir/);
+ assert.match(ficha,/salvarAutoRef\.current = \(\) => \{\n    if \(!podeSalvarSozinho\(/);
+ assert.match(ficha,/if \(alterados\.some\(\(k\) => iaPaths\.includes\(k\)\)\) return recusarAuto\(/,'sugestão da IA não é gravada sem revisão');
+});

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO} from '../src/confirmacao-criacao-meta.js';
 import {conciliarEdicoes} from '../src/concorrencia.js';
+import {rascunhoAposSalvar} from '../src/ficha-salvamento.js';
 import {avisoErrosCadastro} from '../src/interface-regras.js';
 import { erroCodigoMorador, resolverCodigoMorador } from '../src/codigo-morador.js';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
@@ -22,7 +23,7 @@ function fixture(codigo,permissao=true) {
  const context=vm.createContext({
   fichaAtual:{current:p},baseFormulario:{current:{...extrair(p),codigo:p.codigo}},extrair,conciliarEdicoes,
   tentativaCadastro:{current:null},enviandoCadastro:{current:false},setConfirmandoCadastro:()=>{},setErroCadastro:()=>{},avisoErrosCadastro,setFaltandoCadastro:()=>{},
-  setRascunho:()=>{},setSalvoEm:()=>{},criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,AMBIENTE:{DEMO:false},mutar,
+  setRascunho:()=>{},setSalvoEm:()=>{},setEsperaAuto:()=>{},rascunhoAposSalvar,salvandoAuto:{current:false},rascunhoEnviado:{current:null},rascunhoAtual:{current:null},recusaAuto:{current:''},criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,AMBIENTE:{DEMO:false},mutar,
   p,rascunho,db,perm:{cadastro:permissao},cancelado:false,erroCodigoMorador,resolverCodigoMorador,
  exigeDocumentoCRM:()=>false,ehPJ:()=>false,cpfValido:()=>true,cnpjValido:()=>true,so:s=>String(s||'').replace(/\D/g,''),
  remessaDe:()=>({id:'r',municipioId:'m'}),nucleoDe:()=>({id:'n',remessaId:'r'}),nomeRemessa:()=>'',proximoNumeroCliente:()=>214,codigoCliente:()=>'',
