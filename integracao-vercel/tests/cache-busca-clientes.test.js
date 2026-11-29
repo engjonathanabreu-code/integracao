@@ -10,8 +10,9 @@ test('reuses completed and concurrent directory requests; refreshes after expiry
   assert.strictEqual(await lerIndiceClientes(),a);assert.strictEqual(obterIndiceClientes(),a);assert.equal(requests,2);
   entrar('a');await lerIndiceClientes();assert.equal(requests,2,'token renewal preserves cache');
   time+=300001;assert.strictEqual(obterIndiceClientes(),a,'stale data immediately available during refresh');await lerIndiceClientes();assert.equal(requests,4);
-  invalidarIndiceClientes();assert.equal(obterIndiceClientes(),null);await lerIndiceClientes();assert.equal(requests,6);
-  await gravarOperacoes([{table:'integracao_moradores'}],'test');assert.equal(obterIndiceClientes(),null);
+  // VIZ-C9: after invalidation the previous list stays visible, but the next lookup always reads again.
+  const atual=obterIndiceClientes();invalidarIndiceClientes();assert.strictEqual(obterIndiceClientes(),atual,'previous list kept while the new one loads');const c=await lerIndiceClientes();assert.equal(requests,6);assert.notStrictEqual(c,atual);assert.strictEqual(obterIndiceClientes(),c);
+  await gravarOperacoes([{table:'integracao_moradores'}],'test');assert.strictEqual(obterIndiceClientes(),c);await lerIndiceClientes();assert.equal(requests,9,'a write (1 request) still forces a fresh read (2)');
  }finally{global.fetch=fetchOriginal;Date.now=now;definirSessao(null);}
 });
 test('logout and account switch cannot repopulate the new session from an old request',async()=>{

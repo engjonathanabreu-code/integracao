@@ -54,6 +54,8 @@ export function capturarSessao(){
  return {conferir,signal,owner};
 }
 let indiceClientes = null, indiceJob = null, indiceGeracao = 0, indiceCarregadoEm = 0, indiceSessao = 0;
+// VIZ-C9: last complete index of this session, shown while a fresh one loads.
+let indiceAnterior = null;
 const VALIDADE_INDICE_MS = 5 * 60 * 1000;
 const ouvintesIndice = new Set();
 export const versaoIndiceClientes = () => indiceGeracao;
@@ -66,11 +68,11 @@ export function invalidarIndiceClientes() {
   indiceGeracao++; indiceClientes = null; indiceCarregadoEm = 0;
   ouvintesIndice.forEach(ouvinte => ouvinte());
 }
-export function obterIndiceClientes() { return session ? indiceClientes : null; }
+export function obterIndiceClientes() { return session ? indiceClientes || indiceAnterior : null; }
 export function definirSessao(dados) {
   sessaoEpoch++;sessaoAbort.abort();sessaoAbort=new AbortController();refreshing=null;
   if (!dados || dados.user?.id !== session?.user?.id) limparContratos();
-  if (!dados || !session || !dados.user?.id || dados.user.id !== session.user?.id) { indiceSessao++; indiceJob = null; invalidarIndiceClientes(); }
+  if (!dados || !session || !dados.user?.id || dados.user.id !== session.user?.id) { indiceSessao++; indiceJob = null; indiceAnterior = null; invalidarIndiceClientes(); }
   session = dados ? { ...dados, expires_at: expiracaoSessao(dados) } : null;
   mudarEstadoSessao(dados?'valida':'ausente',undefined,!!dados); }
 export function temSessao() { return !!session&&(estadoAtual==='valida'||estadoAtual==='renovando'); }
@@ -793,7 +795,7 @@ export function lerIndiceClientes() {
       let result;try{result=await carregarIndiceClientes();}catch(e){if(e.code==='SESSAO_ALTERADA')throw Object.assign(new Error('A sessão da busca mudou. Entre novamente para buscar clientes.'),{code:e.code});throw e;}
       if (!session || sessaoDaBusca !== indiceSessao) throw new Error('A sessão da busca mudou. Entre novamente para buscar clientes.');
       if (geracao === indiceGeracao) {
-        indiceClientes = result; indiceCarregadoEm = Date.now();
+        indiceClientes = indiceAnterior = result; indiceCarregadoEm = Date.now();
         return result;
       }
       // Continuous edits must not starve the search. Return the completed read
