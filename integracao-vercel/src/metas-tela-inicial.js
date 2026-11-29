@@ -17,3 +17,12 @@ export function metaNoIndicador(meta, filtro, hoje) {
   if (filtro === 'atrasadas') return aberta && !!meta.prazo && meta.prazo < hoje;
   return meta?.status === 'Aguardando aprovação';
 }
+
+// Selo de filtro ativo: o que está reduzindo as listas e os contadores da tela de Metas.
+export function filtrosAtivosMetas({ titulo = '', setor = '', indicador = '', semSetor = '' } = {}) {
+  const ativos = [], termo = String(titulo || '').trim();
+  if (termo) ativos.push(`Título: “${termo}”`);
+  if (setor) ativos.push(setor === semSetor ? 'Sem setor' : `Setor: ${setor}`);
+  if (ROTULOS_INDICADOR_META[indicador]) ativos.push(ROTULOS_INDICADOR_META[indicador]);
+  return ativos;
+}

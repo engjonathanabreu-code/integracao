@@ -15,7 +15,7 @@ import PlanejamentoMetas from './PlanejamentoMetas.jsx';
 import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
-import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META} from './metas-tela-inicial.js';
+import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -11325,6 +11325,8 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   };
   const metasDaOS = (id) => visiveis.filter((m) => m.associacao_tipo === "ordem_servico" && m.associacao_id === id);
   const podeComentarOS = (id) => gerenciaOS(usuario) || metasDaOS(id).some((m) => respMeta(m, usuario));
+  // Título e setor valem para Visão atual, Metas Ativas e Ordens de Serviço; o indicador, só na visão atual.
+  const filtrosAtivos = ["home", "ativas", "os"].includes(tela) ? filtrosAtivosMetas({ titulo: buscaTitulo, setor: filtroSetor, indicador: tela === "home" && !colaborador ? filtroIndicador : "", semSetor: SEM_SETOR_META }) : [];
 
   const barra = (
     <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 14 }}>
@@ -11333,6 +11335,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
       <button className="btn btn-sm" onClick={() => setSemanaOffset((x) => x + 1)} aria-label="Próxima semana"><ChevronRight size={16} /></button>
       {semanaOffset !== 0 && <button className="btn btn-sm" onClick={() => setSemanaOffset(0)}>Semana atual</button>}
       <label className="metas-busca-titulo"><Search size={14} aria-hidden="true"/><input className="inp" type="search" aria-label="Buscar metas pelo título" placeholder="Buscar título" value={buscaTitulo} onChange={e => setBuscaTitulo(e.target.value)} /></label>
+      {filtrosAtivos.length > 0 && <span className="metas-filtro-ativo"><Filter size={13} aria-hidden="true" />Filtro ativo: {filtrosAtivos.join(" · ")}<button type="button" className="btn-link" onClick={() => { setBuscaTitulo(""); setFiltroSetor(""); setFiltroIndicador(""); }}>Limpar filtros</button></span>}
       <span className="flex flex-wrap gap-2" style={{ marginLeft: "auto" }}>
         <select className="inp" style={{ maxWidth: 190 }} value={filtroSetor} onChange={(e) => setFiltroSetor(e.target.value)} aria-label="Filtrar por setor"><option value="">Todos os setores</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id} value={s.nome}>{s.nome}</option>)}{todasVisiveis.some((m) => !m.setor) && <option value={SEM_SETOR_META}>Sem setor</option>}</select>
         <button className={`btn btn-sm${tela === "os" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "os" ? "home" : "os")}><ClipboardList size={16} aria-hidden="true"/>Ordens de Serviço</button>

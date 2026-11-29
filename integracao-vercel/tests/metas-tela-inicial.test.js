@@ -51,3 +51,19 @@ test('VIZ-M5: os quatro indicadores do topo são botões e filtram as duas seç�
   assert.match(indicador, /"aria-pressed": !!ativo/);
   assert.match(indicador, /const Caixa = onClick \? "button" : "div";/);
 });
+
+test('VIZ-M9: selo descreve título, setor e indicador ativos', async () => {
+  const { filtrosAtivosMetas } = await import('../src/metas-tela-inicial.js');
+  assert.deepEqual(filtrosAtivosMetas(), []);
+  assert.deepEqual(filtrosAtivosMetas({ titulo: '   ' }), []);
+  assert.deepEqual(filtrosAtivosMetas({ titulo: ' ofício ', setor: 'Projetos', indicador: 'atrasadas' }), ['Título: “ofício”', 'Setor: Projetos', 'Em atraso']);
+  assert.deepEqual(filtrosAtivosMetas({ setor: '__sem__', semSetor: '__sem__' }), ['Sem setor']);
+  assert.deepEqual(filtrosAtivosMetas({ indicador: 'inexistente' }), []);
+});
+
+test('VIZ-M9: a barra mostra o selo com Limpar filtros nas visões que usam o filtro', () => {
+  assert.match(pagina, /\["home", "ativas", "os"\]\.includes\(tela\) \? filtrosAtivosMetas\(/);
+  assert.match(pagina, /\{filtrosAtivos\.length > 0 && <span className="metas-filtro-ativo">/);
+  assert.match(pagina, /onClick=\{\(\) => \{ setBuscaTitulo\(""\); setFiltroSetor\(""\); setFiltroIndicador\(""\); \}\}>Limpar filtros</);
+  assert.ok(pagina.indexOf('const filtrosAtivos =') < pagina.indexOf('const barra ='));
+});
