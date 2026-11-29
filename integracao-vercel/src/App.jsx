@@ -128,6 +128,7 @@ import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
+import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
 import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
@@ -13024,6 +13025,7 @@ export default function App() {
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && <div className="toast" role="alert">{toast}</div>}
+      {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}
     </div>
   );
 }
