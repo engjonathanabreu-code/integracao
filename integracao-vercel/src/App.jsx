@@ -15,6 +15,7 @@ import PlanejamentoMetas from './PlanejamentoMetas.jsx';
 import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
+import {atrasadasForaDaSemana} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -11290,6 +11291,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const daSemana = visiveis.filter((m) => metaNaSemana(m, inicioSemana));
   const ativas = visiveis.filter((m) => !["Concluído", "Cancelado"].includes(m.status));
   const atrasadas = ativas.filter((m) => m.prazo && m.prazo < hoje);
+  const atrasadasAnteriores = atrasadasForaDaSemana(atrasadas, daSemana);
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
   const abrir = (m) => setDetalhe(m.id);
@@ -11379,8 +11381,8 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
           <Secao titulo="Semana selecionada" nota="Controle semanal de metas. Os prazos individuais continuam visíveis dentro de cada card.">
             {daSemana.length ? <MetasAgrupadas metas={daSemana} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
           </Secao>
-          <Secao titulo="Metas atrasadas" nota="Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.">
-            {atrasadas.length ? <MetasAgrupadas metas={atrasadas} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta atrasada.</p>}
+          <Secao titulo="Metas atrasadas" nota={`Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.${atrasadas.length > atrasadasAnteriores.length ? ` ${atrasadas.length - atrasadasAnteriores.length} atrasada(s) da semana selecionada aparece(m) só em Semana selecionada.` : ""}`}>
+            {atrasadasAnteriores.length ? <MetasAgrupadas metas={atrasadasAnteriores} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
           </Secao>
           <h3 style={{ fontSize: 17, margin: "18px 0 10px" }}>Colaboradores</h3>
           <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))" }}>
