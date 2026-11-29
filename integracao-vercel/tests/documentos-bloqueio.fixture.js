@@ -27,6 +27,6 @@ export const condicoesOk=()=>({modalidade:'Entrada e parcelas',valorTotal:'6.000
 export const pessoa=(nome,cpf,extra={})=>({nome,cpf,nacionalidade:'Brasileira',estadoCivil:'Solteiro(a)',profissao:'Analista',rg:'1234567',mae:'Mãe de Teste',nascimento:'1980-05-10',...extra});
 export const CPFS=['52998224725','11144477735','12345678909','39053344705'];
 export const solteiro=()=>({id:'p1',codigo:'TESTE_0001',nucleoId:'n1',requerente:pessoa('Titular Teste',CPFS[0]),conjuge:{nome:'',cpf:''},corequerentes:[],ocupantes:[],
- endereco:{logradouro:'Rua A',numero:'10',bairro:'Centro',municipio:'Município Exemplo',uf:'SC',cep:'89140000'},social:{rendaFamiliar:'2000'},distrato:{registradoEm:'2026-11-01T10:00:00Z'}});
+ endereco:{logradouro:'Rua A',numero:'10',bairro:'Centro',municipio:'Município Exemplo',uf:'SC',cep:'89140000'},social:{rendaFamiliar:'2000'},distrato:{registradoEm:'2026-11-01T10:00:00Z',dataContrato:'2026-09-01'}});
 export const casado=()=>{const p=solteiro();p.requerente.estadoCivil='Casado(a)';p.requerente.regimeBens='Comunhão parcial de bens';p.conjuge=pessoa('Conjuge Teste',CPFS[1],{estadoCivil:'Casado(a)'});return p;};
 export const empresa=()=>{const p=solteiro();p.requerente={tipoPessoa:'juridica',nome:'Empresa Teste Ltda',cnpj:'11222333000181',representante:'Sócio de Teste'};return p;};

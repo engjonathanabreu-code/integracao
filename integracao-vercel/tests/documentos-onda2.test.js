@@ -53,3 +53,19 @@ test('DOC-C6: contrato pago mantém os itens 5.2 a 5.5 na ordem da transcrição
  assert.ok(pos.every((x,i)=>x>0&&(!i||x>pos[i-1])),String(pos));
  assert.match(t,/O preço global acima consignado será pago à CONTRATADA, mediante boleto bancário/);
 });
+
+test('DOC-C7: distrato cita a data de assinatura informada e a empresa com CNPJ',async()=>{
+ const {validarDistrato}=await import('../src/distrato.js');
+ const {faltaNaTela,solteiro}=await import('./documentos-bloqueio.fixture.js');
+ const t=texto(montar('distrato',dadosExemplo,{modelosDoc:{}},{}));
+ assert.match(t,/CONTRATADA: Integral Soluções em Engenharia, pessoa jurídica de direito privado, devidamente inscrita no CNPJ\/MF nº 00\.000\.000\/0001-00, .*com sede em Município Exemplo\/SC, neste ato representada/);
+ assert.doesNotMatch(t,/Santa Catarina/);
+ assert.match(t,/firmado em 01\/09\/2026/);
+ const base={tipo:'sem_acerto',motivo:'Encerramento solicitado pelas partes'};
+ assert.match(validarDistrato(base,Number),/data de assinatura do contrato/);
+ assert.equal(validarDistrato({...base,dataContrato:'2026-09-01'},Number),'');
+ const p=solteiro();delete p.distrato.dataContrato;
+ assert.deepEqual(faltaNaTela('distrato',p),['data de assinatura do contrato no distrato']);
+ // A data não vem mais do último download do contrato.
+ assert.doesNotMatch(fonte,/dataContrato: \(\(\) => \{ const g = \(p\.documentosGerados/);
+});

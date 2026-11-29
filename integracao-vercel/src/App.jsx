@@ -8890,7 +8890,7 @@ const ITENS_COMPROMISSO = [
   { id: "risco", nome: "Eliminação ou mitigação da área de risco" }, { id: "app", nome: "Recuperação da área de preservação permanente" },
 ];
 const compromissoVazio = () => ({ itens: {}, prazos: {}, observacao: "", atualizadoEm: "", por: "" });
-const distratoVazio = () => ({ tipo: "devolucao", valorMulta: "", vencimentoMulta: "", formaMulta: "", data: new Date().toISOString().slice(0, 10), motivo: "", valorDevolucao: "", parcelas: "", valorParcela: "", diaVencimento: "10", formaDevolucao: "pix", pixTipo: "", pixChave: "", comarca: "", por: "", registradoEm: "" });
+const distratoVazio = () => ({ tipo: "devolucao", dataContrato: "", valorMulta: "", vencimentoMulta: "", formaMulta: "", data: new Date().toISOString().slice(0, 10), motivo: "", valorDevolucao: "", parcelas: "", valorParcela: "", diaVencimento: "10", formaDevolucao: "pix", pixTipo: "", pixChave: "", comarca: "", por: "", registradoEm: "" });
 function textoDevolucao(dt) { return textoAcertoDistrato(dt,reais,porExtensoReais,numeroDinheiro); }
 function textoCompromissos(c, remessaPrazos) {
   const itens = ITENS_COMPROMISSO.filter((i) => c?.itens?.[i.id]);
@@ -8938,7 +8938,7 @@ function dadosDocumento(db, p, usuario) {
     qualificacaoCompleta: gerarQualificacao(p, "completa", true).texto,
     requerentes: [p.requerente.nome, ...(p.corequerentes || []).filter((c) => c.beneficiario !== "nao").map((c) => c.pessoa?.nome)].filter(Boolean).join(", ") || "____________",
     assinantes: assinantesDocumento(p, { fmtCPF, fmtCNPJ }),
-    dataContrato: (() => { const g = (p.documentosGerados || []).filter((x) => x.tipo === "contrato").slice(-1)[0]; return g ? dataBR(g.data) : "____________"; })(),
+    dataContrato: p.distrato?.dataContrato ? dataBR(p.distrato.dataContrato) : "____________", // informada no distrato; o último download do contrato não é a data de assinatura
     motivo_distrato: p.distrato?.motivo || "____________", devolucao: textoDevolucao(p.distrato), comarca_distrato: p.distrato?.comarca || (m ? m.nome : "____________"),
     qualificacaoCompromisso: p.qualificacaoRequerente?.quali_compromisso || "",
     compromissos: textoCompromissos(p.compromisso, n?.prazosCompromisso), observacao_compromisso: p.compromisso?.observacao || "",
@@ -8980,6 +8980,7 @@ function faltandoPara(doc, d, p, declarante) {
   if (doc.precisa.includes("renda") && !preenchido(p.social?.rendaFamiliar)) falta.push("renda familiar");
   if (doc.precisa.includes("procurador") && !(d.advogados || []).length) falta.push("representante cadastrado em Configurações");
   if (doc.precisa.includes("distrato") && !p.distrato?.registradoEm) falta.push("distrato registrado na seção acima");
+  else if (doc.precisa.includes("distrato") && !p.distrato?.dataContrato) falta.push("data de assinatura do contrato no distrato");
   if (documentoComBloqueio(doc.id)) return unirPendencias(pendenciasDocumento(doc.id, p, { condicoes: d.condicoes, qualificacao: d.qualificacaoCompleta }), falta);
   return falta;
 }
@@ -9051,7 +9052,7 @@ const MODELOS_DOC = {
   distrato: {
     nome: "Distrato do contrato",
     corpo: `{{titulo:DISTRATO DO CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE REGULARIZAÇÃO FUNDIÁRIA}}
-{{p:<strong>CONTRATADA:</strong> Integral Soluções em Engenharia, pessoa jurídica de direito privado, com sede em Santa Catarina, neste ato representada por seu responsável técnico.}}
+{{p:<strong>CONTRATADA:</strong> {{contratada}}, neste ato representada por seu responsável técnico.}}
 {{p:<strong>CONTRATANTE:</strong> {{qualificacao}}.}}
 {{p:<strong>Cláusula 1ª. Objeto.</strong> As partes resolvem, de comum acordo, rescindir o contrato de prestação de serviços de regularização fundiária da unidade {{unidades}}, no núcleo {{nucleo}}, em {{municipio}}, firmado em {{dataContrato}}.}}
 {{p:<strong>Cláusula 2ª. Motivo.</strong> {{motivo_distrato}}}}
@@ -9230,9 +9231,10 @@ function SecaoDistrato({ db, p, usuario, pode, mutar, setToast, onGerar }) {
     );
   }
   return (
-    <Secao titulo="Distrato" nota="Motivo, tipo de acerto e comarca entram no documento. Depois de assinado, altere a situação do morador para Cancelado com o mesmo motivo."
+    <Secao titulo="Distrato" nota="Data de assinatura do contrato, motivo, tipo de acerto e comarca entram no documento. Depois de assinado, altere a situação do morador para Cancelado com o mesmo motivo."
       acao={registrado ? <Tag tipo="bloq">Registrado em {dataBR(p.distrato.registradoEm)} por {p.distrato.por}</Tag> : <Tag tipo="pend">Em preenchimento</Tag>}>
       <div data-edicao-pendente={sujo} className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
+        <div><label className="rot" htmlFor="dt-data-contrato">Data de assinatura do contrato</label><input id="dt-data-contrato" type="date" className="inp" value={f.dataContrato} disabled={!pode} onChange={(e) => set("dataContrato", e.target.value)} /></div>
         <div><label className="rot" htmlFor="dt-data">Data</label><input id="dt-data" type="date" className="inp" value={f.data} disabled={!pode} onChange={(e) => set("data", e.target.value)} /></div>
         <div><label className="rot" htmlFor="dt-com">Comarca</label><input id="dt-com" className="inp" value={f.comarca} disabled={!pode} onChange={(e) => set("comarca", e.target.value)} placeholder="Comarca do foro" /></div>
         <div><label className="rot" htmlFor="dt-tipo">Tipo de distrato</label><select id="dt-tipo" className="inp" value={tipoDistrato(f)} disabled={!pode} onChange={e=>set("tipo",e.target.value)}><option value="devolucao">Distrato com devolução</option><option value="multa">Distrato com multa</option><option value="sem_acerto">Distrato sem multa e sem devolução</option></select></div>
