@@ -28,7 +28,7 @@ import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_DOCUMENTO_IA, LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
 import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from "./documentos-ia-plausibilidade.js";
-import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE } from "./devolutivas-ia-validacao.js";
+import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
 import {useRespostaChat, CitacaoMensagem, PreviaResposta, BotaoResponder, irParaMensagem} from './ChatResposta.jsx';
@@ -8560,6 +8560,7 @@ function ModalRelatorioDevolutiva({ meta, onFechar }) {
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Etapa 1 — Teor da devolutiva</h3>
           <p style={{ margin: "0 0 8px" }}>{etapa1.resumo}</p>
+          <p className="ajuda" style={{ margin: "0 0 8px" }}>{etapa1ConferidaDevolutiva(etapa1) ? `Exigências conferidas pela equipe${etapa1.conferencia.por ? ` (${etapa1.conferencia.por})` : ""} em ${dataHoraBR(etapa1.conferencia.em)}.` : "Exigências como a IA listou, ainda não conferidas pela equipe."}</p>
           {etapa1.itens.map((it) => (
             <div key={it.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
               <Tag tipo="neutra">{CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}</Tag>
@@ -8655,6 +8656,17 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
   const [etapa1, setEtapa1] = useState(meta?.devolutiva?.analiseIA?.etapa1 || null);
   const [etapa2, setEtapa2] = useState(meta?.devolutiva?.analiseIA?.etapa2 || null);
   const [salvando, setSalvando] = useState(false);
+  // IA-M4: as exigências da IA podem ser corrigidas e só são gravadas depois de conferidas pela equipe.
+  const [conferido, setConferido] = useState(false);
+  const [edicaoItem, setEdicaoItem] = useState(null);
+  useEffect(() => { setConferido(false); setEdicaoItem(null); }, [etapa1]);
+  const alterarItensEtapa1 = (fn) => { setEtapa1((e) => editarItensEtapa1Devolutiva(e, fn(e?.itens || []))); setEtapa2(null); };
+  const concluirEdicaoItem = () => {
+    if (!edicaoItem.descricao.trim()) { setErro(ERRO_ITEM_DEVOLUTIVA_VAZIO); return; }
+    setErro("");
+    const item = { categoria: edicaoItem.categoria, descricao: edicaoItem.descricao.trim(), statusEsperado: edicaoItem.statusEsperado.trim() };
+    alterarItensEtapa1((itens) => itens.some((it) => it.id === edicaoItem.id) ? itens.map((it) => it.id === edicaoItem.id ? { ...it, ...item } : it) : [...itens, { ...item, id: edicaoItem.id }]);
+  };
   const opcoesNucleo = (db.nucleos || []).filter(n => !nova || n.municipioId === municipioId).map((n) => [n.id, `${rotuloNucleo(db, n)}${n.nome ? `, ${n.nome}` : ""}${n.responsavel ? ` — ${n.responsavel}` : ""}`]).sort((a, b) => a[1].localeCompare(b[1], "pt-BR", { numeric: true, sensitivity: "base" }));
 
   const validarArquivos = (lista, juntos = []) => {
@@ -8723,6 +8735,12 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
         etapa1Salvar = {geradoEm:new Date().toISOString(),resumo:resultado.resumo || "",itens:(resultado.itens || []).map(it => ({...it,id:uid("iv")})),naoIdentificado:resultado.naoIdentificado || []};
         setEtapa1(etapa1Salvar);
         } catch (e) { falhaIA = e; }
+        if (etapa1Salvar) { setErro("A IA listou as exigências da devolutiva. Confira, corrija se preciso e marque a conferência antes de salvar."); return; }
+      }
+      if (etapa1Salvar && !etapa1ConferidaDevolutiva(etapa1Salvar)) {
+        if (edicaoItem) { setErro("Conclua ou cancele a correção da exigência antes de salvar."); return; }
+        if (!conferido) { setErro("Confira as exigências listadas pela IA e marque a conferência antes de salvar."); return; }
+        etapa1Salvar = conferirEtapa1Devolutiva(etapa1Salvar, usuario);
       }
       const gravarLote = async (arquivos) => {
         const anexos = [];
@@ -8805,13 +8823,34 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
         {etapa1 && (
           <div style={{ marginTop: 14, borderTop: "1px solid var(--line2)", paddingTop: 10 }}>
             <p style={{ margin: "0 0 8px" }}>{etapa1.resumo}</p>
-            {etapa1.itens.map((it) => (
+            {etapa1.itens.map((it) => edicaoItem?.id === it.id ? null : (
               <div key={it.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
-                <Tag tipo="neutra">{CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}</Tag>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Tag tipo="neutra">{CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}</Tag>
+                  {autorizado && !edicaoItem && <span className="flex gap-2" style={{ marginLeft: "auto" }}>
+                    <button type="button" className="btn btn-sm" aria-label={`Corrigir exigência: ${it.descricao}`} onClick={() => setEdicaoItem({ id: it.id, categoria: it.categoria, descricao: it.descricao || "", statusEsperado: it.statusEsperado || "" })}><Pencil size={13} />Corrigir</button>
+                    <button type="button" className="btn btn-sm" aria-label={`Remover exigência: ${it.descricao}`} onClick={() => alterarItensEtapa1((itens) => itens.filter((x) => x.id !== it.id))}><Trash2 size={13} />Remover</button>
+                  </span>}
+                </div>
                 <div style={{ marginTop: 4 }}>{it.descricao}</div>
                 {it.statusEsperado && <div className="ajuda" style={{ margin: "2px 0 0" }}>Esperado: {it.statusEsperado}</div>}
               </div>
             ))}
+            {edicaoItem && (
+              <div style={{ padding: "8px 0", borderTop: "1px solid var(--line2)" }}>
+                <label className="rot" htmlFor="adedcat">Categoria</label>
+                <select id="adedcat" className="inp" value={edicaoItem.categoria} onChange={(e) => setEdicaoItem((x) => ({ ...x, categoria: e.target.value }))}>{Object.entries(CATEGORIAS_ANALISE_DEVOLUTIVA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <label className="rot" htmlFor="adeddesc" style={{ marginTop: 8 }}>O que o município pediu</label>
+                <textarea id="adeddesc" className="inp" rows={2} value={edicaoItem.descricao} onChange={(e) => setEdicaoItem((x) => ({ ...x, descricao: e.target.value }))} />
+                <label className="rot" htmlFor="adedesp" style={{ marginTop: 8 }}>O que deve constar depois de corrigido (opcional)</label>
+                <textarea id="adedesp" className="inp" rows={2} value={edicaoItem.statusEsperado} onChange={(e) => setEdicaoItem((x) => ({ ...x, statusEsperado: e.target.value }))} />
+                <div className="flex gap-2" style={{ marginTop: 8 }}><button type="button" className="btn btn-sm" onClick={() => setEdicaoItem(null)}>Cancelar</button><button type="button" className="btn btn-sm btn-primario" onClick={concluirEdicaoItem}><Check size={13} />Concluir correção</button></div>
+              </div>
+            )}
+            {autorizado && !edicaoItem && <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setEdicaoItem({ id: uid("iv"), categoria: "outro", descricao: "", statusEsperado: "" })}><Plus size={13} />Incluir exigência</button>}
+            {etapa1ConferidaDevolutiva(etapa1)
+              ? <p className="ajuda" style={{ margin: "10px 0 0" }}>Exigências conferidas{etapa1.conferencia.por ? ` por ${etapa1.conferencia.por}` : ""} em {dataHoraBR(etapa1.conferencia.em)}.</p>
+              : autorizado && <label className="flex items-start gap-2" style={{ marginTop: 10, fontSize: 13.5 }}><input type="checkbox" checked={conferido} disabled={!!edicaoItem} onChange={(e) => setConferido(e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, accentColor: "#0F5F5B" }} /><span>Conferi as exigências listadas com a devolutiva original. Só depois disso elas são gravadas na meta.</span></label>}
             {!!etapa1.naoIdentificado?.length && (
               <div className="msg-erro" style={{ marginTop: 10 }}>
                 <strong>A IA não conseguiu identificar com segurança (revisar manualmente):</strong>

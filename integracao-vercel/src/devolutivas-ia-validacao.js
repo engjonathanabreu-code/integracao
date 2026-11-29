@@ -105,3 +105,24 @@ export function analisePendenteDevolutiva(devolutiva) {
   const p = devolutiva?.analiseIA?.pendente;
   return objeto(p) ? { desde: typeof p.desde === 'string' ? p.desde : '', motivo: typeof p.motivo === 'string' ? p.motivo : '' } : null;
 }
+
+// IA-M4: as exigências listadas pela IA (etapa 1) podem ser corrigidas e só são gravadas depois de
+// uma conferência da equipe. Corrigir, incluir ou remover um item desfaz a conferência anterior.
+export function etapa1ConferidaDevolutiva(etapa1) {
+  const c = etapa1?.conferencia;
+  return objeto(c) && typeof c.em === 'string' && !!c.em;
+}
+export function editarItensEtapa1Devolutiva(etapa1, itens) {
+  const { conferencia, ...resto } = objeto(etapa1) ? etapa1 : {};
+  return { ...resto, itens: Array.isArray(itens) ? itens : [], editadoPelaEquipe: true };
+}
+export const ERRO_ITEM_DEVOLUTIVA_VAZIO = 'Preencha a descrição de todas as exigências ou remova as que ficaram vazias.';
+export function conferirEtapa1Devolutiva(etapa1, usuario, agora = new Date().toISOString()) {
+  if (!objeto(etapa1) || !Array.isArray(etapa1.itens)) throw invalido();
+  const itens = etapa1.itens.map(it => {
+    const descricao = typeof it?.descricao === 'string' ? it.descricao.trim().slice(0, MAX_TEXTO) : '';
+    if (!descricao) throw new Error(ERRO_ITEM_DEVOLUTIVA_VAZIO);
+    return { ...it, categoria: CATEGORIAS_DEVOLUTIVA_IA.includes(it.categoria) ? it.categoria : 'outro', descricao, statusEsperado: typeof it.statusEsperado === 'string' ? it.statusEsperado.trim().slice(0, MAX_TEXTO) : '' };
+  });
+  return { ...etapa1, itens, conferencia: { em: agora, por: String(usuario?.nome || ''), porId: String(usuario?.id || '') } };
+}
