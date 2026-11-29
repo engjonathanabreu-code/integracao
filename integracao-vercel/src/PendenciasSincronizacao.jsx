@@ -44,6 +44,12 @@ function agruparPorCausa(itens){
  // A root that is itself listed keeps its position; a missing one is shown by its dependents.
  return [...grupos.values()].map(g=>({...g,listada:itens.includes(g.raiz)}));
 }
+// SYNC-C4: quem espera por um item (por exemplo, edições de um cadastro novo
+// recusado) não tem ação própria: a ação única fica no item que segura o grupo.
+export function textoCausaRaiz(raiz,n){
+ const quantas=n===1?'1 alteração seguinte aguarda':`${n} alterações seguintes aguardam`;
+ return requerRevisaoFila(raiz)?`${quantas} este item. Revise só este item para liberar ${n===1?'a seguinte':'todas'}; ${n===1?'ela continua guardada':'elas continuam guardadas'} neste aparelho.`:`${quantas} este item e ${n===1?'será enviada':'serão enviadas'} automaticamente depois dele.`;
+}
 function DetalhesValidacao({item}){
  const dados=detalhesValidacaoLocal(item);
  if(!dados)return null;
@@ -64,7 +70,7 @@ export default function PendenciasSincronizacao({sync}){
    <p>{raiz?'Esta alteração será enviada depois que a anterior for concluída. Ela continua guardada neste aparelho.':atraso?'A conexão com o servidor está instável. As tentativas continuam automaticamente; nenhuma ação é necessária.':indisponivel?'O registro foi apagado ou ficou sem permissão para esta conta. Na revisão você pode descartar esta alteração; para recriá-lo, cadastre o registro novamente. O original continua preservado.':orientacaoPendencia(i)}</p>
    {!raiz&&<DetalhesValidacao item={i}/>}
    <details><summary>Diagnóstico desta alteração</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(sync.diagnosticarPendencia?.(i.id)||diagnosticoOperacao(i),null,2)}</pre><p>A propagação para outros aparelhos exige observação na outra sessão.</p></details>
-   {!atraso&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.abrirPendencia(i.id))}>Revisar esta alteração</button>}</>;
+   {!atraso&&!raiz&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.abrirPendencia(i.id))}>Revisar esta alteração</button>}</>;
  };
  if(!sync.pendencias?.length&&!p&&!sync.falhasAtualizacao?.length)return null;
  const aguardandoEnvio=avisoAguardandoEnvio(sync.pendencias,{online:temConexao(),sessao:temSessao()});
@@ -81,6 +87,7 @@ export default function PendenciasSincronizacao({sync}){
    <p>Este arquivo local inclui apenas mudanças em aberto e referências dos arquivos pendentes, sem fotos, documentos ou dados de contexto. Para resgatar o contexto e os anexos, use a cópia completa de recuperação separada.</p></>}
 
   <ul>{agruparPorCausa(sync.pendencias||[]).map(({raiz,dependentes,listada})=><li key={raiz.id}>{listada?item(raiz):<span>{tituloPendencia(raiz)}</span>}
+   {dependentes.length>0&&<p role="note">{textoCausaRaiz(raiz,dependentes.length)}</p>}
    {dependentes.length>0&&<ul aria-label={`Aguardando ${tituloPendencia(raiz)}`}>{dependentes.map(i=><li key={i.id}>{item(i,raiz)}</li>)}</ul>}</li>)}</ul>
   {p&&<section aria-label="Prévia da recuperação"><strong>Revisão: {p.item.original.modulo}</strong>
    <p>Pedido {p.id.slice(0,8)}. {orientacaoPendencia(p.item)}</p>
