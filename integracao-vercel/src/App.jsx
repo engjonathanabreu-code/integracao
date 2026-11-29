@@ -16,6 +16,7 @@ import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {conferirNovoMorador} from './novo-morador.js';
+import {textoBarraCadastro,textoCadastroSalvo} from './ficha-salvamento.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
 import ArquivoMetas from './ArquivoMetas.jsx';
@@ -4676,6 +4677,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [confirmandoCadastro, setConfirmandoCadastro] = useState(false);
   const [erroCadastro, setErroCadastro] = useState("");
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
+  const [salvoEm, setSalvoEm] = useState(null);
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4699,6 +4701,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         setRascunho(baseFormulario.current);
       }
       setIaPaths([]);
+      setSalvoEm({ data: new Date().toISOString() });
       setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
     } catch (e) {
       // Still queued and not in review: keep the same request, without an error.
@@ -4829,6 +4832,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
               </button>
             ))}
           </div>
+          {aba === "cadastro" && !sujo && !tentativaCadastro.current && salvoEm && <div className="tag tag-ok" role="status" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", marginBottom: 10 }}><Check size={14} />{textoCadastroSalvo(salvoEm)}</div>}
           {aba === "cadastro" && <fieldset disabled={confirmandoCadastro || !!tentativaCadastro.current} style={{border:0,margin:0,padding:0,minWidth:0}}><AbaCadastro p={p} db={db} rascunho={rascunho} setRascunho={setRascunho} iaPaths={iaPaths} faltando={faltandoCadastro} perm={perm} cancelado={cancelado} /></fieldset>}
           {aba === "documentos" && <div data-observacao-pendente={observacaoPendente ? "true" : undefined}><AbaDocumentos p={p} db={db} usuario={usuario} perm={perm} mutar={mutar} setToast={setToast} rascunho={rascunho} aplicarIA={aplicarIA} cancelado={cancelado} onEdicaoPendente={setObservacaoPendente} recarregar={recarregar} /></div>}
           {aba === "cadastro" && p.geo && (
@@ -4857,7 +4861,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       {(sujo || confirmandoCadastro || !!tentativaCadastro.current || erroCadastro) && (
         <div className="barra-salvar">
           <div className="flex flex-wrap items-center justify-between gap-2" style={{ maxWidth: 1320, margin: "0 auto", padding: "12px 26px" }}>
-            <span role="status">{confirmandoCadastro ? "Aguardando confirmação do cadastro…" : tentativaCadastro.current ? "Confirmação do cadastro pendente" : `${alterados.length} ${alterados.length === 1 ? "alteração não salva" : "alterações não salvas"} no cadastro`}</span>
+            <span role="status">{confirmandoCadastro ? "Aguardando confirmação do cadastro…" : tentativaCadastro.current ? "Confirmação do cadastro pendente" : textoBarraCadastro(alterados)}</span>
             {erroCadastro && <span role="alert">{erroCadastro}</span>}
             <div className="flex gap-2">
               <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); } })}>Descartar</button>
