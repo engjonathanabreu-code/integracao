@@ -16,7 +16,30 @@ test('initial load never requests complete resident tables or municipal RPC',asy
 test('municipal paging always includes selected municipality and detail mode',async()=>{
  const prev=global.fetch,requests=[];definirSessao({access_token:'fixture',expires_in:3600});
  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);return Response.json({clientes:p.inicio?[]:[{id:'one'}],complementos:[{registro_id:String(p.inicio)}],total:p.inicio?null:501});};
- try{const r=await lerMoradoresMunicipio(id(2));assert.equal(r.clientes.length,1);assert.equal(r.complementos.length,2);assert.deepEqual(requests,[{municipio:id(2),resumo:false,inicio:0},{municipio:id(2),resumo:false,inicio:500}]);}finally{global.fetch=prev;definirSessao(null);}
+ try{const r=await lerMoradoresMunicipio(id(2));assert.equal(r.clientes.length,1);assert.equal(r.complementos.length,2);assert.deepEqual(requests,[{municipio:id(2),resumo:false,inicio:0,clientes_paginados:true},{municipio:id(2),resumo:false,inicio:500,clientes_paginados:true}]);}finally{global.fetch=prev;definirSessao(null);}
+});
+test('BD-C2: municipal load reads clients in pages and falls back while the database lacks the parameter',async()=>{
+ const prev=global.fetch;definirSessao({access_token:'fixture',expires_in:3600});
+ const clientes=Array.from({length:1203},(_,i)=>({id:'c'+String(i).padStart(4,'0')})),complementos=Array.from({length:700},(_,i)=>({registro_id:'m'+i}));
+ try{
+  let requests=[];
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);return Response.json({clientes:clientes.slice(p.inicio,p.inicio+500),complementos:complementos.slice(p.inicio,p.inicio+500),total:p.inicio?null:700,total_clientes:p.inicio?null:1203});};
+  let r=await lerMoradoresMunicipio(id(2));
+  assert.deepEqual(r.clientes,clientes);assert.equal(r.complementos.length,700);
+  assert.deepEqual(requests.map(p=>[p.inicio,p.clientes_paginados]),[[0,true],[500,true],[1000,true]]);
+  // Shifted pages (a client removed while reading) never become a silent partial list.
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);const lista=p.inicio?clientes.slice(1):clientes;return Response.json({clientes:lista.slice(p.inicio,p.inicio+500),complementos:[],total:p.inicio?null:0,total_clientes:p.inicio?null:1203});};
+  await assert.rejects(lerMoradoresMunicipio(id(2)),e=>e.code==='CARGA_ALTERADA');
+  // Database without the new parameter: one PGRST202, then the previous contract.
+  requests=[];
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);if(p.clientes_paginados)return Response.json({code:'PGRST202',message:'Could not find the function'},{status:404});return Response.json({clientes:p.inicio?[]:clientes,complementos:complementos.slice(p.inicio,p.inicio+500),total:p.inicio?null:700});};
+  r=await lerMoradoresMunicipio(id(2));
+  assert.equal(r.clientes.length,1203);assert.equal(r.complementos.length,700);
+  assert.deepEqual(requests.map(p=>[p.inicio,!!p.clientes_paginados]),[[0,true],[0,false],[500,false]]);
+  // Other failures are not masked by the fallback.
+  global.fetch=async()=>Response.json({code:'42501',message:'Perfil ativo necessário'},{status:403});
+  await assert.rejects(lerMoradoresMunicipio(id(2)),e=>e.status===403);
+ }finally{global.fetch=prev;definirSessao(null);}
 });
 test('summary projection causes zero writes; loading one municipality keeps others as summaries',()=>{
  const b=setup(),sum=summaries(b),core={...b,fin_receb_clientes:[],integracao_moradores:[],_moradoresResumo:sum},s=projetar(core,blank());

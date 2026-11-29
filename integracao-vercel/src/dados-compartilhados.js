@@ -243,9 +243,17 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
 }
 export async function lerMoradoresMunicipio(municipio) {
   const scope=capturarSessao();
-  const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify({municipio,resumo:false,inicio})});
-  const carga=await pagina(0);scope.conferir();
-  for(let inicio=500;inicio<carga.total;inicio+=500){const next=await pagina(inicio);scope.conferir();carga.complementos.push(...next.complementos);}
+  // BD-C2: clients also come in pages of 500. Until the database has the new
+  // parameter (PGRST202) the load falls back to every client on page 0.
+  let paginado=true;
+  const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
+  let carga;
+  try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202')throw e;paginado=false;carga=await pagina(0);}
+  scope.conferir();
+  const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
+  for(let inicio=500;inicio<Math.max(carga.total||0,totalClientes??0);inicio+=500){const next=await pagina(inicio);scope.conferir();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
+  if(totalClientes!==null)carga.clientes=[...new Map(carga.clientes.map(c=>[c.id,c])).values()];
+  if(totalClientes!==null&&carga.clientes.length!==totalClientes)throw Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
   return carga;
 }
 export async function lerResumoMoradores(db) {
