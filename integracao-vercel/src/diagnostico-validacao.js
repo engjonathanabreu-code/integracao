@@ -52,6 +52,9 @@ export const REGRAS_VALIDACAO=Object.freeze({
  integracao_arquivos_dados_check:{campo:'dados',orientacao:'O formato dos metadados do arquivo não é aceito.'},
  integracao_auditoria_colecao_check:{campo:'colecao',orientacao:'A coleção do registro de auditoria não é aceita.'},
  integracao_auditoria_dados_check:{campo:'dados',orientacao:'O formato do registro de auditoria não é aceito.'},
+ // Onda 2 (supabase/operacoes/pente-fino-onda2): BD-M6 e BD-C8.
+ metas_status_check:{campo:'status',orientacao:'Escolha o status da meta entre Em andamento, Aguardando aprovação, Concluído e Cancelado.'},
+ fin_receb_clientes_cpf_cnpj_tamanho_check:{campo:'requerente.cpf',orientacao:'O CPF deve ter 11 dígitos e o CNPJ, 14. Revise o documento ou deixe o campo vazio.'},
  // 23P01: compartilhamento.sql, EXCLUDE (agenda_id =, tstzrange(inicio,fim,'[)') &&) com status ativo.
  integracao_reserva_sem_sobreposicao:{campo:'inicio',orientacao:'Já existe uma reserva ativa nesta agenda no mesmo horário. Escolha outro horário ou outra agenda.'},
  // P0001 de integracao_validar_evento e integracao_gravar.
