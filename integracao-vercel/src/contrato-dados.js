@@ -15,6 +15,16 @@ export function reaisPorExtenso(v){
  const ext=numeroExtenso(inteiro);if(!ext)return '';
  return (inteiro||!fracao?ext+(inteiro===1?' real':inteiro>0&&inteiro%1000000===0?' de reais':' reais'):'')+(fracao?(inteiro?' e ':'')+numeroExtenso(fracao)+(fracao===1?' centavo':' centavos'):'');
 }
+// Extenso no feminino, para concordar com "parcela": 1 (uma), 2 (duas), 200 (duzentas).
+export function numeroExtensoFeminino(n){
+ const ext=numeroExtenso(n);if(!ext||n>=1000000)return ext;
+ return ext.replace(/\bum\b/g,'uma').replace(/\bdois\b/g,'duas').replace(/(duz|trez|quatroc|quinh|seisc|setec|oitoc|novec)entos\b/g,'$1entas');
+}
+// "12 (doze) parcelas", "1 (uma) parcela"; sem quantidade válida, "___ parcelas".
+export function quantidadeParcelas(v){
+ const qtd=Number(v),ext=Number.isInteger(qtd)&&qtd>0?numeroExtensoFeminino(qtd):'';
+ return (v||'___')+(ext?' ('+ext+')':'')+(qtd===1?' parcela':' parcelas');
+}
 // O que dadosContrato deixaria em branco nas cláusulas de preço e pagamento. A entrada
 // parcelada tem validação própria (validarCondicoesVenda) e as modalidades gratuitas não têm valores.
 export function pendenciasPagamento(c){
@@ -36,8 +46,8 @@ export function dadosContrato(d){
  if(c.modalidade===ENTRADA_PARCELADA)pagamento=descreverEntradaParcelada(c,{formatar:n=>moedaExtenso(n/100)})||'____________';
  if(c.modalidade==='Entrada e parcelas'||c.modalidade==='Parcelado sem entrada'){
   const entrada=c.modalidade==='Entrada e parcelas'?'Em um pagamento inicial no valor de '+moedaExtenso(c.entrada)+', a ser pago no ato da assinatura deste contrato, mais ':'';
-  const qtd=Number(c.parcelas),dia=Number(c.diaVencimento);
-  pagamento=entrada+(c.parcelas||'___')+(numeroExtenso(qtd)?' ('+numeroExtenso(qtd)+')':'')+' parcelas de '+moedaExtenso(c.valorParcela)+(dia?' com vencimento no dia '+dia+' ('+numeroExtenso(dia)+') de cada mês':'')+(c.primeiroVencimento?', com primeiro vencimento em '+c.primeiroVencimento.split('-').reverse().join('/'):'')+'.';
+  const dia=Number(c.diaVencimento);
+  pagamento=entrada+quantidadeParcelas(c.parcelas)+' de '+moedaExtenso(c.valorParcela)+(dia?' com vencimento no dia '+dia+' ('+numeroExtenso(dia)+') de cada mês':'')+(c.primeiroVencimento?', com primeiro vencimento em '+c.primeiroVencimento.split('-').reverse().join('/'):'')+'.';
  }
  const assinatura=(nome,identificacao)=>'<p style="text-align:center;margin-top:30px">________________________________________<br/>'+esc(nome)+'<br/>'+esc(identificacao)+'</p>';
  return {
