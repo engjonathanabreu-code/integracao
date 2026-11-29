@@ -16,6 +16,7 @@ import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {conferirNovoMorador} from './novo-morador.js';
+import {secaoRecolhida,progressoFichaContrato} from './ficha-progresso.js';
 import {textoBarraCadastro,textoCadastroSalvo,ESPERA_SALVAMENTO_AUTOMATICO_MS,podeSalvarSozinho,rascunhoAposSalvar} from './ficha-salvamento.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -3937,6 +3938,11 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
   const copiarEndereco = (de, para) => form.set(para, clone(getPath(rascunho, de) || enderecoVazio()));
   // Quem pode representar uma PJ ou um menor: o requerente principal e os outros requerentes pessoa física
   const representantes = [{ v: "principal", t: `${req.nome || "Requerente principal"} (requerente)` }, ...(rascunho.corequerentes || []).filter((c) => !ehPJ(c.pessoa) && c.tipo !== "menor").map((c) => ({ v: c.id, t: c.pessoa.nome || "Outro requerente sem nome" }))];
+  // USO-C6: Social e Imóvel ficam recolhidos enquanto vazios; o indicador usa a régua do contrato.
+  const [abertas, setAbertas] = useState([]);
+  const recolhida = (secao) => secaoRecolhida({ rascunho, secao, defs, abertas, destacados: [...iaPaths, ...(faltando || [])] });
+  const progresso = progressoFichaContrato(pd);
+  const resumoRecolhida = { social: "Nada preenchido ainda. Abra quando tiver renda, CadÚnico ou modalidade.", imovel: `${nomeRemessa(db, remessaDe(db, rascunho.remessaId))}, ${nucleoDraft ? nomeNucleo(nucleoDraft) : "sem núcleo"}. Dados do imóvel ainda não preenchidos.` };
 
   const blocos = {
     [SECAO_CONFRONTANTES.id]: <FormConfrontantes valores={confrontantesDe(pd)} pode={pode("imovel")} onChange={(lado, valor) => form.set(`extras.${CONFRONTANTES.find((c) => c.lado === lado).id}`, valor)}><ExtrasSecao defs={defs} secaoId={SECAO_CONFRONTANTES.id} form={form} dis={disImovel} /></FormConfrontantes>,
@@ -4095,7 +4101,8 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
       )}
       {!perm.editarClientes && !perm.cadastro && !perm.imovel && !perm.social && <div className="tag tag-neutra" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal" }}><Lock size={14} />Seu perfil consulta o cadastro, mas não altera dados.</div>}
 
-      {secoesOrdenadas(db.campos).map((sec) => <Fragment key={sec.id}>{Object.prototype.hasOwnProperty.call(blocos, sec.id) ? blocos[sec.id] : blocoPersonalizado(sec)}</Fragment>)}
+      <div className="flex flex-wrap items-center gap-2">{progresso.completa ? <Tag tipo="ok"><Check size={12} />Ficha completa para o contrato</Tag> : <Tag tipo="pend">{progresso.faltando.length === 1 ? "Falta 1 item" : `Faltam ${progresso.faltando.length} itens`} para o contrato</Tag>}</div>
+      {secoesOrdenadas(db.campos).map((sec) => <Fragment key={sec.id}>{recolhida(sec.id) ? <Secao titulo={sec.id === "social" ? "Social e modalidade" : "Imóvel, remessa e núcleo"} nota={resumoRecolhida[sec.id]} acao={<button type="button" className="btn btn-sm" aria-expanded="false" onClick={() => setAbertas((a) => [...a, sec.id])}><ChevronDown size={14} />Preencher</button>} /> : Object.prototype.hasOwnProperty.call(blocos, sec.id) ? blocos[sec.id] : blocoPersonalizado(sec)}</Fragment>)}
     </div>
   );
 }
