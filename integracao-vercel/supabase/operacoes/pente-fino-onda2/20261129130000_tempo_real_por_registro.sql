@@ -6,7 +6,10 @@
 -- src/tempo-real.js e src/avisos-registros.js):
 --   null        -> não se sabe o que mudou: o aparelho relê o módulo, como antes;
 --   [] ou ids   -> a transação que gerou esta versão mudou só esses registros
---                  (texto, até 50). Para Metas, o id é o da meta.
+--                  (texto, até 50). Para Metas, o id é o da meta; para Clientes,
+--                  o id financeiro da ficha (ou o registro_id sem vínculo), só
+--                  em edição de ficha existente sem troca de município, remessa,
+--                  situação, vínculo ou arquivamento (SYNC-C7).
 -- Dentro de uma transação os ids se acumulam (set_config local). Qualquer tabela
 -- do módulo sem identificação (setores, ofícios, OS...) torna a transação
 -- inteira "desconhecida" até o fim, para que nenhum aviso omita uma mudança.
@@ -34,6 +37,8 @@ declare
  v_ids jsonb;v_nulos boolean;v_mudou boolean:=false;v_total jsonb;
 begin
  if coalesce(current_setting(v_todos,true),'')<>'1' then
+ -- Falha ao identificar nunca impede a gravação: vira aviso do módulo inteiro.
+ begin
   execute format('select coalesce(jsonb_agg(distinct x) filter (where x is not null),''[]''::jsonb),coalesce(bool_or(x is null),false) from (%s) s(x)',
    case tg_op when 'INSERT' then format('select (%s)::text from novos',tg_argv[1])
               when 'DELETE' then format('select (%s)::text from antigos',tg_argv[1])
@@ -50,6 +55,8 @@ begin
    if jsonb_array_length(v_total)>50 then perform set_config(v_todos,'1',true);
    else perform set_config(v_chave,v_total::text,true);end if;
   end if;
+ exception when others then perform set_config(v_todos,'1',true);
+ end;
  end if;
  update public.integracao_revisoes set versao=versao+1,
   registros=case when coalesce(current_setting(v_todos,true),'')='1' then null else coalesce(nullif(current_setting(v_chave,true),'')::jsonb,'[]'::jsonb) end
@@ -60,7 +67,8 @@ revoke all on function integracao_crm_privado.sinalizar_revisao_registros() from
 
 -- Transition tables exigem um gatilho por evento. O gatilho antigo
 -- (integracao_revisao, insert/update/delete) dá lugar a três.
-create or replace function pg_temp.revisao_por_registro(p_tabela text,p_modulo text,p_id text,p_juncao text default null,p_desconhecido text default null) returns void language plpgsql as $$
+-- p_so_edicao: inserção e remoção continuam como aviso do módulo inteiro.
+create or replace function pg_temp.revisao_por_registro(p_tabela text,p_modulo text,p_id text,p_juncao text default null,p_desconhecido text default null,p_so_edicao boolean default false) returns void language plpgsql as $$
 declare v_args text:=format('%L,%L',p_modulo,p_id);
 begin
  if to_regclass('public.'||p_tabela) is null then return;end if;
@@ -68,10 +76,15 @@ begin
  execute format('drop trigger if exists integracao_revisao_inserir on public.%I',p_tabela);
  execute format('drop trigger if exists integracao_revisao_atualizar on public.%I',p_tabela);
  execute format('drop trigger if exists integracao_revisao_excluir on public.%I',p_tabela);
- execute format('create trigger integracao_revisao_inserir after insert on public.%I referencing new table as novos for each statement execute function integracao_crm_privado.sinalizar_revisao_registros(%s)',p_tabela,v_args);
+ if p_so_edicao then
+  execute format('create trigger integracao_revisao_inserir after insert on public.%I for each statement execute function integracao_crm_privado.sinalizar_revisao(%L)',p_tabela,p_modulo);
+  execute format('create trigger integracao_revisao_excluir after delete on public.%I for each statement execute function integracao_crm_privado.sinalizar_revisao(%L)',p_tabela,p_modulo);
+ else
+  execute format('create trigger integracao_revisao_inserir after insert on public.%I referencing new table as novos for each statement execute function integracao_crm_privado.sinalizar_revisao_registros(%s)',p_tabela,v_args);
+  execute format('create trigger integracao_revisao_excluir after delete on public.%I referencing old table as antigos for each statement execute function integracao_crm_privado.sinalizar_revisao_registros(%s)',p_tabela,v_args);
+ end if;
  execute format('create trigger integracao_revisao_atualizar after update on public.%I referencing old table as antigos new table as novos for each statement execute function integracao_crm_privado.sinalizar_revisao_registros(%s)',p_tabela,
   case when p_juncao is null then v_args else format('%s,%L,%L',v_args,p_juncao,p_desconhecido) end);
- execute format('create trigger integracao_revisao_excluir after delete on public.%I referencing old table as antigos for each statement execute function integracao_crm_privado.sinalizar_revisao_registros(%s)',p_tabela,v_args);
 end $$;
 
 -- Metas: a meta e os filhos ligados por meta_id. Complementos sem a meta
@@ -83,6 +96,16 @@ select pg_temp.revisao_por_registro('meta_comentarios','metas','meta_id');
 select pg_temp.revisao_por_registro('meta_historico','metas','meta_id');
 select pg_temp.revisao_por_registro('meta_arquivos','metas','meta_id');
 select pg_temp.revisao_por_registro('integracao_metas','metas','case when referencia_tabela=''metas'' then referencia_id end');
+
+-- Clientes (SYNC-C7): edição de ficha existente. Troca de município, remessa,
+-- situação, vínculo financeiro ou arquivamento muda listas e contagens dos
+-- outros aparelhos e continua como aviso do módulo inteiro.
+select pg_temp.revisao_por_registro('fin_receb_clientes','clientes','id','n.id=o.id',
+ 'n.municipio_id is distinct from o.municipio_id or n.remessa_id is distinct from o.remessa_id or n.ativo is distinct from o.ativo',true);
+select pg_temp.revisao_por_registro('integracao_moradores','clientes',
+ 'case when referencia_tabela=''fin_receb_clientes'' and referencia_id is not null then referencia_id::text else registro_id end',
+ 'n.colecao=o.colecao and n.registro_id=o.registro_id',
+ 'n.referencia_tabela is distinct from o.referencia_tabela or n.referencia_id is distinct from o.referencia_id or n.dados->>''municipioId'' is distinct from o.dados->>''municipioId'' or n.dados->>''remessaId'' is distinct from o.dados->>''remessaId'' or n.dados->''extras''->''arquivamento'' is distinct from o.dados->''extras''->''arquivamento''',true);
 
 notify pgrst,'reload schema';
 commit;

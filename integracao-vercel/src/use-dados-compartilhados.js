@@ -19,7 +19,7 @@ import {clientesDasOperacoes,clientesComEdicao,clientesDasIntencoes,fichasVisive
 import {metasLocaisParaCompartilhar} from './metas-identidade.js';
 import {gruposDeLeituraDaIntencao,escopoDaIntencao,tabelasCompletasDoEscopo} from './leitura-intencoes.js';
 import {dispensaReleituraCompleta} from './releitura-periodica.js';
-import {acumularAviso,planejarAvisos,escopoDasMetas} from './avisos-registros.js';
+import {acumularAviso,planejarAvisos,escopoDasMetas,fichasDoAviso} from './avisos-registros.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
@@ -244,10 +244,11 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     let ok=true;
     if(plano.completo||plano.grupos.length)ok=await refresh({force:true,grupos:plano.completo?null:plano.grupos});
     if(ok&&plano.registros.metas)ok=await refresh({force:true,metas:plano.registros.metas});
+    if(ok&&plano.registros.clientes)ok=await refresh({force:true,fichas:plano.registros.clientes});
     if(!ok)for(const [g,ids] of pendentes)acumularAviso(avisos.current,g,ids&&[...ids]);
     if(avisos.current.size)avisoTimer.current=setTimeout(processarAvisos,ok?500:10000);
   };
-  const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo==='clientes'||!grupo){invalidarIndiceClientes();municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
+  const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo==='clientes'||!grupo){invalidarIndiceClientes();if(!(grupo&&Array.isArray(registros)))municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
   const iniciarTempoReal=()=>{vivo.current?.fechar();vivo.current=conectarTempoReal({url:configERP.url,chave:configERP.chave,token:tokenTempoReal,alterou:avisar,estado:estadoDoTempoReal});};
   const conciliar=async(escolhas={})=>{
     const gen=generation.current,anterior=server.current;
@@ -536,18 +537,24 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     };
     return acompanhar(jaAplicada);
   };
-  const refresh=async({force=false,manual=false,grupos=null,metas=null}={})=>{
+  const refresh=async({force=false,manual=false,grupos=null,metas=null,fichas=null}={})=>{
     // SYNC-M6: notified goals are read by scope only over a recent complete
     // base (the same rule as the queue's preparation); otherwise the group.
     const escopo=metas&&usarDiario&&baseCompleta(server.current?.base)&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS?escopoDasMetas(metas,server.current.db.metas):null;
     if(metas&&!escopo)grupos=['metas'];
+    // SYNC-C7: an edited existing file is reread alone (lerFichaCliente).
+    if(fichas&&!usarDiario)grupos=['clientes'];
     if(usarDiario){
       if(!actor.current||opening.current||busy.current||!server.current||!temSessao()||!temConexao())return false;
       busy.current=true;const gen=generation.current;
       try{
         await diario.current.atualizar();conferirGeracao(gen);
-        const base=await carregarBase(server.current.db,grupos,{escopo});conferirGeracao(gen);
-        const clientes=await hidratarFichasDiario(base,edicoesDiario(),gen,{isolarFalhas:true});
+        const alvo=fichas?fichasDoAviso(fichas,server.current.db.processos):null;
+        if(alvo&&!alvo.length)return true;
+        let base;
+        if(alvo){base=structuredClone(server.current.base);await atualizarFichas(base,alvo,lerFichaCliente,{isolarFalhas:true,anterior:server.current.base});conferirGeracao(gen);}
+        else{base=await carregarBase(server.current.db,grupos,{escopo});conferirGeracao(gen);}
+        const clientes=[...(alvo||[]),...await hidratarFichasDiario(base,edicoesDiario(),gen,{isolarFalhas:true})];
         const state=filtrarFichasDiario(projetarRemoto(base,server.current.db),clientes);
         server.current=state;publish(diario.current.materializar(state.db));await saveDraft();conferirGeracao(gen);setError('');return true;
       }

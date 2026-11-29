@@ -23,9 +23,14 @@ async function preparar(){
   create table public.meta_historico(id uuid primary key,meta_id uuid);
   create table public.meta_arquivos(id uuid primary key,meta_id uuid);
   create table public.integracao_metas(colecao text,registro_id text,referencia_tabela text,referencia_id uuid,dados jsonb,primary key(colecao,registro_id));
+  create table public.fin_receb_clientes(id uuid primary key,nome text,municipio_id uuid,remessa_id uuid,ativo boolean default true,valor_global numeric);
+  create table public.integracao_moradores(colecao text,registro_id text,referencia_tabela text,referencia_id uuid,dados jsonb,primary key(colecao,registro_id));
+  create table public.fin_receb_municipios(id uuid primary key,nome text);
  `);
  for(const t of ['metas','meta_setores','meta_checklist','meta_responsaveis','meta_comentarios','meta_historico','meta_arquivos','integracao_metas'])
   await pg.exec(`create trigger integracao_revisao after insert or update or delete on public.${t} for each statement execute function integracao_crm_privado.sinalizar_revisao('metas')`);
+ for(const t of ['fin_receb_clientes','integracao_moradores','fin_receb_municipios'])
+  await pg.exec(`create trigger integracao_revisao after insert or update or delete on public.${t} for each statement execute function integracao_crm_privado.sinalizar_revisao('clientes')`);
  await pg.exec(`insert into public.metas values('${A}','A'),('${B}','B')`);
  return pg;
 }
@@ -64,6 +69,40 @@ test('SYNC-M6: aviso de Metas diz quais metas mudaram e acumula na transação',
   await pg.exec(`update public.metas set titulo='A5' where id='${A}'`);
   r=await revisao(pg);assert.equal(Number(r.versao),antes+1);assert.equal('registros' in r,false);
   const gatilhos=(await pg.query(`select tgname from pg_trigger where tgrelid='public.metas'::regclass and not tgisinternal`)).rows.map(x=>x.tgname);
+  assert.deepEqual(gatilhos,['integracao_revisao']);
+ }finally{await pg.close();}
+});
+
+const F1='00000000-0000-0000-0000-0000000000f1',F2='00000000-0000-0000-0000-0000000000f2',MU='00000000-0000-0000-0000-0000000000c1',MU2='00000000-0000-0000-0000-0000000000c2';
+test('SYNC-C7: só a edição de ficha existente avisa o id; criação, remoção e troca de município avisam o módulo',async()=>{
+ const pg=await preparar();
+ try{
+  await pg.exec(`insert into public.fin_receb_clientes values('${F1}','Ana','${MU}',null,true,100),('${F2}','Bia','${MU}',null,true,200);
+   insert into public.integracao_moradores values('processos','p1','fin_receb_clientes','${F1}','{"municipioId":"${MU}","telefone":"1"}'),('processos','local','','00000000-0000-0000-0000-000000000000','{"municipioId":"${MU}"}');`);
+  await pg.exec(await sql('pente-fino-onda2/20261129130000_tempo_real_por_registro.sql'));
+  // Gravação da ficha: valor no Financeiro e complemento, na mesma transação.
+  await pg.exec(`begin;update public.fin_receb_clientes set valor_global=150 where id='${F1}';update public.integracao_moradores set dados=dados||'{"telefone":"2"}' where registro_id='p1';commit;`);
+  assert.deepEqual((await revisao(pg,'clientes')).registros,[F1]);
+  // Complemento sem vínculo financeiro avisa pelo registro_id.
+  await pg.exec(`update public.integracao_moradores set dados=dados||'{"x":1}' where registro_id='local'`);
+  assert.deepEqual((await revisao(pg,'clientes')).registros,['local']);
+  for(const comando of [
+   `update public.fin_receb_clientes set municipio_id='${MU2}' where id='${F2}'`,
+   `update public.fin_receb_clientes set ativo=false where id='${F2}'`,
+   `update public.integracao_moradores set dados=dados||'{"municipioId":"${MU2}"}' where registro_id='p1'`,
+   `update public.integracao_moradores set dados=jsonb_set(dados,'{extras}','{"arquivamento":{"motivo":"x"}}') where registro_id='p1'`,
+   `insert into public.fin_receb_clientes values(gen_random_uuid(),'Nova','${MU}',null,true,0)`,
+   `delete from public.integracao_moradores where registro_id='local'`,
+   `update public.fin_receb_municipios set nome='X'`,
+  ]){
+   await pg.exec(comando);
+   assert.equal((await revisao(pg,'clientes')).registros,null,comando);
+  }
+  // Metas e Clientes são acumulados separadamente.
+  await pg.exec(`begin;update public.metas set titulo='A9' where id='${A}';update public.fin_receb_clientes set nome='Ana 2' where id='${F1}';commit;`);
+  assert.deepEqual((await revisao(pg)).registros,[A]);assert.deepEqual((await revisao(pg,'clientes')).registros,[F1]);
+  await pg.exec(await sql('pente-fino-onda2/tempo-real-por-registro-reversao.sql'));
+  const gatilhos=(await pg.query(`select tgname from pg_trigger where tgrelid='public.fin_receb_clientes'::regclass and not tgisinternal`)).rows.map(x=>x.tgname);
   assert.deepEqual(gatilhos,['integracao_revisao']);
  }finally{await pg.close();}
 });

@@ -20,6 +20,8 @@ select pg_temp.revisao_por_modulo('meta_comentarios','metas');
 select pg_temp.revisao_por_modulo('meta_historico','metas');
 select pg_temp.revisao_por_modulo('meta_arquivos','metas');
 select pg_temp.revisao_por_modulo('integracao_metas','metas');
+select pg_temp.revisao_por_modulo('fin_receb_clientes','clientes');
+select pg_temp.revisao_por_modulo('integracao_moradores','clientes');
 
 drop function if exists integracao_crm_privado.sinalizar_revisao_registros();
 
