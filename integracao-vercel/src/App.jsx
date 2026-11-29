@@ -114,7 +114,7 @@ import { aplicarCondicionais, expandirLacos, lacunasDoDocumento, ESTILOS_WORD } 
 import { SECAO_CONFRONTANTES, CONFRONTANTES, campoConfrontante, confrontantesDe, confrontantesFaltando, campoComConfrontantes, aplicarLevantamento, versaoConfrontantes, conflitoConfrontantes } from './confrontantes.js';
 import {useCardCalendario} from './use-card-calendario.js';
 import {ocorrenciasDoEvento,diaCivilEvento} from './calendario-ocorrencias.js';
-import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas } from './metas-kanban.js';
+import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas, atrasadasDaColuna } from './metas-kanban.js';
 import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
@@ -11451,12 +11451,13 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
           </div>
           {!colunas.length && !semColuna.length && <p className="card" style={{ padding: 14 }}>{filtroSetor ? "Nenhuma meta ativa neste setor." : "Nenhuma meta ativa."}</p>}
           {semColuna.length > 0 && <Secao titulo="Metas sem responsável na equipe" nota="Metas em aberto sem responsável ativo na equipe exibida."><div className="grade-metas">{semColuna.map((m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />)}</div></Secao>}
-          <div className="quadro">
+          <div className="quadro quadro-metas-ativas">
             {colunas.map(({ usuario: u, metas: suas }) => {
+              const emAtraso = atrasadasDaColuna(suas, hoje);
               return (
                 <div key={u.id} className="quadro-col" style={{ minWidth: 300, width: 300 }}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ fontWeight: 700, color: "var(--titulo)" }}>{u.nome}<span className="ajuda" style={{ display: "block", margin: 0 }}>{SETORES[u.setor]?.nome}</span></span>
+                  <div className="flex items-center justify-between gap-2 quadro-col-cabeca">
+                    <span style={{ fontWeight: 700, color: "var(--titulo)" }}>{u.nome}<span className="ajuda" style={{ display: "block", margin: 0 }}>{SETORES[u.setor]?.nome}</span>{emAtraso > 0 && <Tag tipo="bloq"><AlertTriangle size={12} aria-hidden="true" />{emAtraso} em atraso</Tag>}</span>
                     <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{suas.length}<span className="ajuda" style={{display:"block"}}>{totalRecusasUsuario(db.metas,u.id,db.usuarios)} recusa(s)</span></span>
                   </div>
                   <div className="flex flex-col gap-2" style={{ marginTop: 8 }}>

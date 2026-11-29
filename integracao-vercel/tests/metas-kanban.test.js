@@ -20,3 +20,17 @@ test('quadro mostra só quem tem metas ativas no filtro, na ordem da coluna',()=
  assert.equal(colunasMetasAtivas([ana,bia,caio],projetos,true).length,3);
  assert.deepEqual(colunasMetasAtivas([caio],projetos),[]);
 });
+test('VIZ-M7: cabeçalho da coluna conta as metas em aberto já vencidas',async()=>{
+ const {atrasadasDaColuna}=await import('../src/metas-kanban.js');
+ const hoje='2026-11-25';
+ const coluna=[{status:'Em andamento',prazo:'2026-11-24'},{status:'Aguardando aprovação',prazo:'2026-10-01'},{status:'Em andamento',prazo:hoje},{status:'Em andamento',prazo:''},{status:'Concluído',prazo:'2026-01-01'}];
+ assert.equal(atrasadasDaColuna(coluna,hoje),2);
+ assert.equal(atrasadasDaColuna([],hoje),0);
+ const {readFileSync}=await import('node:fs');
+ const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ assert.match(fonte,/<div className="quadro quadro-metas-ativas">/);
+ assert.match(fonte,/const emAtraso = atrasadasDaColuna\(suas, hoje\);/);
+ assert.match(fonte,/\{emAtraso > 0 && <Tag tipo="bloq">.*\{emAtraso\} em atraso<\/Tag>\}/);
+ const css=readFileSync(new URL('../src/metas-visual.css',import.meta.url),'utf8');
+ assert.match(css,/\.quadro-metas-ativas \.quadro-col-cabeca\{position:sticky;top:0/);
+});
