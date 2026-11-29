@@ -19,6 +19,7 @@ import {clientesDasOperacoes,clientesComEdicao,clientesDasIntencoes,fichasVisive
 import {metasLocaisParaCompartilhar} from './metas-identidade.js';
 import {gruposDeLeituraDaIntencao,escopoDaIntencao,tabelasCompletasDoEscopo} from './leitura-intencoes.js';
 import {dispensaReleituraCompleta} from './releitura-periodica.js';
+import {acumularAviso,planejarAvisos,escopoDasMetas} from './avisos-registros.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
@@ -34,7 +35,7 @@ import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes
 export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}) {
   const diario=useRef(null),[pendencias,setPendencias]=useState([]),[previaPendencia,setPreviaPendencia]=useState(null);
   const current=useRef(null), server=useRef(null), actor=useRef(null), busy=useRef(false), pending=useRef(false), timer=useRef(null), generation=useRef(0);
-  const vivo=useRef(null),avisos=useRef(new Set()),avisoTimer=useRef(null),retentativas=useRef(0);
+  const vivo=useRef(null),avisos=useRef(new Map()),avisoTimer=useRef(null),retentativas=useRef(0);
   const [tempoReal,setTempoReal]=useState('desconectado');
   const [falhasAtualizacao,setFalhasAtualizacao]=useState([]);
   const [status,setStatus]=useState(''),[error,setError]=useState('');
@@ -145,7 +146,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       if(leituraPassagem.current)leituraPassagem.current.base=null;
       // Share the existing coalesced refresh queue: an alert received while
       // another tab is processing must survive that busy interval.
-      avisos.current.add('*');
+      acumularAviso(avisos.current,'*');
       if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);
      },
       carregar:async edicoes=>{
@@ -236,12 +237,17 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     clearTimeout(avisoTimer.current);avisoTimer.current=null;
     if(!actor.current||!avisos.current.size)return;
     if(opening.current||busy.current||temEdicaoEmAndamento()||document.visibilityState==='hidden'||!temConexao()){avisoTimer.current=setTimeout(processarAvisos,1500);return;}
-    const grupos=[...avisos.current];avisos.current.clear();
-    const ok=await refresh({force:true,grupos:grupos.includes('*')?null:grupos});
-    if(!ok)grupos.forEach(g=>avisos.current.add(g));
+    // SYNC-M6: groups without ids (or '*') keep the group/complete read; Metas
+    // with ids read only those goals. A failure puts every notice back.
+    const pendentes=new Map([...avisos.current].map(([g,ids])=>[g,ids&&new Set(ids)]));avisos.current.clear();
+    const plano=planejarAvisos(pendentes);
+    let ok=true;
+    if(plano.completo||plano.grupos.length)ok=await refresh({force:true,grupos:plano.completo?null:plano.grupos});
+    if(ok&&plano.registros.metas)ok=await refresh({force:true,metas:plano.registros.metas});
+    if(!ok)for(const [g,ids] of pendentes)acumularAviso(avisos.current,g,ids&&[...ids]);
     if(avisos.current.size)avisoTimer.current=setTimeout(processarAvisos,ok?500:10000);
   };
-  const avisar=grupo=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}avisos.current.add(grupo||'*');if(grupo==='clientes'||!grupo){invalidarIndiceClientes();municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
+  const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo==='clientes'||!grupo){invalidarIndiceClientes();municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
   const iniciarTempoReal=()=>{vivo.current?.fechar();vivo.current=conectarTempoReal({url:configERP.url,chave:configERP.chave,token:tokenTempoReal,alterou:avisar,estado:estadoDoTempoReal});};
   const conciliar=async(escolhas={})=>{
     const gen=generation.current,anterior=server.current;
@@ -530,13 +536,17 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     };
     return acompanhar(jaAplicada);
   };
-  const refresh=async({force=false,manual=false,grupos=null}={})=>{
+  const refresh=async({force=false,manual=false,grupos=null,metas=null}={})=>{
+    // SYNC-M6: notified goals are read by scope only over a recent complete
+    // base (the same rule as the queue's preparation); otherwise the group.
+    const escopo=metas&&usarDiario&&baseCompleta(server.current?.base)&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS?escopoDasMetas(metas,server.current.db.metas):null;
+    if(metas&&!escopo)grupos=['metas'];
     if(usarDiario){
       if(!actor.current||opening.current||busy.current||!server.current||!temSessao()||!temConexao())return false;
       busy.current=true;const gen=generation.current;
       try{
         await diario.current.atualizar();conferirGeracao(gen);
-        const base=await carregarBase(server.current.db,grupos);conferirGeracao(gen);
+        const base=await carregarBase(server.current.db,grupos,{escopo});conferirGeracao(gen);
         const clientes=await hidratarFichasDiario(base,edicoesDiario(),gen,{isolarFalhas:true});
         const state=filtrarFichasDiario(projetarRemoto(base,server.current.db),clientes);
         server.current=state;publish(diario.current.materializar(state.db));await saveDraft();conferirGeracao(gen);setError('');return true;
