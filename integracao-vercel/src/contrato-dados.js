@@ -37,8 +37,28 @@ export function pendenciasPagamento(c){
  if(!positivo(c.valorParcela))f.push('Valor da parcela');
  return f;
 }
+// Contrato sem custo para o morador (REURB-S isenta ou custeada pela prefeitura): cada cláusula
+// de preço e pagamento tem texto próprio, em vez de repetir a mesma frase, e as cláusulas de
+// boleto, mora e rescisão por atraso saem do contrato.
+export const contratoGratuito=c=>/^(Isento|Custeado)/.test(c?.modalidade||'');
+function textosGratuidade(c){
+ const custeado=/^Custeado/.test(c?.modalidade||'');
+ return {
+  preco:custeado?'Os serviços objetivados no presente contrato são custeados integralmente pela Prefeitura Municipal, conforme o contrato firmado entre o município e a CONTRATADA, sem qualquer custo para a CONTRATANTE.':'Os serviços objetivados no presente contrato serão prestados sem custo para a CONTRATANTE, enquadrada na modalidade REURB-S, nos termos da Lei nº 13.465/2017.',
+  reajuste:'Não há valor a ser reajustado, pois os serviços não geram custo para a CONTRATANTE.',
+  faturamento:'Não haverá faturamento à CONTRATANTE, nem emissão de boleto ou carnê.',
+  pagamento:'Nenhum pagamento é devido pela CONTRATANTE em razão deste contrato.',
+ };
+}
+const COBRANCA_CONTRATO=['5.2. O pagamento referente à prestação de serviços contratados por este contrato começará a ser efetuado após a assinatura de contratos.',
+ '5.3. Fica desde já estabelecido que, o atraso no pagamento do boleto nas condições aqui convencionados, a CONTRATANTE estará automaticamente em mora, arcando com juros de 1% (um por cento) ao mês referente ao boleto mais multa de 5% (cinco por cento) sobre a parcela em atraso.',
+ '5.4. Após a conclusão e entrega dos serviços pela CONTRATADA, dar-se-á como resolvido o objeto do contrato.',
+ '5.5. Em caso de atraso consecutivo no pagamento de 4 (quatro) boletos, o presente contrato poderá ser rescindido automaticamente pela CONTRATADA com direito a cobrança de multa de 20% (vinte por cento) do valor integral do contrato estipulado na cláusula terceira, e poderá ser a CONTRATANTE executada judicialmente.'];
+const COBRANCA_GRATUITA=['5.2. Após a conclusão e entrega dos serviços pela CONTRATADA, dar-se-á como resolvido o objeto do contrato.'];
+// Itens 5.2 em diante da cláusula quinta, já como parágrafos do modelo.
+export const cobrancaContrato=c=>(contratoGratuito(c)?COBRANCA_GRATUITA:COBRANCA_CONTRATO).map(t=>'{{p:'+esc(t)+'}}').join('\n');
 export function dadosContrato(d){
- const c=d.condicoes||{},valorGlobal=c.modalidade===ENTRADA_PARCELADA?calcularEntradaParcelada(c).total/100:c.valorTotal,total=parseNum(valorGlobal),gratuito=/^(Isento|Custeado)/.test(c.modalidade||'');
+ const c=d.condicoes||{},valorGlobal=c.modalidade===ENTRADA_PARCELADA?calcularEntradaParcelada(c).total/100:c.valorTotal,total=parseNum(valorGlobal),gratuito=contratoGratuito(c),gratis=textosGratuidade(c);
  const empresa={razaoSocial:'INTEGRAL SOLUÇÕES EM ENGENHARIA',cnpj:'29.212.382/0001-07',endereco:'Rua Tiradentes, nº 262, 1º andar, Bairro Centro, Ibirama/SC, CEP 89.140-000',email:'documentos@minhacasalegal.com',...Object.fromEntries(Object.entries(d.elaboracao||{}).filter(([,v])=>v))};
  const ultima=ultimaParcela(c);
  const ajuste=c.modalidade!==ENTRADA_PARCELADA&&ultima&&parseNum(ultima)!==parseNum(c.valorParcela)?' A última parcela será de '+moeda(ultima)+' para completar o valor total.':'';
@@ -52,10 +72,11 @@ export function dadosContrato(d){
  const assinatura=(nome,identificacao)=>'<p style="text-align:center;margin-top:30px">________________________________________<br/>'+esc(nome)+'<br/>'+esc(identificacao)+'</p>';
  return {
  contratada:esc(empresa.razaoSocial+', pessoa jurídica de direito privado, devidamente inscrita no CNPJ/MF nº '+empresa.cnpj+', endereço eletrônico '+empresa.email+', com sede em '+empresa.endereco),
- precoContrato:esc(gratuito?d.pagamento:'Pela prestação dos serviços objetivados no presente contrato, a CONTRATANTE se compromete a pagar à CONTRATADA o valor global de '+moedaExtenso(valorGlobal)+', que será pago conforme estipulado na cláusula quinta deste contrato.'),
- reajusteContrato:esc(!c.reajuste||c.reajuste==='Sem reajuste'?'O valor global ofertado pela CONTRATADA em sua proposta e constante da cláusula terceira deste contrato não sofrerá reajuste.':'O valor global será corrigido pelo '+c.reajuste.replace(' anual','')+', uma vez por ano.'),
- faturamentoContrato:esc(gratuito?d.pagamento:'O preço global acima consignado será pago à CONTRATADA, mediante boleto bancário em forma de carnê fornecido pela CONTRATADA, nos termos dos itens abaixo.'),
- pagamentoContrato:esc(pagamento+ajuste),
+ precoContrato:esc(gratuito?gratis.preco:'Pela prestação dos serviços objetivados no presente contrato, a CONTRATANTE se compromete a pagar à CONTRATADA o valor global de '+moedaExtenso(valorGlobal)+', que será pago conforme estipulado na cláusula quinta deste contrato.'),
+ reajusteContrato:esc(gratuito?gratis.reajuste:!c.reajuste||c.reajuste==='Sem reajuste'?'O valor global ofertado pela CONTRATADA em sua proposta e constante da cláusula terceira deste contrato não sofrerá reajuste.':'O valor global será corrigido pelo '+c.reajuste.replace(' anual','')+', uma vez por ano.'),
+ faturamentoContrato:esc(gratuito?gratis.faturamento:'O preço global acima consignado será pago à CONTRATADA, mediante boleto bancário em forma de carnê fornecido pela CONTRATADA, nos termos dos itens abaixo.'),
+ pagamentoContrato:esc(gratuito?gratis.pagamento:pagamento+ajuste),
+ cobrancaContrato:cobrancaContrato(c),
  valorAlteracaoContrato:esc(moedaExtenso(total==null?null:Math.round(total*30)/100)),
  assinatura_contrato:'<p style="text-align:center;margin-top:30px">'+esc(d.dataExtenso)+'.</p>'+(d.assinantes?.length?d.assinantes:[[d.nome,d.cpf]]).map(([nome,doc])=>assinatura(nome,'Contratante - CPF/CNPJ '+(doc||'____________'))).join('')+assinatura(empresa.razaoSocial,'Contratada')+assinatura('Testemunha 1: ________________________','CPF: ________________________')+assinatura('Testemunha 2: ________________________','CPF: ________________________')
  };

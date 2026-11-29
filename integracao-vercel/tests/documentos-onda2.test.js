@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {dadosContrato,numeroExtensoFeminino,quantidadeParcelas} from '../src/contrato-dados.js';
+import {montar,dadosExemplo} from './documentos-comerciais.fixture.js';
 import {parseNum} from '../src/requisitos-moradores.js';
 import {numeroDinheiro} from '../src/leitor-dinheiro.js';
 import {reaisPorExtenso} from '../src/contrato-dados.js';
@@ -29,4 +30,26 @@ test('DOC-C5: quantidade de parcelas no feminino e no singular',()=>{
  assert.match(um,/dia 1 \(um\) de cada mês/);
  assert.match(tela.pagamento({...base,parcelas:'1'}),/em 1 parcela mensal de/);
  assert.match(tela.pagamento({...base,parcelas:'3'}),/em 3 parcelas mensais de/);
+});
+
+const texto=html=>html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+const parcelado={modalidade:'Entrada e parcelas',valorTotal:'6.000,00',entrada:'1.200,00',parcelas:'12',valorParcela:'400,00',diaVencimento:'10',primeiroVencimento:'2026-12-10',reajuste:'Sem reajuste'};
+test('DOC-C6: contrato gratuito tem texto próprio, sem repetir a frase nem cobrar boleto',()=>{
+ for(const modalidade of ['Isento (REURB-S)','Custeado pela prefeitura']){
+  const t=texto(montar('contrato',{...dadosExemplo,condicoes:{modalidade},pagamento:'Frase de gratuidade da tela.'},{modelosDoc:{}},{}));
+  assert.doesNotMatch(t,/Frase de gratuidade da tela/,modalidade);
+  assert.doesNotMatch(t,/boleto bancário|pagamento do boleto|juros de 1%|em mora|4 \(quatro\) boletos/,modalidade);
+  assert.match(t,/5\. Não haverá faturamento à CONTRATANTE, nem emissão de boleto ou carnê\./);
+  assert.match(t,/5\.1\. Nenhum pagamento é devido pela CONTRATANTE/);
+  assert.match(t,/5\.2\. Após a conclusão e entrega dos serviços/);
+  assert.doesNotMatch(t,/5\.[345]\./);
+  assert.match(t,/4\. Não há valor a ser reajustado/);
+  assert.match(t,modalidade.startsWith('Isento')?/3\. Os serviços .* sem custo para a CONTRATANTE, enquadrada na modalidade REURB-S/:/3\. Os serviços .* custeados integralmente pela Prefeitura Municipal/);
+ }
+});
+test('DOC-C6: contrato pago mantém os itens 5.2 a 5.5 na ordem da transcrição',()=>{
+ const t=texto(montar('contrato',{...dadosExemplo,condicoes:parcelado},{modelosDoc:{}},{}));
+ const pos=['5.1. Em um pagamento inicial','5.2. O pagamento referente','5.3. Fica desde já','juros de 1% (um por cento)','5.4. Após a conclusão','5.5. Em caso de atraso consecutivo','CLÁUSULA SEXTA'].map(x=>t.indexOf(x));
+ assert.ok(pos.every((x,i)=>x>0&&(!i||x>pos[i-1])),String(pos));
+ assert.match(t,/O preço global acima consignado será pago à CONTRATADA, mediante boleto bancário/);
 });

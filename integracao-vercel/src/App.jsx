@@ -9080,7 +9080,7 @@ const MARCADORES_DOC = [
   ["nucleo", "Núcleo"], ["codigo", "Código do cliente"], ["unidades", "Códigos das unidades"], ["area", "Área"],
   ["tipoPosse", "Tipo de posse"], ["tempoPosse", "Tempo de posse"], ["renda", "Renda familiar"], ["modalidade", "Modalidade da REURB"],
   ["remessa", "Remessa do processo"], ["contratada", "Qualificação da empresa"], ["enderecoImovelContrato", "Endereço completo do imóvel"],
-  ["precoContrato", "Preço do contrato"], ["reajusteContrato", "Reajuste do contrato"], ["faturamentoContrato", "Faturamento"], ["pagamentoContrato", "Pagamento e ajuste da última parcela"], ["valorAlteracaoContrato", "30% do valor global"], ["assinatura_contrato", "Assinaturas das partes e testemunhas"],
+  ["precoContrato", "Preço do contrato"], ["reajusteContrato", "Reajuste do contrato"], ["faturamentoContrato", "Faturamento"], ["pagamentoContrato", "Pagamento e ajuste da última parcela"], ["cobrancaContrato", "Itens 5.2 a 5.5: boleto, mora e rescisão por atraso (some no contrato gratuito)"], ["valorAlteracaoContrato", "30% do valor global"], ["assinatura_contrato", "Assinaturas das partes e testemunhas"],
   ["pagamento", "Texto da forma de pagamento"], ["observacoes_pagamento", "Observações do contrato"],
   ["procuradores", "Representantes escolhidos na procuração"], ["dataExtenso", "Cidade e data por extenso"],
   ["assinatura", "Bloco de assinatura do morador"], ["assinatura_com_conjuge", "Bloco de assinatura com o cônjuge"],

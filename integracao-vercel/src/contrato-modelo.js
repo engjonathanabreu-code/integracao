@@ -26,10 +26,7 @@ export const MODELO_CONTRATO = `{{titulo:CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE
 {{p:<strong>CLÁUSULA QUINTA - FATURAMENTO E PAGAMENTO</strong>}}
 {{p:5. {{faturamentoContrato}}}}
 {{p:5.1. {{pagamentoContrato}}{{observacoes_pagamento}}}}
-{{p:5.2. O pagamento referente à prestação de serviços contratados por este contrato começará a ser efetuado após a assinatura de contratos.}}
-{{p:5.3. Fica desde já estabelecido que, o atraso no pagamento do boleto nas condições aqui convencionados, a CONTRATANTE estará automaticamente em mora, arcando com juros de 1% (um por cento) ao mês referente ao boleto mais multa de 5% (cinco por cento) sobre a parcela em atraso.}}
-{{p:5.4. Após a conclusão e entrega dos serviços pela CONTRATADA, dar-se-á como resolvido o objeto do contrato.}}
-{{p:5.5. Em caso de atraso consecutivo no pagamento de 4 (quatro) boletos, o presente contrato poderá ser rescindido automaticamente pela CONTRATADA com direito a cobrança de multa de 20% (vinte por cento) do valor integral do contrato estipulado na cláusula terceira, e poderá ser a CONTRATANTE executada judicialmente.}}
+{{cobrancaContrato}}
 {{p:<strong>CLÁUSULA SEXTA - ALTERAÇÃO DE CONTRATANTE</strong>}}
 {{p:6. A alteração de CONTRATANTE será admitida até o momento de protocolo na Prefeitura mediante ao pagamento de 30,00% (trinta por cento) do valor global do presente contrato, equivalente a {{valorAlteracaoContrato}}.}}
 {{p:<strong>CLÁUSULA SÉTIMA - RESCISÃO</strong>}}
