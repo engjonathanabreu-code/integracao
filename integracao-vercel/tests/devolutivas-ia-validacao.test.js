@@ -64,8 +64,8 @@ test('IA-M3: JSON quebrado vira mensagem de formato; falha de serviço passa com
   assert.throws(() => erroRespostaDevolutivaIA(rede), e => e === rede);
 });
 test('IA-M3/IA-M1: a tela só usa respostas da IA de devolutiva depois do validador', () => {
-  assert.match(fonte, /return validarAnaliseTeorDevolutiva\(await chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\]\)\.catch\(erroRespostaDevolutivaIA\)\);/);
-  assert.match(fonte, /return validarConferenciaDevolutiva\(await chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000\)\.catch\(erroRespostaDevolutivaIA\), itensEtapa1\);/);
+  assert.match(fonte, /return validarAnaliseTeorDevolutiva\(await chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\], 4000, "devolutiva_teor"\)\.catch\(erroRespostaDevolutivaIA\)\);/);
+  assert.match(fonte, /return validarConferenciaDevolutiva\(await chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000, "devolutiva_conferencia"\)\.catch\(erroRespostaDevolutivaIA\), itensEtapa1\);/);
   // Nenhuma outra chamada direta devolve a resposta crua.
   assert.equal(fonte.match(/chamarIA\(/g).length, 3);
 });

@@ -1087,8 +1087,9 @@ async function blocosDeArquivosIA(arquivos) {
   }
   return blocos;
 }
-async function chamarIA(content, maxTokens = 4000) {
-  const body = JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }] });
+// formato: nome de um formato de resposta do servidor (server/formatos-ia.js), exigido na própria chamada.
+async function chamarIA(content, maxTokens = 4000, formato = undefined) {
+  const body = JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }], ...(formato ? { formato } : {}) });
   conferirTamanhoPedidoIA(body); // IA-M5: passa do limite da rota? Avisa sem enviar.
   const resp = await fetch(URL_IA, {
     signal: AbortSignal.timeout(130000),
@@ -1116,8 +1117,10 @@ Para cada exigência identificada, gere um item com a categoria mais próxima da
 Se houver trechos da devolutiva que você não conseguiu interpretar com segurança (texto ilegível, referência ambígua, exigência confusa), NÃO invente: liste esses trechos em "naoIdentificado" para o técnico revisar manualmente.
 Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSON, neste formato:
 {"resumo":"até 40 palavras resumindo a devolutiva","itens":[{"categoria":"pessoas|areas|memoriais|lei|decreto|tabela_planta|vertices|nome_lote|outro","descricao":"o que o município pediu para alterar","statusEsperado":"o que deve constar depois de corrigido"}],"naoIdentificado":["trecho ou ponto que não deu para interpretar com segurança"]}
+Exemplo de resposta válida (fictício, só para mostrar o formato; não copie o conteúdo):
+{"resumo":"A prefeitura pede a correção da área do lote 3 da quadra B.","itens":[{"categoria":"areas","descricao":"Corrigir a área do lote 3 da quadra B, que diverge do memorial.","statusEsperado":"Área do lote 3 igual na planta e no memorial."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }]).catch(erroRespostaDevolutivaIA));
+  return validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }], 4000, "devolutiva_teor").catch(erroRespostaDevolutivaIA));
 }
 // Etapa 2: a mesma IA recebe a devolutiva original (arquivos e/ou texto) e o trabalho já corrigido,
 // confere item a item o que a etapa 1 apontou e diz o que ainda falta fazer antes de responder ao município.
@@ -1141,8 +1144,10 @@ Se encontrar no trabalho corrigido alguma alteração relevante que a devolutiva
 "pronto" só é true se não houver nenhuma pendência e nenhum item "nao_corrigido".
 Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSON, neste formato:
 {"resumo":"até 40 palavras resumindo a conferência","pronto":true,"itens":[{"refItemId":"id do item da lista acima","status":"corrigido|nao_corrigido|nao_verificavel","observacao":"até 25 palavras explicando o que foi visto no documento"}],"pendencias":[{"refItemId":"id do item da lista, ou vazio se for algo novo","descricao":"o que ainda falta","oQueFazer":"orientação objetiva para a equipe, até 40 palavras"}],"naoIdentificado":["alteração ou ponto encontrado no documento que não estava na lista, ou item que não deu para conferir e por quê"]}
+Exemplo de resposta válida (fictício, só para mostrar o formato; use os ids da lista acima e não copie o conteúdo):
+{"resumo":"Uma exigência foi atendida e outra não pôde ser conferida.","pronto":false,"itens":[{"refItemId":"iv_exemplo1","status":"corrigido","observacao":"A planta nova mostra a área corrigida do lote 3."},{"refItemId":"iv_exemplo2","status":"nao_verificavel","observacao":"O memorial corrigido não foi anexado."}],"pendencias":[{"refItemId":"iv_exemplo2","descricao":"Memorial do lote 3 não conferido.","oQueFazer":"Anexar o memorial corrigido e conferir de novo."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000).catch(erroRespostaDevolutivaIA), itensEtapa1);
+  return validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000, "devolutiva_conferencia").catch(erroRespostaDevolutivaIA), itensEtapa1);
 }
 // Recupera um anexo guardado com a meta como File, para reenviar à IA
 async function arquivoDoArmazenamento(arq) {
