@@ -19,3 +19,15 @@ export function confirmacaoExclusaoPlano(titulo) {
   const alvo = String(titulo || "").trim() || "Plano sem título";
   return { titulo: "Excluir este plano?", texto: `"${alvo}" sairá do Planejamento futuro. Metas já existentes não são alteradas.`, rotuloBotao: "Excluir plano" };
 }
+
+/* ---------- Avisos (toast): erro fica até a pessoa fechar ---------- */
+// O aviso do sistema é um texto só, usado para sucesso e para erro. Para não
+// mudar os avisos de sucesso, a regra é conservadora: só fica na tela, até ser
+// fechado, o texto que se lê claramente como erro, recusa ou pedido de
+// correção. Todo o resto continua sumindo sozinho como antes.
+const ERRO_NO_INICIO = /^(não (foi|é|consegui|há como|pode|deu)|sem permissão|seu usuário não|você não tem|erro\b|falha\b|falta(m)? |informe |escolha |selecione |envie |precisa de |conecte-se|entre novamente|sessão encerrada|deixe pelo menos|somente |registro indisponível|arquivo indisponível)/i;
+const ERRO_NO_TEXTO = /(não foi possível|não é possível|não (foi|foram) (aprovad|salv|enviad|gravad)|tente (de )?novo|tente novamente|sem permissão|inválid[oa]|não encontrad[oa]|não está mais (guardad|disponível)|não confirmou|não retornou|não identificou|não contém|deve ter até|\bcorrija\b|abra novamente|entre novamente|reabra o registro|a sessão( [a-z ]{0,25})? mudou)/i;
+export function avisoPersistente(texto) {
+  const t = String(texto ?? "").trim();
+  return !!t && (ERRO_NO_INICIO.test(t) || ERRO_NO_TEXTO.test(t));
+}

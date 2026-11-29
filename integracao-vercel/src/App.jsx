@@ -118,7 +118,7 @@ import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
 import {alertaSemContatoMorador,temContatoMorador} from './contato-morador.js';
-import { controlesBarraMetas } from './interface-regras-onda2.js';
+import { controlesBarraMetas, avisoPersistente } from './interface-regras-onda2.js';
 import { errosVisiveisMeta, confirmacaoRemocaoMeta, confirmacaoDescarteCadastro, avisoErrosCadastro, campoFaltando, irAoPrimeiroErro, motivosBotaoBloqueado, podeSimularAnalise, exigirAnaliseReal } from './interface-regras.js';
 import { exigeDocumentoCRM } from './crm-edicao.js';
 import { pendencias, campoCompleto, ativo, TOTAL, requisitosEtapa, ETAPAS, contexto, itensCampoFaltando, checklistDoMunicipio, aplicarAjustesRequisitos, requisitosPadrao, acharDuplicado, itemRespondido, ajustesDoMunicipio, preenchido, so, ehPJ, documentoValido, faltantesPessoa, temConjuge, faltantesQualificacao, DOC_TIPOS, docOk, docStatusTexto, parseNum, criterioNucleo, unidadesDe, codigoUnidade, MIN_MEMORIAL, campoPreenchido, normalizar, cnpjValido, cpfValido, COM_CONJUGE, docBloqueado, letraUnidade } from './requisitos-moradores.js';
@@ -1833,6 +1833,8 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 .rb .lateral{position:sticky;top:82px}
 .rb .barra-salvar{position:fixed;left:245px;right:0;bottom:0;background:var(--text);color:var(--bg);z-index:40}
 .rb .toast{position:fixed;bottom:88px;left:calc(50% + 122px);transform:translateX(-50%);background:var(--text);color:var(--bg);padding:11px 16px;border-radius:10px;font-size:14px;z-index:90;max-width:92vw;box-shadow:0 10px 30px rgba(15,95,91,.25)}
+.rb .toast-erro{display:flex;align-items:flex-start;gap:10px;padding-right:8px}.rb .toast-fechar{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-6px 0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}.rb .toast-fechar:hover{background:rgba(127,127,127,.25)}
+@media (max-width:640px){.rb .toast-fechar{min-width:44px;min-height:44px;margin:-11px 0}}
 .rb .modal-fundo{position:fixed;inset:0;background:rgba(16,42,42,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
 .rb .modal{width:100%;max-height:92vh;overflow-y:auto;background:var(--card);border-radius:18px;padding:22px;box-shadow:0 24px 70px rgba(15,95,91,.25)}
 .rb .modal-rodape{position:sticky;bottom:-22px;z-index:2;margin:0 -22px -22px;padding:12px 22px 16px;background:var(--card);border-top:1px solid var(--line2);border-radius:0 0 18px 18px}
@@ -12758,7 +12760,7 @@ export default function App() {
     const t = setTimeout(() => { armazenamento.set(CHAVE_STORAGE, JSON.stringify(db)).catch(() => setToast("Não foi possível salvar os dados no navegador.")); }, 700);
     return () => clearTimeout(t);
   }, [db]);
-  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(""), 4500); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast || avisoPersistente(toast)) return undefined; const t = setTimeout(() => setToast(""), 4500); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { if (usuarioId && db && !usuario) { setUsuarioId(null); setAviso("Seu usuário foi desativado. Fale com a Diretoria."); } }, [usuarioId, db, usuario]);
 
   const entrada = (acao, extra = {}) => {
@@ -13026,7 +13028,7 @@ export default function App() {
         onMinimizar={() => setJanela((j) => ({ ...j, minimizada: !j.minimizada }))} onFechar={() => setJanela(null)} onAbrirChat={(id) => { setJanela(null); ir({ pag: "chat", id }); }} />}
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
-      {toast && !abrindoMunicipio && <div className="toast" role="alert">{toast}</div>}
+      {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
     </div>
   );
 }

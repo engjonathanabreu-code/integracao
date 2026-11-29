@@ -100,3 +100,26 @@ test('UI-M10: texto de apoio (cinza) e etiqueta de pendente (amarelo) passam de 
  assert.match(guia,/\.rb\[data-ui-guide\] \.tag-pend\{background:var\(--warning-bg\);color:var\(--warning\)\}/);
  assert.match(css,/\.rb \.ajuda\{[^}]*color:var\(--muted\)/);
 });
+
+test('UI-M11: aviso de erro fica na tela até ser fechado; aviso de sucesso continua sumindo sozinho',async()=>{
+ const {avisoPersistente}=await import('../src/interface-regras-onda2.js');
+ const {MENSAGEM_SEGUNDO_PLANO}=await import('../src/confirmacao-mutacoes.js');
+ const {resumoAprovacaoEmLote}=await import('../src/metas-uso.js');
+ const erros=['Não foi possível abrir o arquivo.','Não foi possível guardar no aparelho. Libere espaço e tente de novo.','Seu usuário não tem permissão para esta ação.',
+  'Informe o título do plano.','Escolha uma remessa do município do morador.','Corrija a área antes de salvar.','Falta preencher: CPF, RG.','Precisa de internet para pré-carregar um núcleo.',
+  'Foto não encontrada no aparelho.','Deixe pelo menos uma pessoa ativa na Diretoria.','Sem permissão para solicitar conclusão.','Entre novamente para continuar.',
+  'O servidor não confirmou a gravação. Seu texto foi mantido.','O servidor retornou uma resposta inválida. Tente novamente.','A sessão mudou. Reabra o registro nesta conta.',
+  'Conecte-se à internet para atualizar os dados.','A IA retornou uma análise em formato inválido. O arquivo foi preservado.','Os dados mudaram. Abra novamente a prévia e confira os valores.',
+  'Forma de pagamento pendente. Corrija a forma de pagamento do núcleo antes de copiá-la.',resumoAprovacaoEmLote({aprovadas:[1],falhas:[1]})];
+ for(const t of erros)assert.equal(avisoPersistente(t),true,t);
+ const sucessos=['Cadastro salvo. Gravação confirmada.','Meta criada e atribuída. Gravação confirmada.','Meta enviada para aprovação.','Convite recusado.','Solicitação negada.',
+  'Sugestão aplicada. Revise e escolha os responsáveis.','Texto salvo. Ele não muda mais sozinho.','Fotos já baixadas foram apagadas do aparelho.','Evento cancelado.','Relatório copiado.',
+  'Distrato guardado neste aparelho e aguardando sincronização. Após confirmar o envio, gere o documento.','Cliente criado no aparelho. Ele entra no sistema quando a equipe cadastrar no escritório.',
+  'Agora dá para alterar só para este morador.','Modelo de PRF salvo só para Município Fictício.','Atualizando os registros compartilhados, sem substituir dados locais.','Item ocultado do seu calendário.',
+  'Plano de planejamento criado.',MENSAGEM_SEGUNDO_PLANO,resumoAprovacaoEmLote({aprovadas:[1,2]}),'',null,undefined];
+ for(const t of sucessos)assert.equal(avisoPersistente(t),false,String(t));
+ assert.match(fonte,/useEffect\(\(\) => \{ if \(!toast \|\| avisoPersistente\(toast\)\) return undefined; const t = setTimeout\(\(\) => setToast\(""\), 4500\);/,'só o sucesso tem o tempo de 4,5 s');
+ assert.match(fonte,/\{toast && !abrindoMunicipio && \(avisoPersistente\(toast\) \? <div className="toast toast-erro" role="alert"><span>\{toast\}<\/span><button type="button" className="toast-fechar" onClick=\{\(\) => setToast\(""\)\} aria-label="Fechar aviso">/);
+ assert.match(fonte,/: <div className="toast" role="alert">\{toast\}<\/div>\)\}/,'o aviso de sucesso fica igual');
+ assert.match(fonte,/@media \(max-width:640px\)\{\.rb \.toast-fechar\{min-width:44px;min-height:44px/,'botão de fechar com alvo de toque de 44 px no celular');
+});
