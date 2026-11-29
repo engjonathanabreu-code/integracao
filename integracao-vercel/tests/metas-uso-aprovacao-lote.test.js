@@ -46,7 +46,7 @@ test('USO-M3: botão individual e lote gravam pela mesma mutação, com a permis
  assert.equal(aprovarConclusaoMeta(d,'a',diretor),d);
  assert.equal(d.metas[0].status,'Concluído');assert.equal(d.metas[0].solicitacaoConclusao,null);
  assert.deepEqual(registros,[['a','Conclusão aprovada','Dira aprovou a conclusão da meta.','d1']]);
- assert.deepEqual(avisos,[{titulo:'Conclusão aprovada: Meta a',texto:'Dira aprovou a conclusão.',rota:{pag:'metas'},usuarios:['r1']}]);
+ assert.deepEqual(avisos,[{titulo:'Conclusão aprovada: Meta a',texto:'Dira aprovou a conclusão.',rota:{pag:'metas'},usuarios:['r1'],metaId:'a'}]);
  // Repetir, aprovar o que não está pendente, meta inexistente ou sem permissão: recusa sem alterar nada.
  for(const [id,u] of [['a',diretor],['b',diretor],['zz',diretor]])assert.throws(()=>aprovarConclusaoMeta(d,id,u),/não aguarda mais aprovação/);
  const outro={metas:[meta('a')]};assert.throws(()=>aprovarConclusaoMeta(outro,'a',{id:'x',nome:'X',aprova:false}),/não aguarda mais aprovação/);

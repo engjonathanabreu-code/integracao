@@ -63,11 +63,11 @@ const ORIGEM=process.env.TEST_ORIGIN||'http://127.0.0.1:5178';
   await entrar(page);await page.getByRole('button',{name:/Buscar cliente PF/}).click();await page.getByRole('combobox',{name:'Buscar cliente por nome, cônjuge ou código'}).fill('Morador');await page.getByRole('option',{name:/Morador Teste/}).click();await page.getByRole('heading',{name:/Morador Teste/}).waitFor();
   // 4: "Descartar" pergunta antes de desfazer a edição.
   await page.getByRole('tab',{name:/Cadastro/}).click();const profissao=page.getByLabel('Profissão',{exact:true}).first();await profissao.fill('Profissão fictícia');
-  await page.getByText('1 alteração não salva no cadastro',{exact:true}).waitFor();await page.getByRole('button',{name:'Descartar',exact:true}).click();
+  await page.getByText('1 alteração não salva em Requerente. Um único Salvar grava todas as seções.',{exact:true}).waitFor();await page.getByRole('button',{name:'Descartar',exact:true}).click();
   const descarte=page.getByRole('dialog',{name:'Descartar as alterações da ficha?',exact:true});await descarte.waitFor();assert.match(await descarte.innerText(),/1 alteração não salva será perdida/);assert.equal(await profissao.inputValue(),'Profissão fictícia');
   await page.screenshot({path:'pente-fino-4-descartar-confirma.png'});
   await descarte.getByRole('button',{name:'Voltar',exact:true}).click();assert.equal(await profissao.inputValue(),'Profissão fictícia','Voltar mantém a edição');
-  await page.getByRole('button',{name:'Descartar',exact:true}).click();await descarte.getByRole('button',{name:'Descartar 1 alteração',exact:true}).click();await page.getByText('1 alteração não salva no cadastro',{exact:true}).waitFor({state:'detached'});assert.equal(await profissao.inputValue(),'');
+  await page.getByRole('button',{name:'Descartar',exact:true}).click();await descarte.getByRole('button',{name:'Descartar 1 alteração',exact:true}).click();await page.getByText('1 alteração não salva em Requerente. Um único Salvar grava todas as seções.',{exact:true}).waitFor({state:'detached'});assert.equal(await profissao.inputValue(),'');
   // 5: contrato com cadastro incompleto lista o que falta e não oferece "Ver e baixar".
   await page.getByRole('tab',{name:/Comercial/}).click();const contrato=page.locator('.card').filter({has:page.locator('strong',{hasText:'Contrato de prestação de serviços'})}).last();await contrato.waitFor();
   const faltas=await contrato.innerText();console.log('contrato-bloqueado',JSON.stringify(faltas));

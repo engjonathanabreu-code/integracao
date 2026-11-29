@@ -74,8 +74,8 @@ test('salvar novo morador grava uma vez, registra a operação e abre a ficha', 
   assert.equal(c.estado.processos.length, 3); assert.equal(c.estado.processos[2].codigo, 'ITA01_003');
   assert.equal(c.registros[0].acao, 'Morador cadastrado'); assert.equal(c.registros[0].log.id, 'op1'); assert.equal(c.registros[0].log.processoId, 'n1');
   assert.match(c.registros[0].log.detalhe, /^ITA01_003 em Remessa 01, sem núcleo/);
-  assert.deepEqual(JSON.parse(JSON.stringify(c.rotas)), [{ pag: 'processo', id: 'n1' }]); assert.equal(c.fechou(), 1);
-  assert.match(c.avisos[0], /^ITA01_003 guardado neste aparelho; enviando ao servidor\./);
+  assert.deepEqual(JSON.parse(JSON.stringify(c.rotas)), [{ pag: 'processo', id: 'n1', continuar: true }]); assert.equal(c.fechou(), 1);
+  assert.match(c.avisos[0], /^ITA01_003 guardado neste aparelho; enviando ao servidor\. Continue preenchendo: a ficha é salva sozinha\./);
   assert.doesNotMatch(c.avisos[0], /cadastrad/, 'sem confirmação do servidor não diz cadastrado');
   c.salvar(np, { idOperacao: 'op1' });
   assert.equal(c.estado.processos.length, 3, 'a repetição não cria um segundo morador');
