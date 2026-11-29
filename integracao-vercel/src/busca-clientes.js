@@ -20,12 +20,27 @@ export function reunirClientes(clientes, complementos, db, incluirArquivados=fal
   return incluirArquivados?[...unicos.values()]:dadosVisiveis({...db, processos:[...unicos.values()]}).processos;
 }
 
+// Relevância do resultado (menor vem antes): código exato, nome exato, nome que começa
+// pelo termo, código que começa pelo termo, palavra do nome que começa pelo termo e,
+// por fim, qualquer outro trecho (inclusive o cônjuge). Empates seguem a ordem alfabética.
+export function relevanciaCliente(p, termo) {
+  const codigo = normalizar(p?.codigo || ''), nome = normalizar(p?.requerente?.nome || '');
+  if (codigo && codigo === termo) return 0;
+  if (nome && nome === termo) return 1;
+  if (nome.startsWith(termo)) return 2;
+  if (codigo.startsWith(termo)) return 3;
+  if (nome.split(/[^a-z0-9]+/).some(palavra => palavra && palavra.startsWith(termo))) return 4;
+  return 5;
+}
+
 export function filtrarClientes(clientes, busca, municipioId, {incluirConjuge=false}={}) {
   const termo = normalizar(busca.trim());
   if (!termo) return [];
   return clientes.filter(p => (!municipioId || p.municipioId === municipioId)
     && [p.requerente?.nome, p.codigo, incluirConjuge?p.conjuge?.nome:null].some(v => normalizar(v || '').includes(termo)))
-    .sort((a,b) => compararTextos(a.requerente?.nome,b.requerente?.nome) || compararTextos(a.codigo,b.codigo) || compararTextos(a.id,b.id));
+    .map(p => [relevanciaCliente(p, termo), p])
+    .sort(([ra,a],[rb,b]) => ra - rb || compararTextos(a.requerente?.nome,b.requerente?.nome) || compararTextos(a.codigo,b.codigo) || compararTextos(a.id,b.id))
+    .map(([,p]) => p);
 }
 
 // Regras de exibição da busca: a base tem milhares de clientes, então a lista só abre com
