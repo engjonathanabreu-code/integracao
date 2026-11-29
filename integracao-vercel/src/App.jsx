@@ -26,7 +26,7 @@ import {escopoRegrasMunicipio,alterarRegrasMunicipio,requisitosDoMunicipio} from
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_DOCUMENTO_IA, LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
-import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas } from "./documentos-ia-plausibilidade.js";
+import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from "./documentos-ia-plausibilidade.js";
 import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
@@ -4198,7 +4198,7 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
     const r2 = { ...res, tipo };
     const destino = destinoDocumento(r2, rascunho, pessoaEscolhida);
     const linhas = montarLinhas(r2, rascunho, pessoaEscolhida);
-    const sel = selecaoInicialSugestoes(linhas, (l) => podeSecao(l.path) && !pessoaEscolhida && !!destino);
+    const sel = selecaoInicialSugestoes(linhas, (l) => podePreMarcarSugestoes(r2) && podeSecao(l.path) && !pessoaEscolhida && !!destino);
     setSelecao(sel);
     setResultado({ ...r2, simulado, linhas, regrasAvaliadas: avaliadas, meta });
     if (!processandoRef.current) setEstado("resultado");
@@ -4452,6 +4452,7 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
             <p style={{ margin: 0, color: "var(--muted)" }}>Nenhum dado novo. O que a IA leu confere com o cadastro.</p>
           ) : (
             <>
+              {!podePreMarcarSugestoes(resultado) && <p role="status" className="ajuda" style={{ margin: "0 0 8px", color: "var(--warning)" }}>{resultado.legivel === false ? "Documento ilegível" : "Leitura com confiança baixa"}: nenhum campo veio marcado. Confira no documento e marque só o que estiver legível.</p>}
               <div className="rolagem">
                 <table className="tab">
                   <thead><tr><th style={{ width: 36 }}><span className="sr-only">Aplicar</span></th><th>Campo</th><th>No cadastro</th><th>No documento</th></tr></thead>

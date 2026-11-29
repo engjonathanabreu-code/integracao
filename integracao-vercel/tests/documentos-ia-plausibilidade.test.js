@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { problemaData, problemaSugestao, marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas } from '../src/documentos-ia-plausibilidade.js';
+import { problemaData, problemaSugestao, marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes, CONFIANCA_MINIMA_PRE_MARCAR } from '../src/documentos-ia-plausibilidade.js';
 import { destinoDocumento } from '../src/documentos-pessoas.js';
 import { cpfValido } from '../src/requisitos-moradores.js';
 
@@ -72,9 +72,23 @@ test('IA-C2: montarLinhas real da tela marca CPF inválido e data impossível li
   assert.equal(cpfValido(por['requerente.cpf'].sugerido), false);
 });
 test('IA-C2: a aba Documentos pinta de vermelho, bloqueia a caixa e não aplica a sugestão reprovada', () => {
-  assert.match(fonte, /const sel = selecaoInicialSugestoes\(linhas, \(l\) => podeSecao\(l\.path\) && !pessoaEscolhida && !!destino\);/);
+  assert.match(fonte, /const sel = selecaoInicialSugestoes\(linhas, \(l\) => podePreMarcarSugestoes\(r2\) && podeSecao\(l\.path\) && !pessoaEscolhida && !!destino\);/);
   assert.match(fonte, /style=\{l\.implausivel \? \{ background: "var\(--danger-bg\)" \} : l\.diverge \?/);
   assert.match(fonte, /checked=\{!!selecao\[l\.path\] && !l\.implausivel\} disabled=\{!permitido \|\| !!l\.implausivel\}/);
   assert.match(fonte, /\{l\.implausivel && <div role="alert" style=\{\{ fontSize: 12\.5, color: "var\(--danger\)"/);
   assert.match(fonte, /aplicarIA\(sugestoesSelecionadas\(resultado\.linhas, selecao\)\);/);
+});
+
+test('IA-C5: documento ilegível ou com confiança baixa não vem com nenhum campo pré-marcado', () => {
+  assert.equal(CONFIANCA_MINIMA_PRE_MARCAR, 0.8);
+  for (const ok of [{ legivel: true, confianca: 0.8 }, { legivel: true, confianca: 0.95 }, { confianca: 1 }]) assert.equal(podePreMarcarSugestoes(ok), true, JSON.stringify(ok));
+  for (const baixo of [{ legivel: true, confianca: 0.79 }, { legivel: false, confianca: 0.99 }, { legivel: true }, { legivel: true, confianca: '0.9' }, { legivel: true, confianca: NaN }, null, undefined])
+    assert.equal(podePreMarcarSugestoes(baixo), false, JSON.stringify(baixo));
+  const linhas = [{ path: 'requerente.rg', sugerido: 'RG-FICTICIO', diverge: false }, { path: 'requerente.mae', sugerido: 'Mãe Fictícia', diverge: false }];
+  const res = { legivel: true, confianca: 0.4 };
+  const sel = selecaoInicialSugestoes(linhas, () => podePreMarcarSugestoes(res));
+  assert.deepEqual(sel, { 'requerente.rg': false, 'requerente.mae': false });
+  // A pessoa ainda pode marcar à mão: a linha continua aplicável.
+  assert.deepEqual(sugestoesSelecionadas(linhas, { ...sel, 'requerente.rg': true }).map(l => l.path), ['requerente.rg']);
+  assert.match(fonte, /\{!podePreMarcarSugestoes\(resultado\) && <p role="status"[^\n]*nenhum campo veio marcado/);
 });
