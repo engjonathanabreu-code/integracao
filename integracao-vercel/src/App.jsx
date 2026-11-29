@@ -129,6 +129,7 @@ import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta } from './metas-edicao.js';
 import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
+import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
@@ -2435,6 +2436,7 @@ function ListaHistorico({ itens, vazio }) {
           <span style={{ color: "var(--muted)", fontSize: 13 }}>{dataHoraBR(a.data)}</span>
           <span>
             <strong style={{ fontWeight: 650 }}>{a.acao}</strong>{a.detalhe ? <span style={{ color: "var(--muted)" }}>. {a.detalhe}</span> : null}
+            {Array.isArray(a.alteracoes) && a.alteracoes.length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 13, color: "var(--muted)", overflowWrap: "anywhere" }}>{a.alteracoes.map((x, i) => <li key={i}>{textoAlteracao(x)}</li>)}</ul>}
             <span style={{ display: "block", fontSize: 12.5, color: "var(--muted)" }}>{a.usuario}{a.papel ? `, ${a.papel}` : ""}</span>
           </span>
         </li>
@@ -4753,6 +4755,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
     const escolhas = escolhasCadastro.current;
+    // Histórico com valor anterior e novo (CPF só como "alterado"); campo em conflito resolvido com o valor atual não é desta edição.
+    const alteracoes = alteracoesFicha(planoSalvo, planoAtual, alterados, (k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])), Object.entries(escolhas).filter(([, v]) => v === "remoto").map(([k]) => caminhoPlano(rascunho, JSON.parse(k))));
     tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
       const q = d.processos.find((x) => x.id === p.id);
       if (!q) throw new Error("Este cadastro está indisponível. Reabra a ficha.");
@@ -4769,7 +4773,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       q.qualificacao = atualizarQualificacao(q, usuario);
       if (vincular) d.nucleos.find((x) => x.id === nucleoSel.id).remessaId = rascunho.remessaId;
       return d;
-    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}` }, { permitirOffline: true, retomarTransporteCadastro: true }));
+    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}`, alteracoes }, { permitirOffline: true, retomarTransporteCadastro: true }));
     await confirmarCadastro();
   };
   const aplicarIA = (linhas) => {
