@@ -37,3 +37,20 @@ test('USO-C6: indicador de ficha completa usa a mesma régua que libera o contra
  assert.match(aba,/recolhida\(sec\.id\) \? <Secao titulo=/,'seção recolhida vira um cabeçalho com Preencher');
  assert.match(aba,/onClick=\{\(\) => setAbertas\(\(a\) => \[\.\.\.a, sec\.id\]\)\}><ChevronDown size=\{14\} \/>Preencher<\/button>/);
 });
+
+import {cepDoNucleo} from '../src/ficha-progresso.js';
+test('USO-C7: o CEP do núcleo é oferecido só quando o núcleo tem CEP válido e o endereço ainda não tem',()=>{
+ const nucleo={endereco:{cep:'89760000'}};
+ assert.equal(cepDoNucleo(nucleo,{cep:''}),'89760-000');
+ assert.equal(cepDoNucleo({endereco:{cep:'89760-000'}},{}),'89760-000');
+ assert.equal(cepDoNucleo(nucleo,{cep:'88000-000'}),'','não substitui CEP já informado');
+ assert.equal(cepDoNucleo({endereco:{cep:'8976'}},{cep:''}),'','CEP incompleto do núcleo não é oferecido');
+ assert.equal(cepDoNucleo(null,{cep:''}),'');
+ assert.match(aba,/onClick=\{\(\) => form\.set\("endereco\.cep", cepDoNucleo\(nucleoDraft, rascunho\.endereco\)\)\}/,'residência: só com toque');
+ assert.match(aba,/onClick=\{\(\) => form\.set\("enderecoImovel\.cep", cepDoNucleo\(nucleoDraft, rascunho\.enderecoImovel\)\)\}/,'imóvel: só com toque');
+});
+test('USO-C7: a ficha lista, no topo, os dados exigidos pelo contrato que ainda faltam',()=>{
+ const {faltando}=progressoFichaContrato({requerente:{nome:'Ana',estadoCivil:'Solteiro(a)',rg:'1',cpf:'529.982.247-25',mae:'Maria'},conjuge:{},endereco:{logradouro:'Rua A',numero:'1',bairro:'B',municipio:'Itá',uf:'SC'}},new Date('2026-11-29'));
+ assert.deepEqual(faltando,['Profissão do requerente principal','Endereço do requerente (CEP)']);
+ assert.match(aba,/\{!progresso\.completa && <div className="ajuda" style=\{\{ margin: 0 \}\}>Exigido pelo contrato: \{progresso\.faltando\.join\("; "\)\}\.<\/div>\}/);
+});
