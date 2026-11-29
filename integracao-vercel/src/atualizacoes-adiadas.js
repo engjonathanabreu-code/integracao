@@ -1,5 +1,6 @@
 import {useSyncExternalStore} from 'react';
 import {planejarAvisos} from './avisos-registros.js';
+import {igualSemantico} from './igualdade-semantica.js';
 // SYNC-M7/SYNC-C8/EDI-M5: avisos de tempo real adiados porque há uma janela,
 // formulário ou ficha em edição (protecao-edicao.js). A tela não é trocada
 // durante a edição; este estado só permite dizer que há atualizações, e quais.
@@ -49,3 +50,17 @@ export function adiadaParaFicha(e,ficha){
  const ids=e.registros.clientes||[];
  return ids.includes(String(ficha.id))||ficha.financeiroRef!=null&&ids.includes(String(ficha.financeiroRef));
 }
+
+// EDI-M5: o que mudou numa meta entre a versão vista e a atual, com os nomes
+// que a tela usa. O histórico acompanha qualquer mudança e não conta sozinho.
+const ROTULOS_META=[['titulo','título'],['status','status'],['prazo','prazo'],['semana_inicio','semana'],['responsaveis','responsáveis'],['setor','setor'],['observacoes','observações'],['associacao_tipo','vínculo'],['associacao_id','vínculo'],['checklist','checklist'],['arquivos','anexos'],['comentarios','comentários'],['devolutiva','devolutiva'],['icone','ícone']];
+const IGNORADOS_META=new Set(['historico','_compartilhado','erpId']);
+export function camposMetaAlterados(antes,depois){
+ if(!antes||!depois)return antes||depois?['a meta foi arquivada ou ficou indisponível']:[];
+ const rotulos=[];
+ for(const [k,r] of ROTULOS_META)if(!igualSemantico(antes[k]??null,depois[k]??null)&&!rotulos.includes(r))rotulos.push(r);
+ const conhecidos=new Set([...ROTULOS_META.map(([k])=>k),...IGNORADOS_META]);
+ if([...new Set([...Object.keys(antes),...Object.keys(depois)])].some(k=>!conhecidos.has(k)&&!igualSemantico(antes[k]??null,depois[k]??null)))rotulos.push('outros dados');
+ return rotulos;
+}
+export const listaEmPortugues=itens=>itens.length<2?itens.join(''):`${itens.slice(0,-1).join(', ')} e ${itens.at(-1)}`;

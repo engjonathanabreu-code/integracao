@@ -129,6 +129,7 @@ import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
+import {useAtualizacoesAdiadas,aplicarAdiadas,adiadaParaMeta,camposMetaAlterados,listaEmPortugues} from './atualizacoes-adiadas.js';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
 import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
@@ -11038,8 +11039,26 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
   const [relatorioIA, setRelatorioIA] = useState(false);
   const entradaArquivo = useRef(null);
   const envio = useConfirmacaoEdicao(mutar, setToast);
+  // EDI-M5: com aviso adiado desta meta, Editar primeiro carrega a versão atual
+  // (nenhum formulário está aberto ainda) e, se ela mudou, mostra o que mudou.
+  const adiadas = useAtualizacoesAdiadas();
+  const [mudancaMeta, setMudancaMeta] = useState(null), [carregandoVersao, setCarregandoVersao] = useState(false), [versaoCarregada, setVersaoCarregada] = useState(0);
+  const versaoVista = useRef(null);
+  useEffect(() => {
+    if (!versaoVista.current) return;
+    const { antes, carregada } = versaoVista.current; versaoVista.current = null;
+    const campos = carregada ? camposMetaAlterados(antes, (db.metas || []).find((x) => x.id === metaId)) : [];
+    if (carregada && !campos.length) { onEditar(); return; }
+    setMudancaMeta(campos);
+  }, [versaoCarregada]); // eslint-disable-line react-hooks/exhaustive-deps
   const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || motivoRecusa) && "rascunho"))) onFechar(); };
   const m = (db.metas || []).find((x) => x.id === metaId);
+  const editar = async () => {
+    if (AMBIENTE.DEMO || mudancaMeta || !adiadaParaMeta(adiadas, metaId)) { onEditar(); return; }
+    const antes = clone(m); setCarregandoVersao(true);
+    const carregada = await aplicarAdiadas();
+    setCarregandoVersao(false); versaoVista.current = { antes, carregada }; setVersaoCarregada((n) => n + 1);
+  };
   if (!m) return null;
   const gerencia = gerenciaMetas(usuario);
   const colabora = podeColaborarMeta(m, usuario);
@@ -11096,8 +11115,9 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     : vePendenteAprovacao(m) && respMeta(m, usuario) ? <Tag tipo="pend">Aguardando aprovação</Tag> : null;
   return (
     <Modal titulo={m.titulo} largura={680} onFechar={fechar}
-      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{gerencia && <button className="btn" disabled={envio.bloqueada} onClick={onEditar}><Pencil size={15} />Editar</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
+      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{gerencia && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
       <EstadoConfirmacaoEdicao envio={envio} />
+      {mudancaMeta && <div role="status" style={{ marginBottom: 12 }}><Aviso tipo="info">{mudancaMeta.length ? `Outra pessoa alterou esta meta enquanto você a via (${listaEmPortugues(mudancaMeta)}). Os dados desta janela já são os atuais; toque em Editar para continuar.` : "Outra pessoa alterou Metas enquanto esta janela estava aberta, e a versão atual ainda não pôde ser carregada. Feche e abra a meta de novo antes de editar, ou toque em Editar para continuar assim mesmo."}</Aviso></div>}
       {recusando && <section className="bloco-modal" aria-label="Recusar conclusão">
         <label className="rot" htmlFor="motivo-recusa-meta">Motivo da recusa</label>
         <textarea id="motivo-recusa-meta" className="inp" rows={3} autoFocus value={motivoRecusa} onChange={e=>setMotivoRecusa(e.target.value)} />
