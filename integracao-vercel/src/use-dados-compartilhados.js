@@ -7,7 +7,7 @@ import {selecionarArquivosDaEdicao,arquivosDaIntencao} from './arquivos-intencoe
 import {remapearIdentidades as remap} from './aliases-tipados.js';
 import {separarCriacoesPendentes,recuperarCorDeAgenda,mensagemRejeicao} from './recuperacao-sincronizacao.js';
 import {temConexao} from './conexao-rede.js';
-import {criarConfirmacoesMutacoes,erroConfirmacao,alteracoesConfirmadas,verificarReleituraNotificacoesLegadas,emSegundoPlano} from './confirmacao-mutacoes.js';
+import {criarConfirmacoesMutacoes,erroConfirmacao,alteracoesConfirmadas,verificarReleituraNotificacoesLegadas,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO} from './confirmacao-mutacoes.js';
 import {erroConcorrencia} from './concorrencia.js';
 import {conciliarMaisRecentes as conciliarEdicoes,atualizarAutomaticamente as atualizarComRascunho,preservarRegistrosAusentes,separarReservasConflitantes} from './conciliacao-automatica.js';
 import {rejeicaoDefinitiva} from './atualizacao-rascunho.js';
@@ -19,6 +19,9 @@ import {clientesDasOperacoes,clientesComEdicao,clientesDasIntencoes,fichasVisive
 import {metasLocaisParaCompartilhar} from './metas-identidade.js';
 import {gruposDeLeituraDaIntencao,escopoDaIntencao,tabelasCompletasDoEscopo} from './leitura-intencoes.js';
 import {dispensaReleituraCompleta} from './releitura-periodica.js';
+import {acumularAviso,planejarAvisos,escopoDasMetas,fichasDoAviso} from './avisos-registros.js';
+import {definirAdiadas,registrarAdiadas,JANELA_PROPRIA_MS,fichaMudouNoServidor} from './atualizacoes-adiadas.js';
+import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
@@ -34,7 +37,12 @@ import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes
 export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}) {
   const diario=useRef(null),[pendencias,setPendencias]=useState([]),[previaPendencia,setPreviaPendencia]=useState(null);
   const current=useRef(null), server=useRef(null), actor=useRef(null), busy=useRef(false), pending=useRef(false), timer=useRef(null), generation=useRef(0);
-  const vivo=useRef(null),avisos=useRef(new Set()),avisoTimer=useRef(null),retentativas=useRef(0);
+  // SYNC-M7: alheios = groups notified by someone else (not the echo of this
+  // device's own send within JANELA_PROPRIA_MS); shown while an edit defers them.
+  const alheios=useRef(new Set()),contadorAlheios=useRef(0),enviosProprios=useRef(new Map());
+  const marcarEnvioProprio=ops=>{const agora=Date.now();for(const [g,tabelas] of Object.entries(GRUPOS_TEMPO_REAL))if((ops||[]).some(o=>tabelas.includes(o?.table)))enviosProprios.current.set(g,agora);};
+  const publicarAdiadas=()=>definirAdiadas(avisos.current,alheios.current,contadorAlheios.current);
+  const vivo=useRef(null),avisos=useRef(new Map()),avisoTimer=useRef(null),retentativas=useRef(0);
   const [tempoReal,setTempoReal]=useState('desconectado');
   const [falhasAtualizacao,setFalhasAtualizacao]=useState([]);
   const [status,setStatus]=useState(''),[error,setError]=useState('');
@@ -46,7 +54,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const [summaryReady,setSummaryReady]=useState(false),[summaryError,setSummaryError]=useState('');
   const summaryJob=useRef(null);
   const attempt=useRef(null),lastRefresh=useRef(0);
-  const confirmacoes=useRef(null),gravacoesLocais=useRef(0),[avisoSessao,setAvisoSessao]=useState('');
+  const confirmacoes=useRef(null),gravacoesLocais=useRef(0),ultimaGravacaoLocal=useRef(null),[avisoSessao,setAvisoSessao]=useState('');
   // A timed-out confirmation is reported as background work only while its
   // queued intention does not require review.
   const exigeRevisao=id=>{const item=(diario.current?.itens()||[]).find(i=>(i.original?.intencao?.edicoes||[]).some(e=>e.colecao==='auditoria'&&e.id===id));return !!item&&requerRevisaoFila(item);};
@@ -145,7 +153,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       if(leituraPassagem.current)leituraPassagem.current.base=null;
       // Share the existing coalesced refresh queue: an alert received while
       // another tab is processing must survive that busy interval.
-      avisos.current.add('*');
+      acumularAviso(avisos.current,'*');
       if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);
      },
       carregar:async edicoes=>{
@@ -175,7 +183,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
         confirmacoes.current.confirmar(prova.depois,relido,{estadoConferido:true,operacoes:prova.operacoes});
       },
       // Any write (even with an unknown result) invalidates the pass read cache.
-      enviar:(...args)=>{if(leituraPassagem.current)leituraPassagem.current.base=null;return gravarOperacoes(...args);},consultarRecibo:consultarReciboOperacao,
+      enviar:(...args)=>{if(leituraPassagem.current)leituraPassagem.current.base=null;marcarEnvioProprio(args[0]);return gravarOperacoes(...args);},consultarRecibo:consultarReciboOperacao,
       confirmar:async(item,state)=>{
         conferirGeracao(gen);server.current=state;
         if(item.preparado&&!alteracoesConfirmadas(item.preparado.antes,item.preparado.depois,state.db,item.recibo?.aliases||{},item.payload||[])){
@@ -232,16 +240,28 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     throw new Error('Novas edições preservadas. A sincronização será retomada.');
   };
 
-  const processarAvisos=async()=>{
+  // forcar (SYNC-M7/EDI-M5): the person asked for the deferred update now, at a
+  // point where no form baseline is open (e.g. before opening Editar).
+  const processarAvisos=async({forcar=false}={})=>{
     clearTimeout(avisoTimer.current);avisoTimer.current=null;
-    if(!actor.current||!avisos.current.size)return;
-    if(opening.current||busy.current||temEdicaoEmAndamento()||document.visibilityState==='hidden'||!temConexao()){avisoTimer.current=setTimeout(processarAvisos,1500);return;}
-    const grupos=[...avisos.current];avisos.current.clear();
-    const ok=await refresh({force:true,grupos:grupos.includes('*')?null:grupos});
-    if(!ok)grupos.forEach(g=>avisos.current.add(g));
+    if(!actor.current||!avisos.current.size){publicarAdiadas();return true;}
+    const editando=temEdicaoEmAndamento();
+    if(opening.current||busy.current||!forcar&&editando||document.visibilityState==='hidden'||!temConexao()){if(editando)publicarAdiadas();avisoTimer.current=setTimeout(processarAvisos,1500);return false;}
+    // SYNC-M6: groups without ids (or '*') keep the group/complete read; Metas
+    // with ids read only those goals. A failure puts every notice back.
+    const pendentes=new Map([...avisos.current].map(([g,ids])=>[g,ids&&new Set(ids)]));avisos.current.clear();
+    const deOutros=new Set(alheios.current);alheios.current.clear();
+    const plano=planejarAvisos(pendentes);
+    let ok=true;
+    if(plano.completo||plano.grupos.length)ok=await refresh({force:true,grupos:plano.completo?null:plano.grupos});
+    if(ok&&plano.registros.metas)ok=await refresh({force:true,metas:plano.registros.metas});
+    if(ok&&plano.registros.clientes)ok=await refresh({force:true,fichas:plano.registros.clientes});
+    if(!ok){for(const [g,ids] of pendentes)acumularAviso(avisos.current,g,ids&&[...ids]);deOutros.forEach(g=>alheios.current.add(g));}
+    publicarAdiadas();
     if(avisos.current.size)avisoTimer.current=setTimeout(processarAvisos,ok?500:10000);
+    return !!ok;
   };
-  const avisar=grupo=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}avisos.current.add(grupo||'*');if(grupo==='clientes'||!grupo){invalidarIndiceClientes();municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
+  const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo&&!(Date.now()-(enviosProprios.current.get(grupo)||0)<JANELA_PROPRIA_MS)){alheios.current.add(grupo);contadorAlheios.current++;}if(grupo==='clientes'||!grupo){invalidarIndiceClientes();if(!(grupo&&Array.isArray(registros)))municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
   const iniciarTempoReal=()=>{vivo.current?.fechar();vivo.current=conectarTempoReal({url:configERP.url,chave:configERP.chave,token:tokenTempoReal,alterou:avisar,estado:estadoDoTempoReal});};
   const conciliar=async(escolhas={})=>{
     const gen=generation.current,anterior=server.current;
@@ -364,7 +384,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     baseCompletaEm.current=0;completaIniciadaEm.current=0;leituraPassagem.current=null;
     setAvisoExportacao('');
     rejeitarConfirmacoes('A sessão foi reaberta antes da confirmação. Confira a sincronização do rascunho.','SESSAO_ALTERADA');
-    vivo.current?.fechar();clearTimeout(avisoTimer.current);avisoTimer.current=null;avisos.current.clear();
+    vivo.current?.fechar();clearTimeout(avisoTimer.current);avisoTimer.current=null;avisos.current.clear();alheios.current.clear();publicarAdiadas();
     diario.current?.fechar();diario.current=null;setFalhasAtualizacao([]);actor.current=user;generation.current++;server.current=null;municipioAtivo.current=null;desatualizados.current.clear();municipios.current=new Set();setSummaryReady(false);setSummaryError('');opening.current=true;setStatus('Carregando municípios…');setError('');setStatusExportacao('');setAvisoExportacao('');
     const gen=generation.current;busy.current=false;clearTimeout(timer.current);attempt.current=null;revisao.current=null;pending.current=false;current.current=null;municipalityLoads.current.clear();
     try {
@@ -486,6 +506,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const gen=generation.current;gravacoesLocais.current++;
       // "Guardadas neste aparelho" only after the IndexedDB write resolves.
       let gravacao;try{gravacao=diario.current.adicionar(antes,next,selecionarArquivosDaEdicao(extrairIntencao(antes,next),capturarArquivos()));}catch(e){gravacoesLocais.current--;throw e;}
+      ultimaGravacaoLocal.current=Promise.resolve(gravacao).then(()=>true,()=>false);
       Promise.resolve(gravacao).then(()=>{gravacoesLocais.current--;if(gen===generation.current&&!gravacoesLocais.current)setStatus(s=>s==='Guardando alterações neste aparelho…'?'Alterações guardadas neste aparelho; aguardando confirmação.':s);},
           e=>{gravacoesLocais.current--;if(gen===generation.current){setError('Não foi possível guardar a alteração. Baixe uma cópia antes de sair.');setStatus('Alteração ainda não persistida');rejeitarConfirmacoes(e.message,'PERSISTENCIA_LOCAL',e);}});
     }
@@ -493,7 +514,10 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     clearTimeout(timer.current);timer.current=setTimeout(flush,250);
   };
   const mutateConfirmed=async(fn,entry,{permitirOffline=false,retomarTransporteCadastro=false}={})=>{
-    if(!current.current||!server.current||!actor.current||!temSessao())throw erroConfirmacao('Entre em uma sessão conectada para salvar.','SESSAO_ENCERRADA');
+    // SYNC-M11: forms that accept offline saving (permitirOffline) also queue
+    // without a session (offline login); the queue sends after a connected login.
+    const semSessaoAceita=()=>permitirOffline&&usarDiario;
+    if(!current.current||!server.current||!actor.current||!temSessao()&&!semSessaoAceita())throw erroConfirmacao('Entre em uma sessão conectada para salvar.','SESSAO_ENCERRADA');
     if(!permitirOffline&&!temConexao())throw erroConfirmacao('Conecte-se para salvar. O texto digitado deve permanecer aberto para tentar novamente.','SEM_CONEXAO');
     if(revisao.current)throw erroConfirmacao('Revise as alterações concorrentes antes de salvar.','CONFLITO_EDICAO');
     const antes=copy(current.current);
@@ -507,8 +531,20 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       catch(e) { throw Object.assign(erroConfirmacao(e.message,e.code||"VALIDACAO_LOCAL",e),{naoEnviada:true}); }
     },identificada);
     const primeira=jaAplicada?null:confirmacoes.current.aguardar(identificada.id,antes,current.current);
+    const gravada=jaAplicada||!usarDiario?null:ultimaGravacaoLocal.current;
     const acompanhar=async(repetir=false)=>{
       try{
+        // SYNC-M10/M11: without connection or session nothing confirms now. Once
+        // the intention is durable in the queue, report background work at once
+        // instead of holding the form for the 45 s timeout; a failed local write
+        // still surfaces through the pending confirmation (PERSISTENCIA_LOCAL).
+        // Resuming the same request still requires a session and a connection.
+        if(!repetir&&gen===generation.current&&actor.current&&primeira&&gravada&&semSessaoAceita()&&(!temSessao()||!temConexao())){
+          if(!await gravada)return await primeira;
+          primeira.catch(()=>{});
+          throw Object.assign(erroConfirmacao(MENSAGEM_SEGUNDO_PLANO,'CONFIRMACAO_SEGUNDO_PLANO'),{segundoPlano:true});
+        }
+        if(repetir&&gen===generation.current&&semSessaoAceita()&&!temSessao())throw erroConfirmacao('Entre conectado nesta conta para enviar. A alteração continua guardada neste aparelho.','SESSAO_ENCERRADA');
         if(gen!==generation.current||!actor.current||!temSessao())throw erroConfirmacao('A sessão mudou. Reabra o registro para conferir a gravação.','SESSAO_ALTERADA');
         if(repetir&&!confirmacoes.current.confirmada(identificada.id)){
           if(!temConexao())throw erroConfirmacao('Sem conexão para confirmar a tentativa anterior. O rascunho continua preservado.','SEM_CONEXAO');
@@ -530,14 +566,24 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     };
     return acompanhar(jaAplicada);
   };
-  const refresh=async({force=false,manual=false,grupos=null}={})=>{
+  const refresh=async({force=false,manual=false,grupos=null,metas=null,fichas=null}={})=>{
+    // SYNC-M6: notified goals are read by scope only over a recent complete
+    // base (the same rule as the queue's preparation); otherwise the group.
+    const escopo=metas&&usarDiario&&baseCompleta(server.current?.base)&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS?escopoDasMetas(metas,server.current.db.metas):null;
+    if(metas&&!escopo)grupos=['metas'];
+    // SYNC-C7: an edited existing file is reread alone (lerFichaCliente).
+    if(fichas&&!usarDiario)grupos=['clientes'];
     if(usarDiario){
       if(!actor.current||opening.current||busy.current||!server.current||!temSessao()||!temConexao())return false;
       busy.current=true;const gen=generation.current;
       try{
         await diario.current.atualizar();conferirGeracao(gen);
-        const base=await carregarBase(server.current.db,grupos);conferirGeracao(gen);
-        const clientes=await hidratarFichasDiario(base,edicoesDiario(),gen,{isolarFalhas:true});
+        const alvo=fichas?fichasDoAviso(fichas,server.current.db.processos):null;
+        if(alvo&&!alvo.length)return true;
+        let base;
+        if(alvo){base=structuredClone(server.current.base);await atualizarFichas(base,alvo,lerFichaCliente,{isolarFalhas:true,anterior:server.current.base});conferirGeracao(gen);}
+        else{base=await carregarBase(server.current.db,grupos,{escopo});conferirGeracao(gen);}
+        const clientes=[...(alvo||[]),...await hidratarFichasDiario(base,edicoesDiario(),gen,{isolarFalhas:true})];
         const state=filtrarFichasDiario(projetarRemoto(base,server.current.db),clientes);
         server.current=state;publish(diario.current.materializar(state.db));await saveDraft();conferirGeracao(gen);setError('');return true;
       }
@@ -583,7 +629,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(manual)invalidarIndiceClientes();
     return true;
   };
-  const close=()=>{baseCompletaEm.current=0;completaIniciadaEm.current=0;leituraPassagem.current=null;setAvisoSessao('');rejeitarConfirmacoes('A sessão terminou antes da confirmação. O rascunho permanece preservado.','SESSAO_ENCERRADA');vivo.current?.fechar();vivo.current=null;clearTimeout(avisoTimer.current);avisoTimer.current=null;avisos.current.clear();saveDraft().catch(()=>{});generation.current++;busy.current=false;opening.current=false;clearTimeout(timer.current);fecharArquivos();summaryJob.current=null;municipalityLoads.current.clear();actor.current=null;diario.current?.fechar();diario.current=null;setFalhasAtualizacao([]);setPendencias([]);setPreviaPendencia(null);server.current=null;current.current=null;pending.current=false;revisao.current=null;setConflitos([]);retentativas.current=0;definirSessao(null);setStatus('');setError('');setAvisoExportacao('');setStatusExportacao('');};
+  const close=()=>{baseCompletaEm.current=0;completaIniciadaEm.current=0;leituraPassagem.current=null;setAvisoSessao('');rejeitarConfirmacoes('A sessão terminou antes da confirmação. O rascunho permanece preservado.','SESSAO_ENCERRADA');vivo.current?.fechar();vivo.current=null;clearTimeout(avisoTimer.current);avisoTimer.current=null;avisos.current.clear();alheios.current.clear();publicarAdiadas();saveDraft().catch(()=>{});generation.current++;busy.current=false;opening.current=false;clearTimeout(timer.current);fecharArquivos();summaryJob.current=null;municipalityLoads.current.clear();actor.current=null;diario.current?.fechar();diario.current=null;setFalhasAtualizacao([]);setPendencias([]);setPreviaPendencia(null);server.current=null;current.current=null;pending.current=false;revisao.current=null;setConflitos([]);retentativas.current=0;definirSessao(null);setStatus('');setError('');setAvisoExportacao('');setStatusExportacao('');};
   const reopen=async()=>{
     setAvisoExportacao('');setStatusExportacao('');
     const gen=generation.current;
@@ -619,6 +665,18 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     }catch(e){if(gen===generation.current)setError('Não foi possível exportar somente as pendências. O diário permanece intacto.');}
   };
   useEffect(()=>{
+    // A queue pass or opening may be running: wait a few seconds for it.
+    // SYNC-C8: an open file with a draft is compared with the server without
+    // replacing the screen. A queued edit of this file means the difference
+    // may be this device's own write: say nothing.
+    const conferirFicha=async ficha=>{
+      if(!ficha||!server.current||!temSessao()||!temConexao())return false;
+      const propria=(diario.current?.itens()||[]).some(i=>!['confirmado','substituido','dispensado'].includes(i.estado)&&(i.original?.intencao?.edicoes||[]).some(e=>e.colecao==='processos'&&e.id===ficha.id));
+      if(propria)return false;
+      const gen=generation.current,base=server.current.base,carga=await lerFichaCliente(ficha,{permitirAusente:true});
+      return gen===generation.current&&base===server.current?.base&&fichaMudouNoServidor(base,carga,ficha);
+    };
+    registrarAdiadas({conferirFicha,aplicar:async()=>{for(let i=0;i<20&&(busy.current||opening.current);i++)await new Promise(r=>setTimeout(r,250));return processarAvisos({forcar:true});}});
     // C5: transient/session items become eligible again on these signals; the
     // queue (retomarTransitorias, A1) never touches items that need review.
     const sessaoInvalida=()=>typeof sessaoCompartilhada.estadoSessao==='function'&&sessaoCompartilhada.estadoSessao()==='invalida';
@@ -665,7 +723,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     window.addEventListener('integracao:arquivo-pendente',filePending);
     window.addEventListener('integracao:sessao',sessao);
     window.addEventListener('integracao:conexao',online);window.addEventListener('online',online);window.addEventListener('offline',online);window.addEventListener('focus',foco);window.addEventListener('visibilitychange',foco);
-    return()=>{clearTimeout(releituraTimer);observador?.disconnect();window.removeEventListener('focusout',retomarReleitura);generation.current++;diario.current?.fechar();rejeitarConfirmacoes('A tela de sincronização foi encerrada antes da confirmação.','TELA_ENCERRADA');vivo.current?.fechar();clearTimeout(avisoTimer.current);window.removeEventListener('offline',online);window.removeEventListener('visibilitychange',foco);window.removeEventListener('beforeunload',protegerSaida);clearInterval(tick);clearTimeout(timer.current);window.removeEventListener('integracao:arquivo-pendente',filePending);window.removeEventListener('integracao:sessao',sessao);window.removeEventListener('integracao:conexao',online);window.removeEventListener('online',online);window.removeEventListener('focus',foco);};
+    return()=>{registrarAdiadas();definirAdiadas(null);clearTimeout(releituraTimer);observador?.disconnect();window.removeEventListener('focusout',retomarReleitura);generation.current++;diario.current?.fechar();rejeitarConfirmacoes('A tela de sincronização foi encerrada antes da confirmação.','TELA_ENCERRADA');vivo.current?.fechar();clearTimeout(avisoTimer.current);window.removeEventListener('offline',online);window.removeEventListener('visibilitychange',foco);window.removeEventListener('beforeunload',protegerSaida);clearInterval(tick);clearTimeout(timer.current);window.removeEventListener('integracao:arquivo-pendente',filePending);window.removeEventListener('integracao:sessao',sessao);window.removeEventListener('integracao:conexao',online);window.removeEventListener('online',online);window.removeEventListener('focus',foco);};
   },[]);
   const abrirPendencia=async id=>{const gen=generation.current;try{const previa=await diario.current.previa(id);conferirGeracao(gen);setPreviaPendencia(previa);}catch(e){if(gen===generation.current)setError(e.message);}};
   const resolverPendencia=async escolhas=>{const gen=generation.current;try{await diario.current.resolver(previaPendencia.id,escolhas);conferirGeracao(gen);setPreviaPendencia(null);await flush();}catch(e){if(gen===generation.current)setError(e.message);}};

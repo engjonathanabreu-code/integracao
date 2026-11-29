@@ -7,6 +7,9 @@ import {orientacaoPendencia,revisaoDeRecusa,classificarFalha,falhaPreparacaoSemE
 // dependency walk below keeps the grouping by root cause.
 import * as estadoSync from './estado-sincronizacao.js';
 import * as filaSync from './fila-intencoes.js';
+import {avisoAguardandoEnvio} from './aviso-aguardando-envio.js';
+import {temConexao} from './conexao-rede.js';
+import {temSessao} from './dados-compartilhados.js';
 const estados={persistencia_falhou:'Ainda não guardada — exporte antes de sair',legado_revisao:'Original preservado para revisão',pendente_local:'Guardada no aparelho',resultado_desconhecido:'Resultado desconhecido',confirmado_aguardando_leitura:'Confirmada; aguardando leitura',bloqueado_conflito:'Valores diferentes — revisar',bloqueado_validacao:'Campos ou vínculos — revisar',falha_transitoria:'Aguardando nova tentativa'};
 const motivos={RESPONSAVEL_INDISPONIVEL:'O responsável escolhido não está ativo no cadastro atual.',IDENTIDADE_OUTRA_META:'Um item pertence a outra meta. Preserve o histórico.',23503:'Uma referência está indisponível.',ARQUIVO_LOCAL_AUSENTE:'O arquivo original não está disponível neste aparelho.'};
 const rotulo=i=>{if(falhaPreparacaoSemEnvio(i))return 'Falhou antes de enviar';const categoria=i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;return categoria==='sessao'?'Sessão expirada — autenticar novamente':categoria==='permissao'?'Permissão insuficiente — solicitar revisão':estados[i.estado]||i.estado;};
@@ -41,6 +44,12 @@ function agruparPorCausa(itens){
  // A root that is itself listed keeps its position; a missing one is shown by its dependents.
  return [...grupos.values()].map(g=>({...g,listada:itens.includes(g.raiz)}));
 }
+// SYNC-C4: quem espera por um item (por exemplo, edições de um cadastro novo
+// recusado) não tem ação própria: a ação única fica no item que segura o grupo.
+export function textoCausaRaiz(raiz,n){
+ const quantas=n===1?'1 alteração seguinte aguarda':`${n} alterações seguintes aguardam`;
+ return requerRevisaoFila(raiz)?`${quantas} este item. Revise só este item para liberar ${n===1?'a seguinte':'todas'}; ${n===1?'ela continua guardada':'elas continuam guardadas'} neste aparelho.`:`${quantas} este item e ${n===1?'será enviada':'serão enviadas'} automaticamente depois dele.`;
+}
 function DetalhesValidacao({item}){
  const dados=detalhesValidacaoLocal(item);
  if(!dados)return null;
@@ -61,10 +70,12 @@ export default function PendenciasSincronizacao({sync}){
    <p>{raiz?'Esta alteração será enviada depois que a anterior for concluída. Ela continua guardada neste aparelho.':atraso?'A conexão com o servidor está instável. As tentativas continuam automaticamente; nenhuma ação é necessária.':indisponivel?'O registro foi apagado ou ficou sem permissão para esta conta. Na revisão você pode descartar esta alteração; para recriá-lo, cadastre o registro novamente. O original continua preservado.':orientacaoPendencia(i)}</p>
    {!raiz&&<DetalhesValidacao item={i}/>}
    <details><summary>Diagnóstico desta alteração</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(sync.diagnosticarPendencia?.(i.id)||diagnosticoOperacao(i),null,2)}</pre><p>A propagação para outros aparelhos exige observação na outra sessão.</p></details>
-   {!atraso&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.abrirPendencia(i.id))}>Revisar esta alteração</button>}</>;
+   {!atraso&&!raiz&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.abrirPendencia(i.id))}>Revisar esta alteração</button>}</>;
  };
  if(!sync.pendencias?.length&&!p&&!sync.falhasAtualizacao?.length)return null;
+ const aguardandoEnvio=avisoAguardandoEnvio(sync.pendencias,{online:temConexao(),sessao:temSessao()});
  return <section style={{padding:'8px 18px'}} aria-label="Sincronização de alterações">
+  {aguardandoEnvio&&<p role="status" style={{margin:'0 0 6px',fontSize:13}}>{aguardandoEnvio}</p>}
   {sync.pendencias?.some(requerRevisaoFila)&&!sync.erroGlobal&&<div className="topo-acoes" aria-label="Ações da fila">
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.flush)}>Retomar tentativas automáticas</button>
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.reopen)}>Baixar cópia completa de recuperação</button>
@@ -76,6 +87,7 @@ export default function PendenciasSincronizacao({sync}){
    <p>Este arquivo local inclui apenas mudanças em aberto e referências dos arquivos pendentes, sem fotos, documentos ou dados de contexto. Para resgatar o contexto e os anexos, use a cópia completa de recuperação separada.</p></>}
 
   <ul>{agruparPorCausa(sync.pendencias||[]).map(({raiz,dependentes,listada})=><li key={raiz.id}>{listada?item(raiz):<span>{tituloPendencia(raiz)}</span>}
+   {dependentes.length>0&&<p role="note">{textoCausaRaiz(raiz,dependentes.length)}</p>}
    {dependentes.length>0&&<ul aria-label={`Aguardando ${tituloPendencia(raiz)}`}>{dependentes.map(i=><li key={i.id}>{item(i,raiz)}</li>)}</ul>}</li>)}</ul>
   {p&&<section aria-label="Prévia da recuperação"><strong>Revisão: {p.item.original.modulo}</strong>
    <p>Pedido {p.id.slice(0,8)}. {orientacaoPendencia(p.item)}</p>

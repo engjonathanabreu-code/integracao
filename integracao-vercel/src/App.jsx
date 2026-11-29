@@ -135,6 +135,9 @@ import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
+import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
+import {contarPendenciasPorConta,textoPendenciasLogin,textoSairComPendencias} from './pendencias-por-conta.js';
+import {useAtualizacoesAdiadas,aplicarAdiadas,adiadaParaMeta,camposMetaAlterados,listaEmPortugues,adiadaParaFicha,conferirFichaNoServidor} from './atualizacoes-adiadas.js';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
 import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
@@ -4702,6 +4705,18 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [erroCadastro, setErroCadastro] = useState("");
   const [faltandoCadastro, setFaltandoCadastro] = useState([]);
   const envioSituacao = useConfirmacaoEdicao(mutar, setToast);
+  // SYNC-C8: com rascunho aberto a tela não é trocada; a cada aviso adiado de
+  // colega que pode ser desta ficha, confere só ela no servidor e avisa.
+  const adiadas = useAtualizacoesAdiadas();
+  const [alteradaFora, setAlteradaFora] = useState(false);
+  const rascunhoAberto = !!p && !!rascunho && camposAlteradosFicha(rascunho, baseFormulario.current).length > 0;
+  useEffect(() => {
+    if (!rascunhoAberto) { setAlteradaFora(false); return undefined; }
+    if (AMBIENTE.DEMO || alteradaFora || !adiadaParaFicha(adiadas, p)) return undefined;
+    let vivo = true;
+    conferirFichaNoServidor(p).then((mudou) => { if (vivo && mudou) setAlteradaFora(true); });
+    return () => { vivo = false; };
+  }, [adiadas.contador, rascunhoAberto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4885,6 +4900,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
           <div className="flex flex-wrap items-center justify-between gap-2" style={{ maxWidth: 1320, margin: "0 auto", padding: "12px 26px" }}>
             <span role="status">{confirmandoCadastro ? "Aguardando confirmação do cadastro…" : tentativaCadastro.current ? "Confirmação do cadastro pendente" : `${alterados.length} ${alterados.length === 1 ? "alteração não salva" : "alterações não salvas"} no cadastro`}</span>
             {erroCadastro && <span role="alert">{erroCadastro}</span>}
+            {alteradaFora && !tentativaCadastro.current && <span role="status">Outra pessoa alterou esta ficha enquanto você editava. Ao salvar, campos diferentes são combinados; se a mesma informação mudou dos dois lados, a alteração vai para Pendências para você escolher.</span>}
             <div className="flex gap-2">
               <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); } })}>Descartar</button>
               <button className="btn btn-primario" style={{ background: "var(--primary-3)", borderColor: "var(--primary-3)" }} disabled={confirmandoCadastro || (tentativaCadastro.current ? !tentativaCadastro.current.podeRetentar() : !sujo)} onClick={salvar}><Check size={16} />{confirmandoCadastro ? "Confirmando…" : tentativaCadastro.current ? "Confirmar mesmo pedido" : "Salvar alterações"}</button>
@@ -6002,7 +6018,7 @@ async function entrarPeloERP(email, senha) {
   };
 }
 
-function Login({ usuarios, onEntrar, aviso, progresso }) {
+function Login({ usuarios, onEntrar, aviso, progresso, guardadas }) {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -6038,6 +6054,7 @@ function Login({ usuarios, onEntrar, aviso, progresso }) {
       <div className="login-cartao">
         <h1 style={{ display: "flex", justifyContent: "center", margin: "0 0 28px" }}><LogoIntegracao tamanho={60} texto={27} /></h1>
         {aviso && <div className="login-aviso" role="alert"><Lock size={13} />{aviso}</div>}
+        {guardadas && <div className="login-aviso" role="status"><CloudUpload size={13} />{guardadas}</div>}
         <div onKeyDown={aoTeclar}>
           <label className="login-rot" htmlFor="login-email">E-mail</label>
           <input id="login-email" className="login-inp" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErro(""); }} />
@@ -10920,7 +10937,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         const outros = m.responsaveis.filter((id) => id !== usuario.id);
         if (outros.length) novaNotificacao(d, { titulo: `Nova meta: ${m.titulo}`, texto: `${usuario.nome} atribuiu a você. Semana de ${dataBR(m.semana_inicio)}${m.prazo ? `, prazo ${dataBR(m.prazo)}` : ""}.`, rota: { pag: "metas" }, usuarios: outros });
         return d;
-      }, "Meta criada", { id: idOperacaoMeta.current, detalhe: `${m.titulo}, ${rotuloAssociacao(db, m)}` }));
+      }, "Meta criada", { id: idOperacaoMeta.current, detalhe: `${m.titulo}, ${rotuloAssociacao(db, m)}` }, { permitirOffline: true }));
       await confirmarCriacao();
       return;
     } else {
@@ -11066,8 +11083,26 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
   const [relatorioIA, setRelatorioIA] = useState(false);
   const entradaArquivo = useRef(null);
   const envio = useConfirmacaoEdicao(mutar, setToast);
+  // EDI-M5: com aviso adiado desta meta, Editar primeiro carrega a versão atual
+  // (nenhum formulário está aberto ainda) e, se ela mudou, mostra o que mudou.
+  const adiadas = useAtualizacoesAdiadas();
+  const [mudancaMeta, setMudancaMeta] = useState(null), [carregandoVersao, setCarregandoVersao] = useState(false), [versaoCarregada, setVersaoCarregada] = useState(0);
+  const versaoVista = useRef(null);
+  useEffect(() => {
+    if (!versaoVista.current) return;
+    const { antes, carregada } = versaoVista.current; versaoVista.current = null;
+    const campos = carregada ? camposMetaAlterados(antes, (db.metas || []).find((x) => x.id === metaId)) : [];
+    if (carregada && !campos.length) { onEditar(); return; }
+    setMudancaMeta(campos);
+  }, [versaoCarregada]); // eslint-disable-line react-hooks/exhaustive-deps
   const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || motivoRecusa) && "rascunho"))) onFechar(); };
   const m = (db.metas || []).find((x) => x.id === metaId);
+  const editar = async () => {
+    if (AMBIENTE.DEMO || mudancaMeta || !adiadaParaMeta(adiadas, metaId)) { onEditar(); return; }
+    const antes = clone(m); setCarregandoVersao(true);
+    const carregada = await aplicarAdiadas();
+    setCarregandoVersao(false); versaoVista.current = { antes, carregada }; setVersaoCarregada((n) => n + 1);
+  };
   if (!m) return null;
   const gerencia = gerenciaMetas(usuario);
   const colabora = podeColaborarMeta(m, usuario);
@@ -11124,8 +11159,9 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     : vePendenteAprovacao(m) && respMeta(m, usuario) ? <Tag tipo="pend">Aguardando aprovação</Tag> : null;
   return (
     <Modal titulo={m.titulo} largura={680} onFechar={fechar}
-      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{gerencia && <button className="btn" disabled={envio.bloqueada} onClick={onEditar}><Pencil size={15} />Editar</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
+      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{gerencia && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
       <EstadoConfirmacaoEdicao envio={envio} />
+      {mudancaMeta && <div role="status" style={{ marginBottom: 12 }}><Aviso tipo="info">{mudancaMeta.length ? `Outra pessoa alterou esta meta enquanto você a via (${listaEmPortugues(mudancaMeta)}). Os dados desta janela já são os atuais; toque em Editar para continuar.` : "Outra pessoa alterou Metas enquanto esta janela estava aberta, e a versão atual ainda não pôde ser carregada. Feche e abra a meta de novo antes de editar, ou toque em Editar para continuar assim mesmo."}</Aviso></div>}
       {recusando && <section className="bloco-modal" aria-label="Recusar conclusão">
         <label className="rot" htmlFor="motivo-recusa-meta">Motivo da recusa</label>
         <textarea id="motivo-recusa-meta" className="inp" rows={3} autoFocus value={motivoRecusa} onChange={e=>setMotivoRecusa(e.target.value)} />
@@ -12831,6 +12867,14 @@ export default function App() {
     return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); };
   }, [usuarioId]); // eslint-disable-line
 
+  // SYNC-M8: na tela de entrada, quantas alterações cada conta guarda aqui.
+  const [guardadasLogin, setGuardadasLogin] = useState("");
+  useEffect(() => {
+    if (AMBIENTE.DEMO || usuarioId || !db) return undefined;
+    let vivo = true;
+    contarPendenciasPorConta().then((contas) => { if (vivo) setGuardadasLogin(textoPendenciasLogin(contas, db.usuarios)); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [usuarioId, !db]); // eslint-disable-line react-hooks/exhaustive-deps
   useAvisosMetasVencidas({ db, usuario, mutar, pronto: AMBIENTE.DEMO || (compartilhado.ready() && compartilhado.summaryReady && navigator.onLine !== false) });
 
   mutar.confirmado = (fn,acao,extra={},opcoes) => {
@@ -12885,6 +12929,8 @@ export default function App() {
   const sair = async () => {
     if (!confirmarSaidaEdicao(estadoEdicaoAtual())) return;
     if(compartilhado.pendencias?.some(i=>i.estado==='persistencia_falhou')&&!window.confirm("Há alterações que o navegador não conseguiu guardar. Baixe uma cópia em Pendências antes de sair. Sair mesmo assim?"))return;
+    const naoEnviadas=(compartilhado.pendencias||[]).filter(i=>i.estado!=='persistencia_falhou').length;
+    if(naoEnviadas&&!AMBIENTE.DEMO&&!window.confirm(textoSairComPendencias(naoEnviadas)))return;
     if(document.querySelector('.obs-doc[data-edicao-pendente="true"]')&&!window.confirm("Há uma observação não salva. Sair do sistema e descartar o texto?"))return;
     let falhaRegistro=false;
     if(!AMBIENTE.DEMO && temSessao()) {try{await registrarAcesso("logout","manual");}catch{falhaRegistro=true;}}
@@ -12927,7 +12973,7 @@ export default function App() {
   const comercial = useComercialOffline({ db, usuario, mutar, setToast, carregarMunicipio });
   if (db) sincronizarTiposDocumento([...(db.tiposDocumento||[]),...Object.values(db.ajustesMunicipio||{}).flatMap(a=>a?.tiposDocumento||[])]);
   if (!db) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><style>{CSS}{UI_GUIDE_CSS}</style><Loader2 size={18} className="girando" />Carregando</div>;
-  if (!usuario) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`}><style>{CSS}{UI_GUIDE_CSS}</style><Login usuarios={db.usuarios} onEntrar={entrar} aviso={aviso} progresso={compartilhado.status} /></div>;
+  if (!usuario) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`}><style>{CSS}{UI_GUIDE_CSS}</style><Login usuarios={db.usuarios} onEntrar={entrar} aviso={aviso} progresso={compartilhado.status} guardadas={guardadasLogin} /></div>;
 
   const perm = permissoes(usuario);
   const naHierarquia = ["municipios", "municipio", "remessa", "nucleo", "processo", "campo", "prf"].includes(rota.pag);
@@ -13066,6 +13112,7 @@ export default function App() {
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
+      {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}
     </div>
   );
 }
