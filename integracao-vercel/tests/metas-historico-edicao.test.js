@@ -23,7 +23,12 @@ test('COD-M6: descreve cada campo gravado com o valor gravado',()=>{
 test('COD-M6: a edição da meta monta o histórico a partir dos campos gravados',()=>{
  const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
  const modal=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
- assert.match(modal,/const mud = resumoEdicaoMeta\(alterado, base, dataBR, checklistAlterado\);/);
+ // Integração onda 2: o histórico detalhado (EDI-M4, de X para Y) fica limitado aos campos
+ // gravados (campos: alterado) e recebe de resumoEdicaoMeta o que ele não descreve.
+ assert.match(modal,/const opcoesMudanca = \{ campos: alterado,/);
+ assert.match(modal,/const extrasMud = resumoEdicaoMeta\(alterado, base, dataBR, checklistAlterado\)/);
+ assert.match(modal,/mud\.push\(\.\.\.extrasMud\);/);
+ assert.match(modal,/const mudQ = \[\.\.\.descreverMudancasMeta\(antesQ, base, opcoesMudanca\), \.\.\.extrasMud\];/);
  assert.doesNotMatch(modal,/f\.status !== meta\.status/);
- assert.ok(modal.indexOf('const alterado = camposAlterados(inicial, base);')<modal.indexOf('const mud = resumoEdicaoMeta('));
+ assert.ok(modal.indexOf('const alterado = camposAlterados(inicial, base);')<modal.indexOf('const extrasMud = resumoEdicaoMeta('));
 });

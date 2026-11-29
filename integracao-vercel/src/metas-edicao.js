@@ -1,0 +1,80 @@
+// Regras puras da edição de meta (formulário Editar meta).
+
+/* ---------- EDI-M3: desmarcar "Esta meta é uma devolutiva" ---------- */
+// Campos de controle acrescentados ao guardar; não fazem parte da devolutiva.
+const CONTROLE_GUARDADA = ['guardadaEm', 'guardadaPor', 'guardadaPorId'];
+
+const temConteudo = devolutiva => !!devolutiva && typeof devolutiva === 'object' && Object.keys(devolutiva).length > 0;
+
+// Pergunta (formato do ModalConfirmar) antes de desmarcar a devolutiva de uma
+// meta já gravada. Meta nova ou sem dados de devolutiva: nada a perguntar.
+export function confirmacaoDesmarcarDevolutiva(meta) {
+  if (!temConteudo(meta?.devolutiva)) return null;
+  const analise = meta.devolutiva.analiseIA ? 'a análise da IA, os itens apontados' : 'os dados';
+  return {
+    titulo: 'Desmarcar a devolutiva?',
+    texto: `Ao salvar, ${analise} e as datas da devolutiva deixam de aparecer nesta meta. Nada é apagado: os dados ficam guardados e voltam se a opção for marcada de novo. Os arquivos anexados continuam na meta.`,
+    rotuloBotao: 'Desmarcar devolutiva',
+  };
+}
+
+// Devolutiva que volta ao marcar de novo a opção: a atual ou a guardada, sem os campos de controle.
+export function devolutivaRestaurada(meta) {
+  if (temConteudo(meta?.devolutiva)) return meta.devolutiva;
+  const guardada = meta?.devolutivaGuardada;
+  if (!temConteudo(guardada)) return null;
+  const copia = { ...guardada };
+  for (const k of CONTROLE_GUARDADA) delete copia[k];
+  return copia;
+}
+
+// Aplica na meta (dentro da mutação) a devolutiva do formulário. Ao desmarcar,
+// a devolutiva gravada vai para devolutivaGuardada em vez de ser descartada; ao
+// marcar de novo, a guarda é limpa porque os dados voltaram para devolutiva.
+// Devolve 'guardada', 'restaurada' ou '' para o histórico.
+export function aplicarDevolutivaEditada(meta, devolutiva, usuario, agora) {
+  const anterior = meta.devolutiva;
+  meta.devolutiva = devolutiva;
+  if (!devolutiva && temConteudo(anterior)) {
+    meta.devolutivaGuardada = { ...anterior, guardadaEm: agora, guardadaPor: usuario?.nome || '', guardadaPorId: usuario?.id || '' };
+    return 'guardada';
+  }
+  if (devolutiva && meta.devolutivaGuardada) {
+    meta.devolutivaGuardada = null;
+    return 'restaurada';
+  }
+  return '';
+}
+
+/* ---------- EDI-M4: histórico com o valor anterior e o novo ---------- */
+const LIMITE_TEXTO = 80;
+const dataBR = iso => (/^\d{4}-\d{2}-\d{2}/.test(String(iso || '')) ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+const resumir = texto => {
+  const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > LIMITE_TEXTO ? `${t.slice(0, LIMITE_TEXTO - 1).trimEnd()}…` : t;
+};
+const entreAspas = (texto, vazio) => (resumir(texto) ? `"${resumir(texto)}"` : vazio);
+const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// Lista "campo: de X para Y" para cada campo que mudou entre `antes` e `depois`
+// (objetos no formato da meta). `campos`, quando informado, limita a conferência
+// aos campos que o formulário alterou. `nomeUsuario` traduz ids de responsáveis
+// e `rotuloAssociacao` descreve o item associado.
+export function descreverMudancasMeta(antes = {}, depois = {}, { campos, nomeUsuario = id => id, rotuloAssociacao } = {}) {
+  const mudou = k => (!campos || campos[k]) && !igual(antes[k], depois[k]);
+  const linhas = [];
+  const de = (rotulo, a, b) => linhas.push(`${rotulo}: de ${a} para ${b}`);
+  if (mudou('titulo')) de('título', entreAspas(antes.titulo, 'sem título'), entreAspas(depois.titulo, 'sem título'));
+  if (mudou('status')) de('status', antes.status || 'sem status', depois.status || 'sem status');
+  if (mudou('prazo')) de('prazo', dataBR(antes.prazo) || 'sem prazo', dataBR(depois.prazo) || 'sem prazo');
+  if (mudou('semana_inicio')) de('semana', dataBR(antes.semana_inicio) || 'sem semana', dataBR(depois.semana_inicio) || 'sem semana');
+  if (mudou('setor')) de('setor', antes.setor || 'sem setor', depois.setor || 'sem setor');
+  if (mudou('responsaveis')) {
+    const nomes = lista => (lista || []).map(nomeUsuario).filter(Boolean).join(', ') || 'ninguém';
+    de('responsáveis', nomes(antes.responsaveis), nomes(depois.responsaveis));
+  }
+  if (rotuloAssociacao && (mudou('associacao_tipo') || mudou('associacao_id'))) de('associação', rotuloAssociacao(antes) || 'avulsa', rotuloAssociacao(depois) || 'avulsa');
+  if (mudou('observacoes')) de('observações', entreAspas(antes.observacoes, 'em branco'), entreAspas(depois.observacoes, 'em branco'));
+  if (mudou('devolutiva') && !antes.devolutiva !== !depois.devolutiva) linhas.push(depois.devolutiva ? 'marcada como devolutiva' : 'deixou de ser devolutiva (dados guardados)');
+  return linhas;
+}

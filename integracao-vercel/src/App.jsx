@@ -20,7 +20,7 @@ import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo
 import {ativosPorChave,recorteCarregado} from './resumo-detalhes-clientes.js';
 import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
-import {camposAlteradosFicha} from './ficha-alteracoes.js';
+import {camposAlteradosFicha,achatar} from './ficha-alteracoes.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
 import ArquivoMetas from './ArquivoMetas.jsx';
@@ -133,6 +133,11 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta } from './metas-edicao.js';
+import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
+import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
+import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
+import { outrosComDocumento, registrosLocais, consultarDocumentoNoServidor, confirmacaoDocumentoRepetido, descreverCadastros } from './documento-repetido.js';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
@@ -2439,6 +2444,7 @@ function ListaHistorico({ itens, vazio }) {
           <span style={{ color: "var(--muted)", fontSize: 13 }}>{dataHoraBR(a.data)}</span>
           <span>
             <strong style={{ fontWeight: 650 }}>{a.acao}</strong>{a.detalhe ? <span style={{ color: "var(--muted)" }}>. {a.detalhe}</span> : null}
+            {Array.isArray(a.alteracoes) && a.alteracoes.length > 0 && <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 13, color: "var(--muted)", overflowWrap: "anywhere" }}>{a.alteracoes.map((x, i) => <li key={i}>{textoAlteracao(x)}</li>)}</ul>}
             <span style={{ display: "block", fontSize: 12.5, color: "var(--muted)" }}>{a.usuario}{a.papel ? `, ${a.papel}` : ""}</span>
           </span>
         </li>
@@ -2632,7 +2638,19 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
   if (!idMorador.current) { idMorador.current = uid("p"); idOperacaoMorador.current = uid("a"); }
   const perm = permissoes(usuario);
 
-  const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup }, db.processos, (db._baseArquivo || db).processos);
+  // COD-C4: o mesmo CPF em outra remessa ou município (índice completo, consulta pontual no servidor).
+  const [docRepetido, setDocRepetido] = useState({ cpf: "", outros: [], conferindo: false });
+  const [confirmaDocRepetido, setConfirmaDocRepetido] = useState(false);
+  useEffect(() => {
+    const d = so(cpf); setConfirmaDocRepetido(false);
+    if (!cpfValido(cpf)) { setDocRepetido({ cpf: d, outros: [], conferindo: false }); return undefined; }
+    let vivo = true; setDocRepetido({ cpf: d, outros: [], conferindo: true });
+    const t = setTimeout(() => { procurarDocumentoRepetido(db, { id: idMorador.current }, d).then((outros) => { if (vivo) setDocRepetido({ cpf: d, outros, conferindo: false }); }); }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [cpf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const docAtual = docRepetido.cpf === so(cpf) ? docRepetido : { outros: [], conferindo: cpfValido(cpf) };
+  const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup, documentoRepetido: docAtual.outros.length, confirmaDocumentoRepetido: confirmaDocRepetido, conferindoDocumento: docAtual.conferindo }, db.processos, (db._baseArquivo || db).processos);
+  const docFora = cpfOk && !cpfDup ? docAtual.outros : [];
 
   if (!remessas.length) {
     return (
@@ -2800,6 +2818,12 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
               {onAdicionarUnidade && perm.criarMoradores && <button className="btn btn-sm btn-primario" onClick={() => onAdicionarUnidade(cpfDup)}><Plus size={14} />Adicionar unidade {cpfDup.codigo}{String.fromCharCode(65 + unidadesDe(cpfDup).length)}</button>}
               <label className="flex items-center gap-2" style={{ fontWeight: 500, color: "var(--text)" }}><input type="checkbox" checked={confirmaDup} onChange={(e) => setConfirmaDup(e.target.checked)} style={{ accentColor: "#0F5F5B" }} />Cadastrar como outro cliente mesmo assim</label>
             </div>
+          </div>
+        )}
+        {docFora.length > 0 && (
+          <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "10px 12px", whiteSpace: "normal", display: "block" }}>
+            <div style={{ marginBottom: 8 }}>Este CPF já está em {descreverCadastros(docFora, (o) => ondeCadastro(db, o))}. Se for outra unidade da mesma pessoa, abra o cadastro existente e adicione a unidade por lá.</div>
+            <label className="flex items-center gap-2" style={{ fontWeight: 500, color: "var(--text)" }}><input type="checkbox" checked={confirmaDocRepetido} onChange={(e) => setConfirmaDocRepetido(e.target.checked)} style={{ accentColor: "#0F5F5B" }} />Cadastrar como outro cliente mesmo assim</label>
           </div>
         )}
         {nomeDup && <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px", whiteSpace: "normal" }}><AlertTriangle size={14} />Já existe {nomeDup.codigo} com o mesmo nome nesta remessa. Confira antes de continuar.</div>}
@@ -3843,18 +3867,18 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
       {permitirPJ && <Campo form={form} rot="Tipo de pessoa" path={P("tipoPessoa")} opcoes={[{ v: "fisica", t: "Pessoa física" }, { v: "juridica", t: "Pessoa jurídica" }]} vazio="Pessoa física" dis={dis} />}
       {pj ? (
         <>
-          <Campo form={form} rot="Razão social" path={P("nome")} span={2} dis={dis} />
+          <Campo form={form} rot="Razão social" path={P("nome")} span={2} dis={dis} erro={papel === "requerente" ? campoFaltando(form, P("nome"), x.nome, MENSAGEM_NOME_FALTANDO) : ""} />
           <Campo form={form} rot="CNPJ" path={P("cnpj")} fmt={fmtCNPJ} im="numeric" dis={dis} erro={x.cnpj && !cnpjValido(x.cnpj) ? "CNPJ inválido. Confira os dígitos." : campoFaltando(form, P("cnpj"), x.cnpj)} />
           {campoCodigoMorador}
           <Campo form={form} rot="Representante legal" path={P("representante")} opcoes={representantes.length ? representantes : undefined} vazio="Escolha ou informe abaixo" span={representantes.length ? 1 : 2} dis={dis} ajuda={representantes.length ? "Um dos requerentes cadastrados nesta ficha." : "Nome de quem assina pela empresa. Cadastre a pessoa em Outros requerentes para ter a qualificação completa."} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} />
-          <Campo form={form} rot="E-mail" path={P("email")} tipo="email" dis={dis} />
+          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
+          <Campo form={form} rot="E-mail" path={P("email")} tipo="email" dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
           {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} />}
           {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} />}
         </>
       ) : (
         <>
-          <Campo form={form} rot="Nome completo" path={P("nome")} span={2} dis={dis} />
+          <Campo form={form} rot="Nome completo" path={P("nome")} span={2} dis={dis} erro={papel === "requerente" ? campoFaltando(form, P("nome"), x.nome, MENSAGEM_NOME_FALTANDO) : ""} />
           {papel === "conjuge" && <Campo form={form} rot="Cônjuge é beneficiário?" path={P("beneficiario")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} vazio="Sim (padrão do cadastro)" dis={dis} ajuda="Ao marcar Não, o cônjuge permanece cadastrado, mas sai da qualificação automática de beneficiários e das assinaturas de contrato e procuração. Confira anuência com o Jurídico e revise textos manuais ou modelos personalizados. Documentos já emitidos não são alterados." />}
           <Campo form={form} rot="Sexo" path={P("sexo")} opcoes={["Feminino", "Masculino"]} dis={dis} />
           <Campo form={form} rot="Nacionalidade" path={P("nacionalidade")} dis={dis} />
@@ -3875,9 +3899,9 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
           <Campo form={form} rot="Empregador" path={P("empregador")} dis={dis} />
           <Campo form={form} rot="Renda mensal (R$)" path={P("renda")} im="decimal" dis={dis} />
           <Campo form={form} rot="Pessoa com deficiência" path={P("deficiencia")} opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={dis} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} />
+          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
           <Campo form={form} rot="Tem WhatsApp?" path={P("whatsapp")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} dis={dis} />
-          <Campo form={form} rot="E-mail" path={P("email")} tipo="email" span={2} dis={dis} />
+          <Campo form={form} rot="E-mail" path={P("email")} tipo="email" span={2} dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
           {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} ajuda="Mesma lista usada no CRM da Integral." />}
           {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} ajuda="Será ligado à gestão de pagamentos." />}
         </>
@@ -4680,6 +4704,18 @@ function AbaObservacoesProcesso({ p, usuario, mutar, setToast, cancelado, pedido
   );
 }
 
+// CPF/CNPJ já usado em outro cadastro de qualquer remessa ou município: fichas carregadas e consulta pontual no servidor.
+// Sem conexão (ou demora acima de 8 s) fica só a conferência local, sem impedir o trabalho.
+async function procurarDocumentoRepetido(db, atual, documento) {
+  const locais = registrosLocais((db._baseArquivo || db).processos);
+  if (AMBIENTE.DEMO || !temSessao() || navigator.onLine === false) return outrosComDocumento(locais, atual, documento);
+  try {
+    const remotos = await Promise.race([consultarDocumentoNoServidor(documento, lerTabelaCompartilhada), new Promise((_, falhar) => setTimeout(() => falhar(new Error("tempo esgotado")), 8000))]);
+    return outrosComDocumento([...locais, ...remotos], atual, documento);
+  } catch { return outrosComDocumento(locais, atual, documento); }
+}
+const ondeCadastro = (db, o) => { const r = remessaDe(db, o.remessaId); return r ? nomeRemessa(db, r) : municipioDe(db, o.municipioId)?.nome || "outro município"; };
+
 function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInicial, pedidoAgente, recarregar }) {
   const p = db.processos.find((x) => x.id === processoId);
   const perm = permissoes(usuario);
@@ -4717,6 +4753,9 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     conferirFichaNoServidor(p).then((mudou) => { if (vivo && mudou) setAlteradaFora(true); });
     return () => { vivo = false; };
   }, [adiadas.contador, rascunhoAberto]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Conflito no mesmo campo: lista os campos e guarda, por campo, qual valor fica (meu ou o atual).
+  const [conflitosCadastro, setConflitosCadastro] = useState([]); const escolhasCadastro = useRef({});
+  const documentoConfirmado = useRef(""), conferindoDocumento = useRef(false);
 
   if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
@@ -4724,6 +4763,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const cancelado = !ativo(p);
   const defs = (db.campos?.lista || []).filter((c) => !campoConfrontante(c.id));
   const alterados = camposAlteradosFicha(rascunho, baseFormulario.current);
+  // EDI-C8: o histórico da ficha usa os valores achatados para gravar o anterior e o novo.
+  const planoAtual = achatar(rascunho); const planoSalvo = achatar(baseFormulario.current);
   const sujo = alterados.length > 0;
 
   const confirmarCadastro = async () => {
@@ -4738,13 +4779,15 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         baseFormulario.current = { ...extrair(ficha), codigo: ficha.codigo };
         setRascunho(baseFormulario.current);
       }
-      setIaPaths([]);
+      setIaPaths([]); escolhasCadastro.current = {}; setConflitosCadastro([]);
       setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
     } catch (e) {
       // Still queued and not in review: keep the same request, without an error.
       if (emSegundoPlano(e)) { setErroCadastro(""); setToast(MENSAGEM_SEGUNDO_PLANO); return; }
       const naoEnviada=tentativaCadastro.current.naoEnviada();
       if (naoEnviada) tentativaCadastro.current = null;
+      const conflitos = e?.conflitosFicha || e?.cause?.conflitosFicha;
+      if (conflitos?.length) { setConflitosCadastro(conflitos); setTimeout(() => document.querySelector(".conflitos-ficha")?.scrollIntoView?.({ block: "center" }), 0); }
       setErroCadastro(naoEnviada ? e.message : `${e.message} Confira Pendências de sincronização ou confirme este mesmo pedido.`);
     } finally {
       enviandoCadastro.current = false;
@@ -4755,6 +4798,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     if (enviandoCadastro.current) return;
     if (tentativaCadastro.current) return confirmarCadastro();
     const invalidos = [];
+    // O banco recusa cliente sem nome: avisar aqui em vez de virar pendência de sincronização.
+    if (!String(rascunho.requerente.nome || "").trim()) invalidos.push(ehPJ(rascunho.requerente) ? "Razão social do requerente, que é obrigatória" : "Nome do requerente, que é obrigatório");
     // Antes da etapa Contrato o cadastro ainda é comercial: o documento pode ficar em branco, mas, se informado, precisa ser válido.
     const documentoObrigatorio = exigeDocumentoCRM(rascunho.requerente.statusCRM);
     if (ehPJ(rascunho.requerente)) { if ((rascunho.requerente.cnpj || documentoObrigatorio) && !cnpjValido(rascunho.requerente.cnpj)) invalidos.push(rascunho.requerente.cnpj ? "CNPJ do requerente" : "CNPJ do requerente, que é obrigatório a partir da etapa Contrato"); }
@@ -4764,6 +4809,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     (rascunho.ocupantes || []).forEach((o) => { if (o.pessoa?.cpf && !cpfValido(o.pessoa.cpf)) invalidos.push(`CPF de ${o.pessoa.nome || "ocupante"}`); });
     if (rascunho.endereco.cep && so(rascunho.endereco.cep).length !== 8) invalidos.push("CEP da residência");
     if (rascunho.enderecoImovel?.cep && so(rascunho.enderecoImovel.cep).length !== 8) invalidos.push("CEP do imóvel");
+    // Nascimento no futuro, telefone com letras e e-mail malformado digitados nesta edição.
+    invalidos.push(...errosDigitacaoFicha(rascunho, baseFormulario.current, new Date().toISOString().slice(0, 10)));
     const avisoCadastro = avisoErrosCadastro(invalidos); setFaltandoCadastro(avisoCadastro.faltando);
     if (invalidos.length) { setErroCadastro(avisoCadastro.mensagem); if (aba !== "cadastro" && !observacaoPendente) setAba("cadastro"); setTimeout(() => irAoPrimeiroErro(document), 0); return; }
     const remessaNova = remessaDe(db, rascunho.remessaId);
@@ -4776,17 +4823,30 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       if (rascunho.codigo !== baseFormulario.current.codigo && (cancelado || !(perm.editarClientes || perm.cadastro))) throw new Error("Você não tem permissão para editar o código do morador.");
       alteracaoCodigo = resolverCodigoMorador({ atual: { ...p, codigo: baseFormulario.current.codigo }, rascunho, processos: (db._baseArquivo || db).processos });
     } catch (e) { setToast(e.message); return; }
+    // Documento do requerente digitado nesta edição e já usado em outro cadastro: confirmar antes de salvar.
+    const documentoDe = (x) => so(ehPJ(x?.requerente) ? x.requerente.cnpj : x?.requerente?.cpf);
+    const documentoNovo = documentoDe(rascunho);
+    if (documentoNovo && documentoNovo !== documentoDe(baseFormulario.current) && documentoConfirmado.current !== documentoNovo) {
+      if (conferindoDocumento.current) return;
+      conferindoDocumento.current = true;
+      let outros = [];
+      try { outros = await procurarDocumentoRepetido(db, p, documentoNovo); } finally { conferindoDocumento.current = false; }
+      if (outros.length) { setModal({ tipo: "confirmar", ...confirmacaoDocumentoRepetido(outros, documentoNovo, (o) => ondeCadastro(db, o)), onConfirmar: () => { setModal(null); documentoConfirmado.current = documentoNovo; salvar(); } }); return; }
+    }
     const novoCodigo = alteracaoCodigo?.codigo;
     const novoNumero = alteracaoCodigo?.numeroCliente;
     const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
+    const escolhas = escolhasCadastro.current;
+    // Histórico com valor anterior e novo (CPF só como "alterado"); campo em conflito resolvido com o valor atual não é desta edição.
+    const alteracoes = alteracoesFicha(planoSalvo, planoAtual, alterados, (k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])), Object.entries(escolhas).filter(([, v]) => v === "remoto").map(([k]) => caminhoPlano(rascunho, JSON.parse(k))));
     tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
       const q = d.processos.find((x) => x.id === p.id);
       if (!q) throw new Error("Este cadastro está indisponível. Reabra a ficha.");
       const remoto = { ...extrair(q), codigo: q.codigo };
-      const { dados, conflitos } = conciliarEdicoes(baseFormulario.current, rascunho, remoto);
-      if (conflitos.length) throw new Error("A ficha mudou nos mesmos campos. Confira os valores atuais antes de salvar.");
+      const { dados, conflitos } = conciliarEdicoes(baseFormulario.current, rascunho, remoto, escolhas);
+      if (conflitos.length) throw Object.assign(new Error(`A ficha mudou nos mesmos campos (${conflitos.length}). Escolha abaixo qual valor fica em cada um.`), { conflitosFicha: conflitos });
       SECOES.forEach(k => { q[k] = dados[k]; });
       if (novoCodigo) {
         const erro = erroCodigoMorador(novoCodigo, d.processos, p);
@@ -4797,7 +4857,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       q.qualificacao = atualizarQualificacao(q, usuario);
       if (vincular) d.nucleos.find((x) => x.id === nucleoSel.id).remessaId = rascunho.remessaId;
       return d;
-    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}` }, { permitirOffline: true, retomarTransporteCadastro: true }));
+    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}`, alteracoes }, { permitirOffline: true, retomarTransporteCadastro: true }));
     await confirmarCadastro();
   };
   const aplicarIA = (linhas) => {
@@ -4847,6 +4907,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         ]} />
       </div>
 
+      {conflitosCadastro.length > 0 && <div className="card conflitos-ficha" style={{ marginTop: 16, overflow: "hidden" }}><RevisaoConcorrencia conflitos={conflitosCadastro} dados={rascunho} rotular={(c) => rotuloCaminho(c.caminho.join("."), [...defs, ...CONFRONTANTES])} resolver={async (novas) => { escolhasCadastro.current = { ...escolhasCadastro.current, ...novas }; setConflitosCadastro([]); setErroCadastro(""); await salvar(); }} /></div>}
       <div className="layout-proc" style={{ marginTop: 16 }}>
         <div>
           <div ref={abasFicha} className="abas abas-destaque abas-ficha" role="tablist" aria-label="Partes da ficha" style={{ marginBottom: 16 }}>
@@ -4902,7 +4963,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
             {erroCadastro && <span role="alert">{erroCadastro}</span>}
             {alteradaFora && !tentativaCadastro.current && <span role="status">Outra pessoa alterou esta ficha enquanto você editava. Ao salvar, campos diferentes são combinados; se a mesma informação mudou dos dois lados, a alteração vai para Pendências para você escolher.</span>}
             <div className="flex gap-2">
-              <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); } })}>Descartar</button>
+              <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); setErroCadastro(""); escolhasCadastro.current = {}; setConflitosCadastro([]); } })}>Descartar</button>
               <button className="btn btn-primario" style={{ background: "var(--primary-3)", borderColor: "var(--primary-3)" }} disabled={confirmandoCadastro || (tentativaCadastro.current ? !tentativaCadastro.current.podeRetentar() : !sujo)} onClick={salvar}><Check size={16} />{confirmandoCadastro ? "Confirmando…" : tentativaCadastro.current ? "Confirmar mesmo pedido" : "Salvar alterações"}</button>
             </div>
           </div>
@@ -10844,6 +10905,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   const camposIniciais = useRef(f);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const [arquivosDev, setArquivosDev] = useState([]);
+  const [confirmarDesmarcarDev, setConfirmarDesmarcarDev] = useState(null);
   const [registroDevId, setRegistroDevId] = useState("");
   const registroDev = (db.metas || []).find(m => m.id === registroDevId && m.devolutiva);
   const [salvando, setSalvando] = useState(false);
@@ -10888,7 +10950,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     if (!f.chegadaDev) erros.push("Informe a data de chegada da devolutiva");
     if (!f.prazoDev) erros.push("Informe o prazo final para responder");
     if (f.prazoDev && f.chegadaDev && f.prazoDev < f.chegadaDev) erros.push("O prazo não pode ser antes da chegada");
-    if (!registroDev && !arquivosDev.length && !meta?.devolutiva?.textoOriginal?.trim() && !(meta && (meta.arquivos || []).length)) erros.push("Envie o arquivo da devolutiva");
+    if (!registroDev && !arquivosDev.length && !devolutivaRestaurada(meta)?.textoOriginal?.trim() && !(meta && (meta.arquivos || []).length)) erros.push("Envie o arquivo da devolutiva");
   }
   const [tocados, setTocados] = useState({}), [tentouSalvar, setTentouSalvar] = useState(false);
   const tocar = (campo) => setTocados((t) => (t[campo] ? t : { ...t, [campo]: true }));
@@ -10927,7 +10989,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     anexosTentativa.current = anexos.filter(a => !registroDev || !arquivosOriginaisDevolutiva(registroDev).some(original => original.chave === a.chave));
     const itens = f.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo);
     const base = { titulo: f.titulo.trim(), observacoes: f.observacoes.trim(), semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), prazo: f.devolutiva ? f.prazoDev : f.prazo, status: f.status, setor: f.setor, associacao_tipo: f.associacao_tipo, associacao_id: f.associacao_tipo === "avulsa" ? "" : f.associacao_id, responsaveis: f.responsaveis, icone: f.icone,
-      devolutiva: f.devolutiva ? { ...meta?.devolutiva, ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
+      devolutiva: f.devolutiva ? { ...devolutivaRestaurada(meta), ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
     if (nova) {
       const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => ({ id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido })), comentarios: [], historico: [], arquivos: anexos };
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
@@ -10947,16 +11009,27 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       const inicial = { titulo: fi.titulo.trim(), observacoes: fi.observacoes.trim(), semana_inicio: fi.semana_inicio, prazo: fi.devolutiva ? fi.prazoDev : fi.prazo, status: fi.status, setor: fi.setor, associacao_tipo: fi.associacao_tipo, associacao_id: fi.associacao_tipo === "avulsa" ? "" : fi.associacao_id, responsaveis: fi.responsaveis, icone: fi.icone,
         devolutiva: fi.devolutiva ? { ...meta.devolutiva, origem: fi.origemDev, chegada: fi.chegadaDev, prazo: fi.prazoDev } : null };
       const alterado = camposAlterados(inicial, base);
+      // Histórico com o valor anterior e o novo de cada campo alterado.
+      const opcoesMudanca = { campos: alterado, nomeUsuario: (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "usuário removido", rotuloAssociacao: (x) => (x.associacao_tipo && x.associacao_tipo !== "avulsa" ? rotuloAssociacao(db, x) : "") };
       const checklistAlterado = JSON.stringify(fi.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo)) !== JSON.stringify(itens);
-      // The history describes exactly what is written below, not a comparison with the copy on screen.
-      const mud = resumoEdicaoMeta(alterado, base, dataBR, checklistAlterado);
+      // The history describes exactly what is written below, not a comparison with the copy on screen (COD-M6):
+      // "de X para Y" for each written field (EDI-M4), plus what that description does not cover
+      // (icon, checklist and devolutiva data other than its deadline, already shown as the goal deadline).
+      const devolutivaDadosMudaram = !!(inicial.devolutiva && base.devolutiva) && ["origem", "chegada"].some((k) => (inicial.devolutiva[k] || "") !== (base.devolutiva[k] || ""));
+      const extrasMud = resumoEdicaoMeta(alterado, base, dataBR, checklistAlterado).filter((x) => x === "ícone" || x === "checklist" || (x === "dados da devolutiva" && devolutivaDadosMudaram));
+      const mud = descreverMudancasMeta(inicial, base, opcoesMudanca);
+      mud.push(...extrasMud);
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
         const q = d.metas.find((x) => x.id === meta.id);
+        const antesQ = { ...q };
         if (alterado.status) {
           if (q.status === "Aguardando aprovação" && base.status === "Em andamento") recusarConclusaoMeta(q,usuario,"Conclusão devolvida para ajustes pela edição da meta.",uid("h"),new Date().toISOString(),d.usuarios);
           if (base.status !== "Aguardando aprovação") q.solicitacaoConclusao = null;
         }
-        for (const k of Object.keys(alterado)) q[k] = k === "devolutiva" ? devolutivaAoSalvar(q.devolutiva, inicial.devolutiva, base.devolutiva) : base[k];
+        for (const k of Object.keys(alterado)) if (k !== "devolutiva") q[k] = base[k];
+        // Desmarcar a devolutiva guarda os dados (análise da IA inclusive) em vez de apagá-los (EDI-M3);
+        // editada, grava só os campos dela que este formulário mudou (COD-M9).
+        if (alterado.devolutiva) aplicarDevolutivaEditada(q, devolutivaAoSalvar(q.devolutiva, inicial.devolutiva, base.devolutiva), usuario, new Date().toISOString());
         if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : [];
         const antesChecklist = q.checklist || [];
         if (checklistAlterado) {
@@ -10966,9 +11039,10 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           checklistMesclado.removidos.forEach((c) => registrarHistoricoMeta(d, q, "Checklist removido", c.titulo, usuario));
         }
         if (anexos.length) { q.arquivos = [...(q.arquivos || []), ...anexos]; anexos.forEach(anexo => registrarHistoricoMeta(d, q, "Arquivo enviado", `${anexo.nome}, ${(anexo.tamanho / 1024).toFixed(0)} KB`, usuario)); }
-        registrarHistoricoMeta(d, q, "Editada", `Dados da meta atualizados: ${mud.join(", ") || "sem mudanças"}.`, usuario);
+        const mudQ = [...descreverMudancasMeta(antesQ, base, opcoesMudanca), ...extrasMud];
+        registrarHistoricoMeta(d, q, "Editada", `Dados da meta atualizados: ${mudQ.join("; ") || "sem mudanças"}.`, usuario);
         return d;
-      }, "Meta editada", { id: idOperacaoMeta.current, detalhe: `${meta.titulo}: ${mud.join(", ") || "sem mudanças"}` }, { permitirOffline: true }));
+      }, "Meta editada", { id: idOperacaoMeta.current, detalhe: `${meta.titulo}: ${mud.join("; ") || "sem mudanças"}` }, { permitirOffline: true }));
       await confirmarCriacao();
     }
   };
@@ -10990,7 +11064,11 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       <div className={sugerir ? "meta-com-sugestoes" : undefined}>
       <div className="meta-formulario">
       <label className="tag" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", display: "flex", alignItems: "center", gap: 8, marginBottom: 12, whiteSpace: "normal" }}>
-        <span className="chave"><input type="checkbox" checked={f.devolutiva} onChange={(e) => { set("devolutiva", e.target.checked); if (e.target.checked) set("associacao_tipo", "nucleo"); }} /><span /></span>
+        <span className="chave"><input type="checkbox" checked={f.devolutiva} onChange={(e) => {
+          if (!e.target.checked) { const pergunta = !nova && confirmacaoDesmarcarDevolutiva(meta); if (pergunta) { setConfirmarDesmarcarDev(pergunta); return; } }
+          set("devolutiva", e.target.checked);
+          if (e.target.checked) { set("associacao_tipo", "nucleo"); const guardada = !meta?.devolutiva && devolutivaRestaurada(meta); if (guardada) setF((x) => ({ ...x, origemDev: guardada.origem || x.origemDev, chegadaDev: guardada.chegada || x.chegadaDev, prazoDev: guardada.prazo || x.prazoDev })); }
+        }} /><span /></span>
         Esta meta é uma devolutiva
       </label>
       {f.devolutiva && <BuscaItem id="devregistrada" rotulo="Vincular devolutiva cadastrada" mostrarTodos itens={catalogoDevolutivas(db.metas).filter(r => r.meta.id !== meta?.id).map(({meta:m}) => [m.id, m.titulo + " — " + rotuloAssociacao(db,m)])} valor={registroDevId} onEscolher={id => { const m = db.metas.find(x => x.id === id); setRegistroDevId(id); if(m) {setArquivosDev([]);setF(x => ({...x, associacao_tipo:"nucleo", associacao_id:m.associacao_id, origemDev:m.devolutiva.origem, chegadaDev:m.devolutiva.chegada, prazoDev:m.devolutiva.prazo || m.prazo}));} }} placeholder="Buscar por título, município ou núcleo" />}
@@ -11065,6 +11143,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       {sugerir && <SugestoesMetas setorMeta={f.setor} onUsar={usarSugestao} />}
       </div>
       </fieldset>
+      {confirmarDesmarcarDev && <div onKeyDown={(e) => e.stopPropagation()}><ModalConfirmar {...confirmarDesmarcarDev} onFechar={() => setConfirmarDesmarcarDev(null)} onConfirmar={() => { setConfirmarDesmarcarDev(null); set("devolutiva", false); }} /></div>}
     </Modal>
   );
 }
