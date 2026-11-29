@@ -15,6 +15,10 @@ import PlanejamentoMetas from './PlanejamentoMetas.jsx';
 import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
+import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
+import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo.js';
+import {ativosPorChave,recorteCarregado} from './resumo-detalhes-clientes.js';
+import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -113,7 +117,7 @@ import { aplicarCondicionais, expandirLacos, lacunasDoDocumento, ESTILOS_WORD } 
 import { SECAO_CONFRONTANTES, CONFRONTANTES, campoConfrontante, confrontantesDe, confrontantesFaltando, campoComConfrontantes, aplicarLevantamento, versaoConfrontantes, conflitoConfrontantes } from './confrontantes.js';
 import {useCardCalendario} from './use-card-calendario.js';
 import {ocorrenciasDoEvento,diaCivilEvento} from './calendario-ocorrencias.js';
-import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas } from './metas-kanban.js';
+import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas, atrasadasDaColuna } from './metas-kanban.js';
 import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
@@ -3014,8 +3018,10 @@ function LegendaEtapas() { return (
       </div>
 ); }
 
-function PendenciasMunicipio({municipio,carregarMunicipio}) {
+function PendenciasMunicipio({municipio,carregarMunicipio,db,carregado}) {
   const [resumo,setResumo]=useState(null),[carregando,setCarregando]=useState(false),[erro,setErro]=useState('');
+  // Moradores do município já estão todos neste aparelho: resume sem nova carga.
+  useEffect(()=>{if(carregado&&db&&!resumo&&!carregando)setResumo(resumoMoradores(db,db.processos.filter(p=>p.municipioId===municipio.id)));},[carregado]);
   const carregar=async()=>{if(carregando)return;setCarregando(true);setErro('');try{const dados=dadosVisiveis(await carregarMunicipio(municipio.id));setResumo(resumoMoradores(dados,dados.processos.filter(p=>p.municipioId===municipio.id)));}catch(e){setErro(e.message);}finally{setCarregando(false);}};
   return <div className="municipio-pendencias" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
     <button className="btn btn-sm" disabled={carregando} onClick={carregar}>{carregando?'Carregando pendências…':resumo?'Atualizar pendências do município':'Carregar pendências do município'}</button>
@@ -3038,6 +3044,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
     .sort((a, b) => compararTextos(a.m.nome, b.m.nome));
   const sugestoes = busca ? linhas.slice(0, 8) : [];
   const tot = { nucleos: db.nucleos.length, moradores: contagemClientes(db).ativos };
+  const ativosLocais = ativosPorChave(db.processos, (p) => p.municipioId);
   return (
     <div className="contem">
       <div className="cabeca">
@@ -3094,7 +3101,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
                 <td>{remessas || <span style={{ color: "var(--muted)" }}>nenhuma</span>}</td>
                 <td>{nucleos}</td>
                 <td><strong style={{ fontWeight: 650 }}>{ativos}</strong></td>
-                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio}/></td>
+                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio} db={db} carregado={recorteCarregado(ativosLocais.get(m.id), ativos)}/></td>
                 <td style={{ whiteSpace: "nowrap" }}>{ultima ? <><span style={{ fontWeight: 600 }}>{tempoRelativo(ultima.data)}</span><div className="ajuda" style={{ margin: 0 }}>{ultima.acao}</div></> : <span style={{ color: "var(--muted)" }}>sem movimentação</span>}</td>
                 <td><button className="btn btn-sm" onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setMunicipioPRF(m.id); }}><FileText size={14} />Dados do PRF ({pendenciasMunicipioPRF(m.prf || {}).length} pendentes)</button></td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><BotaoArquivar colecao="municipios" registro={m} /></td>
@@ -3124,6 +3131,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
   const perm = cad.perm;
   const remessas = db.remessas.filter((r) => r.municipioId === m.id).sort((a, b) => a.numero - b.numero);
   const resumoRemessas = new Map(remessas.map(r => [r.id, contagemClientes(db, m.id, r.id)]));
+  const ativosRemessa = ativosPorChave(db.processos.filter((p) => p.municipioId === m.id), (p) => p.remessaId);
   const semRemessa = db.nucleos.filter((n) => n.municipioId === m.id && !n.remessaId).sort((a, b) => compararTextos(a.codigo, b.codigo));
   const qtdNucleos = db.nucleos.filter((n) => n.municipioId === m.id).length;
   const rs = contagemClientes(db, m.id);
@@ -3168,7 +3176,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
                         <td>{db.nucleos.filter((n) => n.remessaId === r.id).length}</td>
                         <td><strong style={{ fontWeight: 650 }}>{x.ativos}</strong></td>
 
-                        <td>Abra Núcleos para ver pendências e etapas</td>
+                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : "Abra Núcleos para ver pendências e etapas"}</td>
                         <td>{dataBR(r.criada)}</td>
                         <td onClick={(e) => e.stopPropagation()} style={{ textAlign: "right", whiteSpace: "nowrap" }}>{perm.editarEstrutura && <button className="btn-icone" onClick={() => cad.abrir({ tipo: "remessa", municipio: m, inicial: r })} aria-label={`Editar ${nomeRemessa(db, r)}`}><Pencil size={14} /></button>}<BotaoArquivar colecao="remessas" registro={r} /></td>
                       </tr>
@@ -3241,6 +3249,10 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
 
 function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
   const grupos = ps.map((p) => ({ p, pend: pendencias(db, p), alertas: alertasDados(p, contexto(db, p)) })).filter((g) => g.pend.length || g.alertas.length);
+  const [tipoPend, setTipoPend] = useState("");
+  const tipos = resumoTiposPendencia(grupos);
+  const tipoAtivo = tipos.some((t) => t.chave === tipoPend) ? tipoPend : "";
+  const listados = filtrarPendenciasPorTipo(grupos, tipoAtivo);
   const exportar = async () => {
     try { await exigirAcao("clientes","exportar"); if(log?.nucleoId)await exigirAcao("nucleos","exportar"); if(log?.remessaId)await exigirAcao("remessas","exportar"); }catch(e){setToast(e.message);return;}
     const linhas = [["Código", "Morador", "Núcleo", "Etapa", "Tipo", "Pendência", "Detalhe"]];
@@ -3257,7 +3269,12 @@ function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
   return (
     <Secao titulo="O que falta para cada morador" nota="Lista gerada pelas regras de cada etapa. Some sozinha quando o requisito é cumprido." acao={<button className="btn btn-sm" onClick={exportar} disabled={!grupos.length || !acaoPermitida(usuario,"clientes","exportar") || (log?.nucleoId && !acaoPermitida(usuario,"nucleos","exportar")) || (log?.remessaId && !acaoPermitida(usuario,"remessas","exportar"))}><Download size={14} />Exportar planilha</button>}>
       {!grupos.length && <p style={{ margin: 0, color: "var(--muted)" }}>Nenhuma pendência aqui.</p>}
-      {grupos.map(({ p, pend, alertas }) => (
+      {grupos.length > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label="Resumo das pendências por tipo" style={{ marginBottom: 10 }}>
+        <button type="button" className={`btn btn-sm${!tipoAtivo ? " btn-primario" : ""}`} aria-pressed={!tipoAtivo} onClick={() => setTipoPend("")}>Todos os moradores ({grupos.length})</button>
+        {tipos.map((t) => <button key={t.chave} type="button" className={`btn btn-sm${tipoAtivo === t.chave ? " btn-primario" : ""}`} aria-pressed={tipoAtivo === t.chave} onClick={() => setTipoPend(tipoAtivo === t.chave ? "" : t.chave)}>{t.rotulo} ({t.qtd})</button>)}
+      </div>}
+      {tipoAtivo && <p className="ajuda" role="status" style={{ margin: "0 0 6px" }}>{listados.length} morador(es) com esta pendência. A planilha exportada continua com todas as pendências.</p>}
+      {listados.map(({ p, pend, alertas }) => (
         <div key={p.id} style={{ padding: "12px 0", borderTop: "1px solid var(--line2)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button className="btn-link" onClick={() => ir({ pag: "processo", id: p.id })}>{p.codigo} {p.requerente.nome || "Sem nome"}</button>
@@ -3710,10 +3727,12 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
 
 function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
   const colunas = [...ETAPAS.map((e, i) => ({ id: e.id, nome: e.nome, i })), { id: "fim", nome: "Unidade pronta", i: TOTAL }];
+  const [mostrados, setMostrados] = useState({});
   return (
     <div className="quadro">
       {colunas.map((c) => {
         const itens = ps.filter((p) => p.etapa === c.i);
+        const { visiveis, restantes } = cartoesDaColuna(itens, mostrados[c.i]);
         return (
           <div key={c.i} className="quadro-col" style={{ display: "flex", flexDirection: "column" }}>
             <div className="flex items-center justify-between gap-2">
@@ -3723,7 +3742,7 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
               </span>
               <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{itens.length}</span>
             </div>
-            {itens.map((p) => {
+            {visiveis.map((p) => {
               const pend = pendencias(db, p).length;
               return (
                 <button key={p.id} className="cartao" onClick={() => ir({ pag: "processo", id: p.id })}>
@@ -3732,6 +3751,7 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
                 </button>
               );
             })}
+            {restantes > 0 && <button type="button" className="btn btn-sm" style={{ marginTop: 8, width: "100%" }} onClick={() => setMostrados((x) => ({ ...x, [c.i]: proximoLoteQuadro(x[c.i]) }))}>Ver mais {Math.min(restantes, LOTE_QUADRO_ETAPAS)} (faltam {restantes})</button>}
             {!itens.length && <div style={{ fontSize: 13, color: "var(--muted)", padding: "12px 2px 4px" }}>Nenhum morador</div>}
                     <div style={{ marginTop: "auto", paddingTop: 12 }}><BotaoArquivo colecao="processos" remessaId={remessaId} nucleoId={nucleoId} etapaCliente={c.i} /></div>
           </div>
@@ -7754,10 +7774,11 @@ function desempenhoGeral(db) {
   };
 }
 
-function Indicador({ titulo, valor, antes, sufixo, alerta }) {
+function Indicador({ titulo, valor, antes, sufixo, alerta, onClick, ativo }) {
   const delta = antes === undefined ? null : valor - antes;
+  const Caixa = onClick ? "button" : "div";
   return (
-    <div className="indicador">
+    <Caixa className={`indicador${onClick ? " indicador-botao" : ""}`} {...(onClick ? { type: "button", onClick, "aria-pressed": !!ativo, title: ativo ? "Mostrar todas as metas" : `Mostrar só: ${titulo}` } : {})}>
       <span className="indicador-titulo">{titulo}</span>
       <span className="indicador-valor" style={alerta ? { color: "var(--danger)" } : undefined}>{valor}{sufixo ? <span style={{ fontSize: 14, fontWeight: 600, color: "var(--muted)" }}> {sufixo}</span> : null}</span>
       {delta !== null && (
@@ -7766,7 +7787,7 @@ function Indicador({ titulo, valor, antes, sufixo, alerta }) {
           {delta === 0 ? "igual aos 30 dias anteriores" : `${delta > 0 ? "+" : ""}${delta} em relação aos 30 dias anteriores`}
         </span>
       )}
-    </div>
+    </Caixa>
   );
 }
 function GraficoSemanas({ semanas, rotulo, cor = "var(--primary-3)" }) {
@@ -11291,6 +11312,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const [colaborador, setColaborador] = useState(null);
   const [compacto, setCompacto] = useState(true);
   const [mostrarSemMetas, setMostrarSemMetas] = useState(false);
+  const [filtroIndicador, setFiltroIndicador] = useState("");
   const hoje = diaCivilEvento(new Date());
   const gerencia = gerenciaMetas(usuario);
   const todasVisiveis = (db.metas || []).filter((m) => podeVerMeta(m, usuario));
@@ -11300,6 +11322,10 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const daSemana = visiveis.filter((m) => metaNaSemana(m, inicioSemana));
   const ativas = visiveis.filter((m) => !["Concluído", "Cancelado"].includes(m.status));
   const atrasadas = ativas.filter((m) => m.prazo && m.prazo < hoje);
+  const atrasadasAnteriores = atrasadasForaDaSemana(atrasadas, daSemana);
+  const aguardandoAprovacao = ativas.filter(vePendenteAprovacao);
+  const noIndicador = (m) => metaNoIndicador(m, filtroIndicador, hoje);
+  const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
   const abrir = (m) => setDetalhe(m.id);
@@ -11328,6 +11354,8 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   };
   const metasDaOS = (id) => visiveis.filter((m) => m.associacao_tipo === "ordem_servico" && m.associacao_id === id);
   const podeComentarOS = (id) => gerenciaOS(usuario) || metasDaOS(id).some((m) => respMeta(m, usuario));
+  // Título e setor valem para Visão atual, Metas Ativas e Ordens de Serviço; o indicador, só na visão atual.
+  const filtrosAtivos = ["home", "ativas", "os"].includes(tela) ? filtrosAtivosMetas({ titulo: buscaTitulo, setor: filtroSetor, indicador: tela === "home" && !colaborador ? filtroIndicador : "", semSetor: SEM_SETOR_META }) : [];
 
   // A barra mostra só o que tem efeito na visão aberta (UI-M7).
   const controles = controlesBarraMetas(tela);
@@ -11338,6 +11366,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
       <button className="btn btn-sm" onClick={() => setSemanaOffset((x) => x + 1)} aria-label="Próxima semana"><ChevronRight size={16} /></button>
       {semanaOffset !== 0 && <button className="btn btn-sm" onClick={() => setSemanaOffset(0)}>Semana atual</button>}</>}
       {controles.filtros && <label className="metas-busca-titulo"><Search size={14} aria-hidden="true"/><input className="inp" type="search" aria-label="Buscar metas pelo título" placeholder="Buscar título" value={buscaTitulo} onChange={e => setBuscaTitulo(e.target.value)} /></label>}
+      {filtrosAtivos.length > 0 && <span className="metas-filtro-ativo"><Filter size={13} aria-hidden="true" />Filtro ativo: {filtrosAtivos.join(" · ")}<button type="button" className="btn-link" onClick={() => { setBuscaTitulo(""); setFiltroSetor(""); setFiltroIndicador(""); }}>Limpar filtros</button></span>}
       <span className="flex flex-wrap gap-2" style={{ marginLeft: "auto" }}>
         {controles.filtros && <select className="inp" style={{ maxWidth: 190 }} value={filtroSetor} onChange={(e) => setFiltroSetor(e.target.value)} aria-label="Filtrar por setor"><option value="">Todos os setores</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id} value={s.nome}>{s.nome}</option>)}{todasVisiveis.some((m) => !m.setor) && <option value={SEM_SETOR_META}>Sem setor</option>}</select>}
         <button className={`btn btn-sm${tela === "os" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "os" ? "home" : "os")}><ClipboardList size={16} aria-hidden="true"/>Ordens de Serviço</button>
@@ -11384,15 +11413,17 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
       {tela === "home" && !colaborador && (
         <>
           <div className="grade-indicadores" style={{ marginBottom: 14 }}>
-            <Indicador titulo="Metas da semana" valor={daSemana.length} />
-            <Indicador titulo="Metas ativas" valor={ativas.length} />
-            <Indicador titulo="Em atraso" valor={atrasadas.length} alerta={atrasadas.length > 0} />
+            <Indicador titulo="Metas da semana" valor={daSemana.length} onClick={() => setFiltroIndicador("")} ativo={!filtroIndicador} />
+            <Indicador titulo="Metas ativas" valor={ativas.length} onClick={() => alternarIndicador("ativas")} ativo={filtroIndicador === "ativas"} />
+            <Indicador titulo="Em atraso" valor={atrasadas.length} alerta={atrasadas.length > 0} onClick={() => alternarIndicador("atrasadas")} ativo={filtroIndicador === "atrasadas"} />
+            <Indicador titulo="Aguardando aprovação" valor={aguardandoAprovacao.length} onClick={() => alternarIndicador("aprovacao")} ativo={filtroIndicador === "aprovacao"} />
           </div>
+          {filtroIndicador && <p className="ajuda" role="status" style={{ margin: "-6px 0 12px" }}>Mostrando só: {ROTULOS_INDICADOR_META[filtroIndicador]}. Toque de novo no indicador para ver todas.</p>}
           <Secao titulo="Semana selecionada" nota="Controle semanal de metas. Os prazos individuais continuam visíveis dentro de cada card.">
-            {daSemana.length ? <MetasAgrupadas metas={daSemana} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
+            {daSemana.filter(noIndicador).length ? <MetasAgrupadas metas={daSemana.filter(noIndicador)} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{daSemana.length ? `Nenhuma meta desta semana em ${ROTULOS_INDICADOR_META[filtroIndicador]}.` : buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
           </Secao>
-          <Secao titulo="Metas atrasadas" nota="Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.">
-            {atrasadas.length ? <MetasAgrupadas metas={atrasadas} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta atrasada.</p>}
+          <Secao titulo="Metas atrasadas" nota={`Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.${atrasadas.length > atrasadasAnteriores.length ? ` ${atrasadas.length - atrasadasAnteriores.length} atrasada(s) da semana selecionada aparece(m) só em Semana selecionada.` : ""}`}>
+            {atrasadasAnteriores.filter(noIndicador).length ? <MetasAgrupadas metas={atrasadasAnteriores.filter(noIndicador)} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
           </Secao>
           <h3 style={{ fontSize: 17, margin: "18px 0 10px" }}>Colaboradores</h3>
           <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))" }}>
@@ -11451,12 +11482,13 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
           </div>
           {!colunas.length && !semColuna.length && <p className="card" style={{ padding: 14 }}>{filtroSetor ? "Nenhuma meta ativa neste setor." : "Nenhuma meta ativa."}</p>}
           {semColuna.length > 0 && <Secao titulo="Metas sem responsável na equipe" nota="Metas em aberto sem responsável ativo na equipe exibida."><div className="grade-metas">{semColuna.map((m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />)}</div></Secao>}
-          <div className="quadro">
+          <div className="quadro quadro-metas-ativas">
             {colunas.map(({ usuario: u, metas: suas }) => {
+              const emAtraso = atrasadasDaColuna(suas, hoje);
               return (
                 <div key={u.id} className="quadro-col" style={{ minWidth: 300, width: 300 }}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ fontWeight: 700, color: "var(--titulo)" }}>{u.nome}<span className="ajuda" style={{ display: "block", margin: 0 }}>{SETORES[u.setor]?.nome}</span></span>
+                  <div className="flex items-center justify-between gap-2 quadro-col-cabeca">
+                    <span style={{ fontWeight: 700, color: "var(--titulo)" }}>{u.nome}<span className="ajuda" style={{ display: "block", margin: 0 }}>{SETORES[u.setor]?.nome}</span>{emAtraso > 0 && <Tag tipo="bloq"><AlertTriangle size={12} aria-hidden="true" />{emAtraso} em atraso</Tag>}</span>
                     <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{suas.length}<span className="ajuda" style={{display:"block"}}>{totalRecusasUsuario(db.metas,u.id,db.usuarios)} recusa(s)</span></span>
                   </div>
                   <div className="flex flex-col gap-2" style={{ marginTop: 8 }}>

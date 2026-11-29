@@ -8,3 +8,5 @@ export function colunasMetasAtivas(equipe,metas,incluirVazias=false){
  const colunas=equipe.map(usuario=>({usuario,metas:colunaMetasAtivas(metas,usuario)}));
  return incluirVazias?colunas:colunas.filter(c=>c.metas.length);
 }
+// Cabeçalho da coluna: total e quantas já passaram do prazo (dia civil AAAA-MM-DD).
+export const atrasadasDaColuna=(metas,hoje)=>metas.filter(m=>!encerrada(m)&&m.prazo&&m.prazo<hoje).length;
