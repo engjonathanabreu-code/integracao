@@ -113,7 +113,7 @@ import { aplicarCondicionais, expandirLacos, lacunasDoDocumento, ESTILOS_WORD } 
 import { SECAO_CONFRONTANTES, CONFRONTANTES, campoConfrontante, confrontantesDe, confrontantesFaltando, campoComConfrontantes, aplicarLevantamento, versaoConfrontantes, conflitoConfrontantes } from './confrontantes.js';
 import {useCardCalendario} from './use-card-calendario.js';
 import {ocorrenciasDoEvento,diaCivilEvento} from './calendario-ocorrencias.js';
-import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas } from './metas-kanban.js';
+import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas, gravarOrdemColuna } from './metas-kanban.js';
 import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
@@ -11310,7 +11310,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
     const idsVisiveis = new Set(visiveisOrdenadas);
     let proxima = 0;
     ordem.forEach((id, k) => { if (idsVisiveis.has(id)) ordem[k] = visiveisOrdenadas[proxima++]; });
-    mutar((d) => { ordem.forEach((id, k) => { const q = d.metas.find((x) => x.id === id); if (q) q.ordemColuna = k; }); return d; }, "Ordem das metas alterada", { detalhe: `${lista[i].titulo} movida para a posição ${j + 1}` });
+    mutar((d) => { gravarOrdemColuna(d.metas, u, ordem); return d; }, "Ordem das metas alterada", { detalhe: `${lista[i].titulo} movida para a posição ${j + 1}` });
   };
   const salvarSetor = (dados) => {
     const inicial = setorModal?.id ? setorModal : null;
