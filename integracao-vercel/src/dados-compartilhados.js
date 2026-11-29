@@ -54,6 +54,8 @@ export function capturarSessao(){
  return {conferir,signal,owner};
 }
 let indiceClientes = null, indiceJob = null, indiceGeracao = 0, indiceCarregadoEm = 0, indiceSessao = 0;
+// VIZ-C9: last complete index of this session, shown while a fresh one loads.
+let indiceAnterior = null;
 const VALIDADE_INDICE_MS = 5 * 60 * 1000;
 const ouvintesIndice = new Set();
 export const versaoIndiceClientes = () => indiceGeracao;
@@ -66,11 +68,11 @@ export function invalidarIndiceClientes() {
   indiceGeracao++; indiceClientes = null; indiceCarregadoEm = 0;
   ouvintesIndice.forEach(ouvinte => ouvinte());
 }
-export function obterIndiceClientes() { return session ? indiceClientes : null; }
+export function obterIndiceClientes() { return session ? indiceClientes || indiceAnterior : null; }
 export function definirSessao(dados) {
   sessaoEpoch++;sessaoAbort.abort();sessaoAbort=new AbortController();refreshing=null;
   if (!dados || dados.user?.id !== session?.user?.id) limparContratos();
-  if (!dados || !session || !dados.user?.id || dados.user.id !== session.user?.id) { indiceSessao++; indiceJob = null; invalidarIndiceClientes(); }
+  if (!dados || !session || !dados.user?.id || dados.user.id !== session.user?.id) { indiceSessao++; indiceJob = null; indiceAnterior = null; invalidarIndiceClientes(); }
   session = dados ? { ...dados, expires_at: expiracaoSessao(dados) } : null;
   mudarEstadoSessao(dados?'valida':'ausente',undefined,!!dados); }
 export function temSessao() { return !!session&&(estadoAtual==='valida'||estadoAtual==='renovando'); }
@@ -241,9 +243,17 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
 }
 export async function lerMoradoresMunicipio(municipio) {
   const scope=capturarSessao();
-  const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify({municipio,resumo:false,inicio})});
-  const carga=await pagina(0);scope.conferir();
-  for(let inicio=500;inicio<carga.total;inicio+=500){const next=await pagina(inicio);scope.conferir();carga.complementos.push(...next.complementos);}
+  // BD-C2: clients also come in pages of 500. Until the database has the new
+  // parameter (PGRST202) the load falls back to every client on page 0.
+  let paginado=true;
+  const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
+  let carga;
+  try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202')throw e;paginado=false;carga=await pagina(0);}
+  scope.conferir();
+  const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
+  for(let inicio=500;inicio<Math.max(carga.total||0,totalClientes??0);inicio+=500){const next=await pagina(inicio);scope.conferir();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
+  if(totalClientes!==null)carga.clientes=[...new Map(carga.clientes.map(c=>[c.id,c])).values()];
+  if(totalClientes!==null&&carga.clientes.length!==totalClientes)throw Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
   return carga;
 }
 export async function lerResumoMoradores(db) {
@@ -793,7 +803,7 @@ export function lerIndiceClientes() {
       let result;try{result=await carregarIndiceClientes();}catch(e){if(e.code==='SESSAO_ALTERADA')throw Object.assign(new Error('A sessão da busca mudou. Entre novamente para buscar clientes.'),{code:e.code});throw e;}
       if (!session || sessaoDaBusca !== indiceSessao) throw new Error('A sessão da busca mudou. Entre novamente para buscar clientes.');
       if (geracao === indiceGeracao) {
-        indiceClientes = result; indiceCarregadoEm = Date.now();
+        indiceClientes = indiceAnterior = result; indiceCarregadoEm = Date.now();
         return result;
       }
       // Continuous edits must not starve the search. Return the completed read
@@ -804,17 +814,26 @@ export function lerIndiceClientes() {
   indiceJob = job;
   return job;
 }
+// BD-C1: pages by the last key read (keyset). With offset every page re-read and
+// discarded the earlier rows under RLS, so the last page took ~10x the first.
+// `chave` must be unique and part of the selected columns.
+export async function lerPorChave(caminho, chave, limite = 500) {
+  const scope = capturarSessao(), rows = [];
+  for (let ultima = null; ; ) {
+    const page = await requisicao(`${caminho}&order=${chave}&limit=${limite}${ultima === null ? '' : `&${chave}=gt.${encodeURIComponent(ultima)}`}`);
+    scope.conferir(); rows.push(...page);
+    if (page.length < limite) return rows;
+    ultima = page[page.length - 1][chave];
+    if (ultima == null) throw new Error('Não foi possível continuar a leitura dos clientes. Tente novamente.');
+  }
+}
 async function carregarIndiceClientes() {
-  const clientesJob = lerTabela('fin_receb_clientes', 'id,nome,codigo,municipio_id,remessa_id');
+  const clientesJob = lerPorChave(`fin_receb_clientes?select=${encodeURIComponent('id,nome,codigo,municipio_id,remessa_id')}`, 'id');
   const complementosJob = (async () => {
-    const rows = [];
     // Explicit JSON projections avoid downloading documents, CPF or financial data.
     const select = 'registro_id,referencia_id,nome:dados->requerente->>nome,nomeConjuge:dados->conjuge->>nome,tipoPessoa:dados->requerente->>tipoPessoa,municipioId:dados->>municipioId,remessaId:dados->>remessaId,nucleoId:dados->>nucleoId,codigo:dados->>codigo,arquivamento:dados->extras->arquivamento';
-    for (let offset = 0; ; offset += 500) {
-      const page = await requisicao(`integracao_moradores?select=${encodeURIComponent(select)}&colecao=eq.processos&order=registro_id&limit=500&offset=${offset}`);
-      rows.push(...page.map(e => ({registro_id:e.registro_id, referencia_id:e.referencia_id, dados:{municipioId:e.municipioId, remessaId:e.remessaId, nucleoId:e.nucleoId, codigo:e.codigo, extras:{arquivamento:e.arquivamento}, conjuge:{nome:e.nomeConjuge}, requerente:{nome:e.nome, tipoPessoa:e.tipoPessoa}}})));
-      if (page.length < 500) return rows;
-    }
+    const page = await lerPorChave(`integracao_moradores?select=${encodeURIComponent(select)}&colecao=eq.processos`, 'registro_id');
+    return page.map(e => ({registro_id:e.registro_id, referencia_id:e.referencia_id, dados:{municipioId:e.municipioId, remessaId:e.remessaId, nucleoId:e.nucleoId, codigo:e.codigo, extras:{arquivamento:e.arquivamento}, conjuge:{nome:e.nomeConjuge}, requerente:{nome:e.nome, tipoPessoa:e.tipoPessoa}}}));
   })();
   const [clientes, complementos] = await Promise.all([clientesJob, complementosJob]);
   return {clientes, complementos};
