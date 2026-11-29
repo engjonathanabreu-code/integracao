@@ -52,6 +52,9 @@ export function confirmacaoDescarteCadastro(quantidade) {
 /* ---------- Ficha do cliente: erros ao salvar ---------- */
 const OBRIGATORIO_VAZIO = /^(CPF|CNPJ) do requerente, que é obrigatório/;
 export const MENSAGEM_CAMPO_FALTANDO = "Preencha este campo: ele é obrigatório a partir da etapa Contrato.";
+// EDI-C4: o nome (ou a razão social) do requerente é obrigatório em qualquer etapa.
+const NOME_VAZIO = /^(Nome|Razão social) do requerente, que é obrigatóri[ao]/;
+export const MENSAGEM_NOME_FALTANDO = "Preencha este campo: a ficha não pode ficar sem nome.";
 // Recebe a lista do que o Salvar recusou e devolve o aviso que fica na barra de
 // salvar e os campos obrigatórios vazios a destacar. Campos preenchidos com
 // valor inválido já ficam vermelhos por conta própria.
@@ -59,11 +62,12 @@ export function avisoErrosCadastro(invalidos) {
   const lista = (invalidos || []).filter(Boolean);
   if (!lista.length) return { mensagem: "", faltando: [] };
   const faltando = lista.map((item) => OBRIGATORIO_VAZIO.exec(item)).filter(Boolean).map((m) => (m[1] === "CNPJ" ? "requerente.cnpj" : "requerente.cpf"));
+  if (lista.some((item) => NOME_VAZIO.test(item))) faltando.unshift("requerente.nome");
   return { mensagem: `Corrija antes de salvar: ${lista.join(", ")}.`, faltando };
 }
 // Mensagem do campo obrigatório que o Salvar apontou e que continua vazio.
-export function campoFaltando(form, path, valor) {
-  return !valor && (form?.faltando || []).includes(path) ? MENSAGEM_CAMPO_FALTANDO : "";
+export function campoFaltando(form, path, valor, mensagem = MENSAGEM_CAMPO_FALTANDO) {
+  return !String(valor ?? "").trim() && (form?.faltando || []).includes(path) ? mensagem : "";
 }
 // Leva a tela até o primeiro campo marcado com erro e põe o cursor nele.
 export function irAoPrimeiroErro(raiz) {

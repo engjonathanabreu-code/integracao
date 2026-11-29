@@ -127,6 +127,7 @@ import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta } from './metas-edicao.js';
+import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
@@ -3823,7 +3824,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
       {permitirPJ && <Campo form={form} rot="Tipo de pessoa" path={P("tipoPessoa")} opcoes={[{ v: "fisica", t: "Pessoa física" }, { v: "juridica", t: "Pessoa jurídica" }]} vazio="Pessoa física" dis={dis} />}
       {pj ? (
         <>
-          <Campo form={form} rot="Razão social" path={P("nome")} span={2} dis={dis} />
+          <Campo form={form} rot="Razão social" path={P("nome")} span={2} dis={dis} erro={papel === "requerente" ? campoFaltando(form, P("nome"), x.nome, MENSAGEM_NOME_FALTANDO) : ""} />
           <Campo form={form} rot="CNPJ" path={P("cnpj")} fmt={fmtCNPJ} im="numeric" dis={dis} erro={x.cnpj && !cnpjValido(x.cnpj) ? "CNPJ inválido. Confira os dígitos." : campoFaltando(form, P("cnpj"), x.cnpj)} />
           {campoCodigoMorador}
           <Campo form={form} rot="Representante legal" path={P("representante")} opcoes={representantes.length ? representantes : undefined} vazio="Escolha ou informe abaixo" span={representantes.length ? 1 : 2} dis={dis} ajuda={representantes.length ? "Um dos requerentes cadastrados nesta ficha." : "Nome de quem assina pela empresa. Cadastre a pessoa em Outros requerentes para ter a qualificação completa."} />
@@ -3834,7 +3835,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
         </>
       ) : (
         <>
-          <Campo form={form} rot="Nome completo" path={P("nome")} span={2} dis={dis} />
+          <Campo form={form} rot="Nome completo" path={P("nome")} span={2} dis={dis} erro={papel === "requerente" ? campoFaltando(form, P("nome"), x.nome, MENSAGEM_NOME_FALTANDO) : ""} />
           {papel === "conjuge" && <Campo form={form} rot="Cônjuge é beneficiário?" path={P("beneficiario")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} vazio="Sim (padrão do cadastro)" dis={dis} ajuda="Ao marcar Não, o cônjuge permanece cadastrado, mas sai da qualificação automática de beneficiários e das assinaturas de contrato e procuração. Confira anuência com o Jurídico e revise textos manuais ou modelos personalizados. Documentos já emitidos não são alterados." />}
           <Campo form={form} rot="Sexo" path={P("sexo")} opcoes={["Feminino", "Masculino"]} dis={dis} />
           <Campo form={form} rot="Nacionalidade" path={P("nacionalidade")} dis={dis} />
@@ -4716,6 +4717,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     if (enviandoCadastro.current) return;
     if (tentativaCadastro.current) return confirmarCadastro();
     const invalidos = [];
+    // O banco recusa cliente sem nome: avisar aqui em vez de virar pendência de sincronização.
+    if (!String(rascunho.requerente.nome || "").trim()) invalidos.push(ehPJ(rascunho.requerente) ? "Razão social do requerente, que é obrigatória" : "Nome do requerente, que é obrigatório");
     // Antes da etapa Contrato o cadastro ainda é comercial: o documento pode ficar em branco, mas, se informado, precisa ser válido.
     const documentoObrigatorio = exigeDocumentoCRM(rascunho.requerente.statusCRM);
     if (ehPJ(rascunho.requerente)) { if ((rascunho.requerente.cnpj || documentoObrigatorio) && !cnpjValido(rascunho.requerente.cnpj)) invalidos.push(rascunho.requerente.cnpj ? "CNPJ do requerente" : "CNPJ do requerente, que é obrigatório a partir da etapa Contrato"); }
