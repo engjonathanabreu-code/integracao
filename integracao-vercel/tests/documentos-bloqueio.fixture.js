@@ -7,8 +7,9 @@ import {cpfDispensado} from '../src/pessoa-menor.js';
 import {documentoPorDeclarante,opcoesDeclaracao} from '../src/declarantes-comerciais.js';
 import {ENTRADA_PARCELADA,validarCondicoesVenda} from '../src/condicoes-venda.js';
 import * as bloqueio from '../src/documentos-bloqueio.js';
+import {flexionarGenero} from '../src/genero.js';
 const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ctx={preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUGE,cpfDispensado,documentoPorDeclarante,ENTRADA_PARCELADA,validarCondicoesVenda,...bloqueio,
+const ctx={flexionarGenero,preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUGE,cpfDispensado,documentoPorDeclarante,ENTRADA_PARCELADA,validarCondicoesVenda,...bloqueio,
  fmtCPF:x=>x,fmtCNPJ:x=>x,fmtCEP:x=>x,codigosUnidades:()=>['TESTE_0001']};
 vm.createContext(ctx);
 const fatia=(ini,fim)=>fonte.slice(fonte.indexOf(ini),fonte.indexOf(fim,fonte.indexOf(ini)));

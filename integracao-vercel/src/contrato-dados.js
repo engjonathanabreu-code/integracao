@@ -86,6 +86,8 @@ export function dadosContrato(d){
  pagamentoContrato:esc(gratuito?gratis.pagamento:pagamento+ajuste),
  cobrancaContrato:cobrancaContrato(c),
  unidadesContrato:esc(clausulaUnidadesContrato(d)),
+ // Comarca cadastrada no município; em branco, a da própria cidade, como antes.
+ foroContrato:esc(String(d.comarca||'').trim()?'Comarca de '+String(d.comarca).trim():'Comarca da cidade de '+(d.municipio??'____________')),
  valorAlteracaoContrato:esc(moedaExtenso(total==null?null:Math.round(total*30)/100)),
  assinatura_contrato:'<p style="text-align:center;margin-top:30px">'+esc(d.dataExtenso)+'.</p>'+(d.assinantes?.length?d.assinantes:[[d.nome,d.cpf]]).map(([nome,doc])=>assinatura(nome,'Contratante - CPF/CNPJ '+(doc||'____________'))).join('')+assinatura(empresa.razaoSocial,'Contratada')+assinatura('Testemunha 1: ________________________','CPF: ________________________')+assinatura('Testemunha 2: ________________________','CPF: ________________________')
  };

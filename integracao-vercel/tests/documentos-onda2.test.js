@@ -72,8 +72,9 @@ test('DOC-C7: distrato cita a data de assinatura informada e a empresa com CNPJ'
 
 // dadosDocumento real do App.jsx, com o restante da tela substituído por versões mínimas.
 import {temConjuge,ehPJ,preenchido,unidadesDe,codigoUnidade} from '../src/requisitos-moradores.js';
+import {flexionarGenero} from '../src/genero.js';
 export function carregarDadosDocumento(extra={}){
- const ctx={temConjuge,ehPJ,preenchido,unidadesDe,parseNum,MESES:['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'],
+ const ctx={flexionarGenero,temConjuge,ehPJ,preenchido,unidadesDe,parseNum,MESES:['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'],
   nucleoDe:()=>({codigo:'N1'}),nomeNucleo:n=>n.codigo,municipioDe:(db,id)=>(db.municipios||[]).find(m=>m.id===id),remessaDe:()=>null,condicoesDoCliente:()=>null,empresaDoMunicipio:()=>({}),
   temValor:o=>!!o&&Object.values(o).some(Boolean),fmtCPF:x=>x,fmtCNPJ:x=>x,dataBR:v=>String(v).slice(0,10).split('-').reverse().join('/'),
   gerarQualificacao:()=>({texto:'Qualificação.'}),assinantesDocumento:()=>[],textoDevolucao:()=>'',textoCompromissos:()=>'',codigosUnidades:p=>unidadesDe(p).map((_,i)=>codigoUnidade(p,i)),
@@ -126,4 +127,36 @@ test('DOC-C8: documento gerado guarda código do conteúdo e versão do modelo',
  // Os dois downloads de documento do cliente gravam a identificação no histórico.
  assert.equal((fonte.match(/const ident = await identificacaoDocumento\(/g)||[]).length,2);
  assert.equal((fonte.match(/\.\.\.ident \}\]/g)||[]).length,2);
+});
+
+test('DOC-C11: gênero pelo campo Sexo do cadastro; sem ele, o texto genérico',async()=>{
+ const {flexionarGenero}=await import('../src/genero.js');
+ const t='brasileiro(a), casado(a), portador(a) do RG, inscrito(a) no CPF, filho(a) de X, residente e domiciliado(a), advogado(a)';
+ assert.equal(flexionarGenero(t,'Feminino'),'brasileira, casada, portadora do RG, inscrita no CPF, filha de X, residente e domiciliada, advogada');
+ assert.equal(flexionarGenero(t,'Masculino'),'brasileiro, casado, portador do RG, inscrito no CPF, filho de X, residente e domiciliado, advogado');
+ assert.equal(flexionarGenero(t,''),t);assert.equal(flexionarGenero(t,undefined),t);
+ const {qualificar,solteiro,casado}=await import('./documentos-bloqueio.fixture.js');
+ const p=solteiro();p.requerente.sexo='Feminino';
+ const q=qualificar(p).texto;
+ assert.match(q,/^Titular Teste, brasileira, solteira, analista, portadora do RG/);assert.match(q,/filha de Mãe de Teste/);assert.match(q,/residente e domiciliada na Rua A/);assert.doesNotMatch(q,/\(a\)/);
+ assert.match(qualificar(solteiro()).texto,/brasileiro\(a\), solteiro\(a\)/);
+ // No casal, cada pessoa concorda com o próprio cadastro.
+ const c=casado();c.requerente.sexo='Masculino';c.conjuge.sexo='Feminino';
+ const qc=qualificar(c).texto;
+ assert.match(qc,/^Titular Teste, brasileiro, casado, analista, portador do RG/);assert.match(qc,/e Conjuge Teste, brasileira, analista, portadora do RG/);assert.match(qc,/residentes e domiciliados/);
+ const dadosDocumento=carregarDadosDocumento();
+ assert.equal(dadosDocumento(db,morador({requerente:{nome:'T',cpf:'1',estadoCivil:'Viúvo(a)',sexo:'Feminino'}}),{nome:'Teste'}).estadoCivil,'Viúva');
+});
+test('DOC-C11: foro pela comarca cadastrada no município; em branco, a da própria cidade',()=>{
+ const dadosDocumento=carregarDadosDocumento();
+ const comarca={municipios:[{id:'m1',nome:'Presidente Getúlio',uf:'SC',comarca:' Ibirama/SC '}]};
+ const d=dadosDocumento(comarca,morador({distrato:{}}),{nome:'Teste'});
+ assert.equal(d.comarca,'Ibirama/SC');assert.equal(d.comarca_distrato,'Ibirama/SC');
+ const t=texto(montar('contrato',{...dadosExemplo,comarca:d.comarca,condicoes:parcelado},{modelosDoc:{}},{}));
+ assert.match(t,/9\. Fica eleito o foro da Comarca de Ibirama\/SC, com expressa renúncia/);
+ const sem=dadosDocumento(db,morador({distrato:{}}),{nome:'Teste'});
+ assert.equal(sem.comarca,'');assert.equal(sem.comarca_distrato,'Município Exemplo');
+ assert.match(texto(montar('contrato',{...dadosExemplo,condicoes:parcelado},{modelosDoc:{}},{})),/9\. Fica eleito o foro da Comarca da cidade de Município Exemplo\/SC, com/);
+ // A comarca escrita no distrato continua valendo acima da do município.
+ assert.equal(dadosDocumento(comarca,morador({distrato:{comarca:'Rio do Sul'}}),{nome:'Teste'}).comarca_distrato,'Rio do Sul');
 });

@@ -61,6 +61,7 @@ import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descrever
 import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {documentoHtml} from './documento-formato.js';
 import {identificacaoDocumento,textoIdentificacao} from './documento-registro.js';
+import {flexionarGenero} from './genero.js';
 import Financeiro, {FinanceiroCliente} from './Financeiro.jsx';
 import Oficios,{IconeOficios} from './Oficios.jsx';
 import {ConfigModeloOficio} from './GeradorOficio.jsx';
@@ -2491,6 +2492,7 @@ function ModalMunicipio({ db, inicial, onSalvar, onFechar }) {
   const [nome, setNome] = useState(inicial?.nome || "");
   const [uf, setUf] = useState(inicial?.uf || "SC");
   const [prefixo, setPrefixo] = useState(inicial?.prefixo || "");
+  const [comarca, setComarca] = useState(inicial?.comarca || "");
   const [editouPrefixo, setEditouPrefixo] = useState(!!inicial?.prefixo);
   const usados = new Set(db.municipios.filter((m) => m.id !== inicial?.id).map((m) => m.prefixo).filter(Boolean));
   useEffect(() => { if (!editouPrefixo) setPrefixo(gerarPrefixo(nome, usados)); }, [nome]); // eslint-disable-line
@@ -2504,7 +2506,7 @@ function ModalMunicipio({ db, inicial, onSalvar, onFechar }) {
   if (prefDup) erros.push(`O prefixo ${prefixo} já é de ${prefDup.nome}`);
   return (
     <Modal titulo={inicial ? "Editar município" : "Novo município"} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} onClick={() => onSalvar({ nome: nome.trim(), uf, prefixo, prf })}>Salvar município</button></>}>
+      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} onClick={() => onSalvar({ nome: nome.trim(), uf, prefixo, comarca: comarca.trim(), prf })}>Salvar município</button></>}>
       <div className="fg" style={{ gridTemplateColumns: "2fr 1fr" }}>
         <div><label className="rot" htmlFor="mnome">Nome</label><input id="mnome" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
         <div><label className="rot" htmlFor="muf">UF</label><select id="muf" className="inp" value={uf} onChange={(e) => setUf(e.target.value)}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></div>
@@ -2512,6 +2514,11 @@ function ModalMunicipio({ db, inicial, onSalvar, onFechar }) {
           <label className="rot" htmlFor="mpref">Prefixo</label>
           <input id="mpref" className="inp" value={prefixo} maxLength={4} onChange={(e) => { setEditouPrefixo(true); setPrefixo(normalizar(e.target.value).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4)); }} />
           <div className="ajuda">{editouPrefixo ? "Usado automaticamente nos códigos dos novos moradores." : "Sugerido pelo nome. Pode trocar."}</div>
+        </div>
+        <div>
+          <label className="rot" htmlFor="mcomarca">Comarca</label>
+          <input id="mcomarca" className="inp" value={comarca} onChange={(e) => setComarca(e.target.value)} placeholder={nome.trim() || "Nome da comarca"} />
+          <div className="ajuda">Foro do contrato e do distrato. Em branco, vale a comarca da própria cidade.</div>
         </div>
       </div>
       <details style={{marginTop:18}} open><summary>Dados do PRF</summary><FormularioDadosPRF municipio={{nome,uf}} dados={prf} podeEditar embutido aoMudar={setPrf}/></details>
@@ -4509,31 +4516,31 @@ function gerarQualificacao(p, modo) {
   const cnpjTxt = (c, nome) => { if (!cnpjValido(c)) { faltas.push(nome); return `[${nome}]`; } return fmtCNPJ(c); };
   const r = p.requerente; const c = p.conjuge; const casal = temConjuge(p) && c.nome && c.beneficiario !== "nao";
   const outros = (p.corequerentes || []).filter((x) => x.beneficiario !== "nao");
-  const docCurto = (x, rotulo) => (cpfDispensado(x) && !ehPJ(x) ? "menor de idade, CPF não informado" : ehPJ(x) ? `inscrita no CNPJ nº ${cnpjTxt(x.cnpj, `CNPJ de ${rotulo}`)}` : `portador(a) do CPF nº ${cpfTxt(x.cpf, `CPF de ${rotulo}`)}`);
+  const docCurto = (x, rotulo) => (cpfDispensado(x) && !ehPJ(x) ? "menor de idade, CPF não informado" : ehPJ(x) ? `inscrita no CNPJ nº ${cnpjTxt(x.cnpj, `CNPJ de ${rotulo}`)}` : flexionarGenero(`portador(a) do CPF nº ${cpfTxt(x.cpf, `CPF de ${rotulo}`)}`, x.sexo));
   if (modo === "simples") {
     const cods = codigosUnidades(p);
     let t = `${cods.length > 1 ? `Unidades imobiliárias de códigos ${cods.slice(0, -1).join(", ")} e ${cods[cods.length - 1]}` : `Unidade imobiliária de código ${cods[0]}`}, com posse em nome de ${token(r.nome, "nome do requerente")}, ${docCurto(r, "requerente")}`;
-    if (casal) t += `, e ${token(c.nome, "nome do cônjuge")}, portador(a) do CPF nº ${cpfTxt(c.cpf, "CPF do cônjuge")}`;
-    outros.forEach((o, i) => { t += `, e ${token(o.pessoa.nome, `nome do requerente ${i + 2}`)}, ${docCurto(o.pessoa, o.pessoa.nome || `requerente ${i + 2}`)}`; if (o.conjuge?.nome && o.conjuge.beneficiario !== "nao" && !ehPJ(o.pessoa)) t += `, e ${o.conjuge.nome}, portador(a) do CPF nº ${cpfTxt(o.conjuge.cpf, `CPF do cônjuge de ${o.pessoa.nome || `requerente ${i + 2}`}`)}`; });
+    if (casal) t += `, e ${token(c.nome, "nome do cônjuge")}, ${flexionarGenero("portador(a)", c.sexo)} do CPF nº ${cpfTxt(c.cpf, "CPF do cônjuge")}`;
+    outros.forEach((o, i) => { t += `, e ${token(o.pessoa.nome, `nome do requerente ${i + 2}`)}, ${docCurto(o.pessoa, o.pessoa.nome || `requerente ${i + 2}`)}`; if (o.conjuge?.nome && o.conjuge.beneficiario !== "nao" && !ehPJ(o.pessoa)) t += `, e ${o.conjuge.nome}, ${flexionarGenero("portador(a)", o.conjuge.sexo)} do CPF nº ${cpfTxt(o.conjuge.cpf, `CPF do cônjuge de ${o.pessoa.nome || `requerente ${i + 2}`}`)}`; });
     return { texto: `${t}.`, faltas };
   }
   const nac = (v) => (normalizar(v).startsWith("brasil") ? "brasileiro(a)" : minus(token(v, "nacionalidade")));
   const endTxt = (e, plural) => `${plural ? "residentes e domiciliados" : "residente e domiciliado(a)"} na ${token(e.logradouro, "logradouro")}, nº ${token(e.numero, "número")}${e.complemento ? `, ${e.complemento}` : ""}, bairro ${token(e.bairro, "bairro")}, ${token(e.municipio, "município")}/${token(e.uf, "UF")}, CEP ${so(e.cep).length === 8 ? fmtCEP(e.cep) : token("", "CEP")}`;
   const pessoa = (x, rotulo, ehReq) => {
     if (ehPJ(x)) return `${token(x.nome, `razão social de ${rotulo}`)}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${cnpjTxt(x.cnpj, `CNPJ de ${rotulo}`)}, neste ato representada por ${token(x.representante, `representante de ${rotulo}`)}`;
-    return `${token(x.nome, `nome do ${rotulo}`)}, ${nac(x.nacionalidade || "Brasileira")}${x.naturalidade ? `, natural de ${x.naturalidade}` : ""}${ehReq ? `, ${minus(token(x.estadoCivil, `estado civil de ${rotulo}`))}` : ""}, ${minus(token(x.profissao, `profissão de ${rotulo}`))}, portador(a) do RG nº ${token(x.rg, `RG do ${rotulo}`)} ${x.rgOrgao || ""}${x.rgUf ? `/${x.rgUf}` : ""}${cpfDispensado(x) ? ", menor de idade, CPF não informado" : `, inscrito(a) no CPF sob o nº ${cpfTxt(x.cpf, `CPF do ${rotulo}`)}`}, filho(a) de ${token(x.mae, `mãe do ${rotulo}`)}${x.pai ? ` e ${x.pai}` : ""}`;
+    return flexionarGenero(`${token(x.nome, `nome do ${rotulo}`)}, ${nac(x.nacionalidade || "Brasileira")}${x.naturalidade ? `, natural de ${x.naturalidade}` : ""}${ehReq ? `, ${minus(token(x.estadoCivil, `estado civil de ${rotulo}`))}` : ""}, ${minus(token(x.profissao, `profissão de ${rotulo}`))}, portador(a) do RG nº ${token(x.rg, `RG do ${rotulo}`)} ${x.rgOrgao || ""}${x.rgUf ? `/${x.rgUf}` : ""}${cpfDispensado(x) ? ", menor de idade, CPF não informado" : `, inscrito(a) no CPF sob o nº ${cpfTxt(x.cpf, `CPF do ${rotulo}`)}`}, filho(a) de ${token(x.mae, `mãe do ${rotulo}`)}${x.pai ? ` e ${x.pai}` : ""}`, x.sexo);
   };
   const regime = (x) => (x.estadoCivil === "Casado(a)" ? `, casados sob o regime de ${minus(token(x.regimeBens, "regime de bens"))}` : ", em união estável");
   let t = pessoa(r, "requerente", true);
   if (casal) t += `, e ${pessoa(c, "cônjuge", false)}${regime(r)}`;
-  t += `, ${endTxt(p.endereco, !!casal)}`;
+  t += `, ${flexionarGenero(endTxt(p.endereco, !!casal), casal ? "" : r.sexo)}`;
   outros.forEach((o, i) => {
     const rot = o.pessoa.nome || `requerente ${i + 2}`;
     const conj = !ehPJ(o.pessoa) && COM_CONJUGE.includes(o.pessoa.estadoCivil) && o.conjuge?.nome && o.conjuge.beneficiario !== "nao";
     t += `; e ${pessoa(o.pessoa, rot, true)}`;
     if (conj) t += `, e ${pessoa(o.conjuge, `cônjuge de ${rot}`, false)}${regime(o.pessoa)}`;
-    if (o.tipo === "menor" || o.tipo === "representado") { const rep = o.representanteId === "principal" ? r.nome : (p.corequerentes || []).find((k) => k.id === o.representanteId)?.pessoa?.nome; t += `, neste ato representado(a) por ${token(rep, `representante de ${rot}`)}`; }
-    t += `, ${endTxt(p.endereco, !!conj)}`;
+    if (o.tipo === "menor" || o.tipo === "representado") { const rep = o.representanteId === "principal" ? r.nome : (p.corequerentes || []).find((k) => k.id === o.representanteId)?.pessoa?.nome; t += `, neste ato ${flexionarGenero("representado(a)", o.pessoa.sexo)} por ${token(rep, `representante de ${rot}`)}`; }
+    t += `, ${flexionarGenero(endTxt(p.endereco, !!conj), conj ? "" : o.pessoa.sexo)}`;
   });
   return { texto: `${t}.`.replace(/\s+,/g, ",").replace(/\.\./g, "."), faltas };
 }
@@ -8928,8 +8935,8 @@ function dadosDocumento(db, p, usuario) {
     enderecoImovelContrato: `${enderecoLinha(temValor(p.enderecoImovel) ? p.enderecoImovel : p.endereco)}, ${m ? `${m.nome}/${m.uf}` : "____________"}${(p.enderecoImovel?.cep || p.endereco?.cep) ? `, CEP ${p.enderecoImovel?.cep || p.endereco?.cep}` : ""}`,
     nome: p.requerente.nome || "____________", cpf: (ehPJ(p.requerente) ? fmtCNPJ(p.requerente.cnpj) : fmtCPF(p.requerente.cpf)) || "____________",
     tipoDocumento: ehPJ(p.requerente) ? "CNPJ" : "CPF",
-    rg: p.requerente.rg || "____________", nacionalidade: p.requerente.nacionalidade || "brasileiro(a)",
-    estadoCivil: p.social?.estadoCivil || p.requerente?.estadoCivil || "____________",
+    rg: p.requerente.rg || "____________", nacionalidade: p.requerente.nacionalidade || "brasileiro(a)", sexo: p.requerente.sexo || "",
+    estadoCivil: flexionarGenero(p.social?.estadoCivil || p.requerente?.estadoCivil || "____________", p.requerente.sexo),
     profissao: p.requerente.profissao || "____________", telefone: p.requerente.telefone || "____________",
     conjugeBeneficiario: p.conjuge?.beneficiario !== "nao",
     conjuge: temConjuge(p) ? p.conjuge?.nome || "" : "", cpfConjuge: temConjuge(p) ? fmtCPF(p.conjuge?.cpf || "") || "" : "", // mesma conferência da qualificação: cônjuge de cadastro antigo não entra
@@ -8940,7 +8947,7 @@ function dadosDocumento(db, p, usuario) {
     requerentes: [p.requerente.nome, ...(p.corequerentes || []).filter((c) => c.beneficiario !== "nao").map((c) => c.pessoa?.nome)].filter(Boolean).join(", ") || "____________",
     assinantes: assinantesDocumento(p, { fmtCPF, fmtCNPJ }),
     dataContrato: p.distrato?.dataContrato ? dataBR(p.distrato.dataContrato) : "____________", // informada no distrato; o último download do contrato não é a data de assinatura
-    motivo_distrato: p.distrato?.motivo || "____________", devolucao: textoDevolucao(p.distrato), comarca_distrato: p.distrato?.comarca || (m ? m.nome : "____________"),
+    motivo_distrato: p.distrato?.motivo || "____________", devolucao: textoDevolucao(p.distrato), comarca_distrato: p.distrato?.comarca || m?.comarca?.trim() || (m ? m.nome : "____________"), comarca: m?.comarca?.trim() || "",
     qualificacaoCompromisso: p.qualificacaoRequerente?.quali_compromisso || "",
     compromissos: textoCompromissos(p.compromisso, n?.prazosCompromisso), observacao_compromisso: p.compromisso?.observacao || "",
     municipio: m ? `${m.nome}/${m.uf}` : "____________", cep: p.endereco?.cep || "",
@@ -8962,7 +8969,7 @@ function dadosDeclaranteComercial(d, op) {
   const identificacao=cpf?`${tipoDocumento} nº ${cpf}`:"sem CPF informado";
   const qual=[x.nome,pj?"pessoa jurídica":x.nacionalidade,op.estadoCivil,x.profissao,identificacao,x.rg?`RG nº ${x.rg}`:"",
     rep?.nome?`neste ato representado(a) por ${rep.nome}${firma.cpf?`, CPF nº ${firma.cpf}`:""}`:""].filter(Boolean).join(", ");
-  return {...d,nome:x.nome,cpf,tipoDocumento,rg:x.rg||"",nacionalidade:x.nacionalidade||"",estadoCivil:op.estadoCivil,
+  return {...d,nome:x.nome,cpf,tipoDocumento,rg:x.rg||"",nacionalidade:x.nacionalidade||"",sexo:x.sexo||"",estadoCivil:flexionarGenero(op.estadoCivil,x.sexo),
     profissao:x.profissao||"",telefone:x.telefone||"",qualificacaoCompleta:qual,conjuge:"",cpfConjuge:"",conjugeBeneficiario:false,
     requerentes:x.nome,assinantes:[[firma.nome,firma.cpf]],firmaDeclarante:firma};
 }
@@ -9087,18 +9094,18 @@ const MARCADORES_DOC = [
   ["procuradores", "Representantes escolhidos na procuração"], ["dataExtenso", "Cidade e data por extenso"],
   ["assinatura", "Bloco de assinatura do morador"], ["assinatura_com_conjuge", "Bloco de assinatura com o cônjuge"],
   ["enderecoImovel", "Endereço do imóvel em regularização"], ["historicoPosse", "Histórico da posse"], ["dataContrato", "Data do contrato assinado"],
-  ["motivo_distrato", "Motivo do distrato"], ["devolucao", "Texto da devolução de valores do distrato"], ["comarca_distrato", "Comarca do distrato"],
+  ["motivo_distrato", "Motivo do distrato"], ["devolucao", "Texto da devolução de valores do distrato"], ["comarca_distrato", "Comarca do distrato"], ["comarca", "Comarca cadastrada no município"], ["foroContrato", "Foro do contrato: comarca do município ou da própria cidade"],
   ["compromissos", "Lista dos compromissos assumidos, com prazos"], ["observacao_compromisso", "Observação do termo de compromisso"],
   ["requerentes", "Nomes de todos os requerentes da unidade"], ["assinatura_todos", "Bloco de assinatura de todos os requerentes e cônjuges"],
 ];
 // Representantes da empresa que recebem a procuração
 const ADVOGADOS_PADRAO = [];
-const qualificacaoAdvogado = (a) => [
+const qualificacaoAdvogado = (a) => flexionarGenero([
   a.nome, a.nacionalidade || "brasileiro(a)", a.estadoCivil, a.profissao || "advogado(a)",
   a.oab ? `inscrito(a) na OAB/${a.oabUf || "SC"} sob o nº ${a.oab}` : "",
   a.cpf ? `CPF nº ${fmtCPF(a.cpf)}` : "",
   a.endereco ? `com endereço profissional na ${a.endereco}` : "",
-].filter(Boolean).join(", ");
+].filter(Boolean).join(", "), a.sexo);
 function blocoAssinatura(d, comConjuge) {
   const pessoa=d.firmaDeclarante||d;
   return `
@@ -9117,7 +9124,7 @@ function blocoAssinaturaTodos(d) {
 <table data-assinaturas="true" style="width:100%;margin-top:26px">${linhas.join("")}</table>`;
 }
 function valoresDocumento(d, extras = {}) {
-  const qualifica = d.qualificacaoCompleta && !/\[[^\]]+\]/.test(d.qualificacaoCompleta) ? d.qualificacaoCompleta.replace(/\.$/, "") : d.tipoDocumento === "CNPJ" ? `${d.nome}, pessoa jurídica inscrita no CNPJ sob o nº ${d.cpf}, com sede na ${d.endereco}, em ${d.municipio}` : `${d.nome}, ${d.nacionalidade}, ${d.estadoCivil}, ${d.profissao}, inscrito(a) no ${d.tipoDocumento || "CPF"} sob o nº ${d.cpf}, portador(a) do documento de identidade nº ${d.rg}, residente na ${d.endereco}, em ${d.municipio}`;
+  const qualifica = d.qualificacaoCompleta && !/\[[^\]]+\]/.test(d.qualificacaoCompleta) ? d.qualificacaoCompleta.replace(/\.$/, "") : d.tipoDocumento === "CNPJ" ? `${d.nome}, pessoa jurídica inscrita no CNPJ sob o nº ${d.cpf}, com sede na ${d.endereco}, em ${d.municipio}` : flexionarGenero(`${d.nome}, ${d.nacionalidade}, ${d.estadoCivil}, ${d.profissao}, inscrito(a) no ${d.tipoDocumento || "CPF"} sob o nº ${d.cpf}, portador(a) do documento de identidade nº ${d.rg}, residente na ${d.endereco}, em ${d.municipio}`, d.sexo);
   return {
     ...Object.fromEntries(Object.entries(d).map(([k,v]) => [k, typeof v === "string" ? escaparHtml(v) : v])),
     ...dadosContrato(d),
@@ -9237,7 +9244,7 @@ function SecaoDistrato({ db, p, usuario, pode, mutar, setToast, onGerar }) {
       <div data-edicao-pendente={sujo} className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
         <div><label className="rot" htmlFor="dt-data-contrato">Data de assinatura do contrato</label><input id="dt-data-contrato" type="date" className="inp" value={f.dataContrato} disabled={!pode} onChange={(e) => set("dataContrato", e.target.value)} /></div>
         <div><label className="rot" htmlFor="dt-data">Data</label><input id="dt-data" type="date" className="inp" value={f.data} disabled={!pode} onChange={(e) => set("data", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="dt-com">Comarca</label><input id="dt-com" className="inp" value={f.comarca} disabled={!pode} onChange={(e) => set("comarca", e.target.value)} placeholder="Comarca do foro" /></div>
+        <div><label className="rot" htmlFor="dt-com">Comarca</label><input id="dt-com" className="inp" value={f.comarca} disabled={!pode} onChange={(e) => set("comarca", e.target.value)} placeholder={municipioDe(db, p.municipioId)?.comarca?.trim() || municipioDe(db, p.municipioId)?.nome || "Comarca do foro"} /></div>
         <div><label className="rot" htmlFor="dt-tipo">Tipo de distrato</label><select id="dt-tipo" className="inp" value={tipoDistrato(f)} disabled={!pode} onChange={e=>set("tipo",e.target.value)}><option value="devolucao">Distrato com devolução</option><option value="multa">Distrato com multa</option><option value="sem_acerto">Distrato sem multa e sem devolução</option></select></div>
         {tipoDistrato(f)==="multa"&&<><div><label className="rot" htmlFor="dt-multa">Multa a pagar à empresa (R$)</label><input id="dt-multa" className="inp" inputMode="decimal" value={f.valorMulta} disabled={!pode} onChange={e=>set("valorMulta",e.target.value)}/></div><div><label className="rot" htmlFor="dt-venc-multa">Vencimento da multa</label><input id="dt-venc-multa" className="inp" type="date" value={f.vencimentoMulta} disabled={!pode} onChange={e=>set("vencimentoMulta",e.target.value)}/></div><div><label className="rot" htmlFor="dt-forma-multa">Forma de pagamento da multa</label><input id="dt-forma-multa" className="inp" value={f.formaMulta} disabled={!pode} onChange={e=>set("formaMulta",e.target.value)} placeholder="Ex.: PIX à empresa"/></div></>}
         {tipoDistrato(f)==="devolucao"&&<><div><label className="rot" htmlFor="dt-val">Valor a devolver (R$)</label><input id="dt-val" className="inp" inputMode="decimal" value={f.valorDevolucao} disabled={!pode} onChange={(e) => set("valorDevolucao", e.target.value)} onBlur={calcular} /></div>
@@ -10296,6 +10303,7 @@ function ConfigModelos({ db, usuario, mutar, setToast }) {
           rodape={<><button className="btn" onClick={() => setAdvogado(null)}>Voltar</button><button className="btn btn-primario" disabled={advogado.nome.trim().length < 3} onClick={() => salvarAdvogado({ ...advogado, nome: advogado.nome.trim() })}>Salvar</button></>}>
           <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
             <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="advn">Nome completo</label><input id="advn" className="inp" value={advogado.nome} onChange={(e) => setAdvogado((x) => ({ ...x, nome: e.target.value }))} /></div>
+            <div><label className="rot" htmlFor="advsx">Sexo</label><select id="advsx" className="inp" value={advogado.sexo || ""} onChange={(e) => setAdvogado((x) => ({ ...x, sexo: e.target.value }))}><option value="">Não informado</option><option>Feminino</option><option>Masculino</option></select></div>
             <div><label className="rot" htmlFor="advna">Nacionalidade</label><input id="advna" className="inp" value={advogado.nacionalidade} onChange={(e) => setAdvogado((x) => ({ ...x, nacionalidade: e.target.value }))} /></div>
             <div><label className="rot" htmlFor="advec">Estado civil</label><input id="advec" className="inp" value={advogado.estadoCivil} onChange={(e) => setAdvogado((x) => ({ ...x, estadoCivil: e.target.value }))} /></div>
             <div><label className="rot" htmlFor="advpr">Profissão</label><input id="advpr" className="inp" value={advogado.profissao} onChange={(e) => setAdvogado((x) => ({ ...x, profissao: e.target.value }))} /></div>
