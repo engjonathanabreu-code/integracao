@@ -126,7 +126,7 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
-import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada } from './metas-edicao.js';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta } from './metas-edicao.js';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
@@ -10892,22 +10892,19 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       await confirmarCriacao();
       return;
     } else {
-      const mud = [];
-      if (f.titulo !== meta.titulo) mud.push("título");
-      if (f.status !== meta.status) mud.push(`status ${f.status}`);
-      if (f.prazo !== (meta.prazo || "")) mud.push(`prazo ${f.prazo ? dataBR(f.prazo) : "sem prazo"}`);
-      if (f.semana_inicio !== meta.semana_inicio) mud.push(`semana de ${dataBR(f.semana_inicio)}`);
-      if (f.setor !== (meta.setor || "")) mud.push(`setor ${f.setor || "sem setor"}`);
-      if (JSON.stringify(f.responsaveis) !== JSON.stringify(meta.responsaveis || [])) mud.push("responsáveis");
       // Apply only what this form changed since it was opened; fields another
       // user changed meanwhile stay as they are.
       const fi = camposIniciais.current;
       const inicial = { titulo: fi.titulo.trim(), observacoes: fi.observacoes.trim(), semana_inicio: fi.semana_inicio, prazo: fi.devolutiva ? fi.prazoDev : fi.prazo, status: fi.status, setor: fi.setor, associacao_tipo: fi.associacao_tipo, associacao_id: fi.associacao_tipo === "avulsa" ? "" : fi.associacao_id, responsaveis: fi.responsaveis, icone: fi.icone,
         devolutiva: fi.devolutiva ? { ...meta.devolutiva, origem: fi.origemDev, chegada: fi.chegadaDev, prazo: fi.prazoDev } : null };
       const alterado = camposAlterados(inicial, base);
+      // Histórico com o valor anterior e o novo de cada campo alterado.
+      const opcoesMudanca = { campos: alterado, nomeUsuario: (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "usuário removido", rotuloAssociacao: (x) => (x.associacao_tipo && x.associacao_tipo !== "avulsa" ? rotuloAssociacao(db, x) : "") };
+      const mud = descreverMudancasMeta(inicial, base, opcoesMudanca);
       const checklistAlterado = JSON.stringify(fi.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo)) !== JSON.stringify(itens);
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
         const q = d.metas.find((x) => x.id === meta.id);
+        const antesQ = { ...q };
         if (alterado.status) {
           if (q.status === "Aguardando aprovação" && base.status === "Em andamento") recusarConclusaoMeta(q,usuario,"Conclusão devolvida para ajustes pela edição da meta.",uid("h"),new Date().toISOString(),d.usuarios);
           if (base.status !== "Aguardando aprovação") q.solicitacaoConclusao = null;
@@ -10924,9 +10921,10 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           checklistMesclado.removidos.forEach((c) => registrarHistoricoMeta(d, q, "Checklist removido", c.titulo, usuario));
         }
         if (anexos.length) { q.arquivos = [...(q.arquivos || []), ...anexos]; anexos.forEach(anexo => registrarHistoricoMeta(d, q, "Arquivo enviado", `${anexo.nome}, ${(anexo.tamanho / 1024).toFixed(0)} KB`, usuario)); }
-        registrarHistoricoMeta(d, q, "Editada", `Dados da meta atualizados: ${mud.join(", ") || "sem mudanças"}.`, usuario);
+        const mudQ = descreverMudancasMeta(antesQ, base, opcoesMudanca);
+        registrarHistoricoMeta(d, q, "Editada", `Dados da meta atualizados: ${mudQ.join("; ") || "sem mudanças"}.`, usuario);
         return d;
-      }, "Meta editada", { id: idOperacaoMeta.current, detalhe: `${meta.titulo}: ${mud.join(", ") || "sem mudanças"}` }, { permitirOffline: true }));
+      }, "Meta editada", { id: idOperacaoMeta.current, detalhe: `${meta.titulo}: ${mud.join("; ") || "sem mudanças"}` }, { permitirOffline: true }));
       await confirmarCriacao();
     }
   };

@@ -45,3 +45,36 @@ export function aplicarDevolutivaEditada(meta, devolutiva, usuario, agora) {
   }
   return '';
 }
+
+/* ---------- EDI-M4: histórico com o valor anterior e o novo ---------- */
+const LIMITE_TEXTO = 80;
+const dataBR = iso => (/^\d{4}-\d{2}-\d{2}/.test(String(iso || '')) ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+const resumir = texto => {
+  const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > LIMITE_TEXTO ? `${t.slice(0, LIMITE_TEXTO - 1).trimEnd()}…` : t;
+};
+const entreAspas = (texto, vazio) => (resumir(texto) ? `"${resumir(texto)}"` : vazio);
+const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// Lista "campo: de X para Y" para cada campo que mudou entre `antes` e `depois`
+// (objetos no formato da meta). `campos`, quando informado, limita a conferência
+// aos campos que o formulário alterou. `nomeUsuario` traduz ids de responsáveis
+// e `rotuloAssociacao` descreve o item associado.
+export function descreverMudancasMeta(antes = {}, depois = {}, { campos, nomeUsuario = id => id, rotuloAssociacao } = {}) {
+  const mudou = k => (!campos || campos[k]) && !igual(antes[k], depois[k]);
+  const linhas = [];
+  const de = (rotulo, a, b) => linhas.push(`${rotulo}: de ${a} para ${b}`);
+  if (mudou('titulo')) de('título', entreAspas(antes.titulo, 'sem título'), entreAspas(depois.titulo, 'sem título'));
+  if (mudou('status')) de('status', antes.status || 'sem status', depois.status || 'sem status');
+  if (mudou('prazo')) de('prazo', dataBR(antes.prazo) || 'sem prazo', dataBR(depois.prazo) || 'sem prazo');
+  if (mudou('semana_inicio')) de('semana', dataBR(antes.semana_inicio) || 'sem semana', dataBR(depois.semana_inicio) || 'sem semana');
+  if (mudou('setor')) de('setor', antes.setor || 'sem setor', depois.setor || 'sem setor');
+  if (mudou('responsaveis')) {
+    const nomes = lista => (lista || []).map(nomeUsuario).filter(Boolean).join(', ') || 'ninguém';
+    de('responsáveis', nomes(antes.responsaveis), nomes(depois.responsaveis));
+  }
+  if (rotuloAssociacao && (mudou('associacao_tipo') || mudou('associacao_id'))) de('associação', rotuloAssociacao(antes) || 'avulsa', rotuloAssociacao(depois) || 'avulsa');
+  if (mudou('observacoes')) de('observações', entreAspas(antes.observacoes, 'em branco'), entreAspas(depois.observacoes, 'em branco'));
+  if (mudou('devolutiva') && !antes.devolutiva !== !depois.devolutiva) linhas.push(depois.devolutiva ? 'marcada como devolutiva' : 'deixou de ser devolutiva (dados guardados)');
+  return linhas;
+}
