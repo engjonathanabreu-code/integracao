@@ -126,6 +126,7 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada } from './metas-edicao.js';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
@@ -10798,6 +10799,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   const camposIniciais = useRef(f);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const [arquivosDev, setArquivosDev] = useState([]);
+  const [confirmarDesmarcarDev, setConfirmarDesmarcarDev] = useState(null);
   const [registroDevId, setRegistroDevId] = useState("");
   const registroDev = (db.metas || []).find(m => m.id === registroDevId && m.devolutiva);
   const [salvando, setSalvando] = useState(false);
@@ -10838,7 +10840,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     if (!f.chegadaDev) erros.push("Informe a data de chegada da devolutiva");
     if (!f.prazoDev) erros.push("Informe o prazo final para responder");
     if (f.prazoDev && f.chegadaDev && f.prazoDev < f.chegadaDev) erros.push("O prazo não pode ser antes da chegada");
-    if (!registroDev && !arquivosDev.length && !meta?.devolutiva?.textoOriginal?.trim() && !(meta && (meta.arquivos || []).length)) erros.push("Envie o arquivo da devolutiva");
+    if (!registroDev && !arquivosDev.length && !devolutivaRestaurada(meta)?.textoOriginal?.trim() && !(meta && (meta.arquivos || []).length)) erros.push("Envie o arquivo da devolutiva");
   }
   const [tocados, setTocados] = useState({}), [tentouSalvar, setTentouSalvar] = useState(false);
   const tocar = (campo) => setTocados((t) => (t[campo] ? t : { ...t, [campo]: true }));
@@ -10876,7 +10878,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     avisoAnalisePendente.current = falhaIA ? AVISO_ANALISE_PENDENTE : "";
     const itens = f.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo);
     const base = { titulo: f.titulo.trim(), observacoes: f.observacoes.trim(), semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), prazo: f.devolutiva ? f.prazoDev : f.prazo, status: f.status, setor: f.setor, associacao_tipo: f.associacao_tipo, associacao_id: f.associacao_tipo === "avulsa" ? "" : f.associacao_id, responsaveis: f.responsaveis, icone: f.icone,
-      devolutiva: f.devolutiva ? { ...meta?.devolutiva, ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
+      devolutiva: f.devolutiva ? { ...devolutivaRestaurada(meta), ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
     if (nova) {
       const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => ({ id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido })), comentarios: [], historico: [], arquivos: anexos };
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
@@ -10910,7 +10912,9 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           if (q.status === "Aguardando aprovação" && base.status === "Em andamento") recusarConclusaoMeta(q,usuario,"Conclusão devolvida para ajustes pela edição da meta.",uid("h"),new Date().toISOString(),d.usuarios);
           if (base.status !== "Aguardando aprovação") q.solicitacaoConclusao = null;
         }
-        for (const k of Object.keys(alterado)) q[k] = base[k];
+        for (const k of Object.keys(alterado)) if (k !== "devolutiva") q[k] = base[k];
+        // Desmarcar a devolutiva guarda os dados (análise da IA inclusive) em vez de apagá-los.
+        if (alterado.devolutiva) aplicarDevolutivaEditada(q, base.devolutiva, usuario, new Date().toISOString());
         if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : q.nucleos;
         const antesChecklist = q.checklist || [];
         if (checklistAlterado) {
@@ -10944,7 +10948,11 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       <div className={sugerir ? "meta-com-sugestoes" : undefined}>
       <div className="meta-formulario">
       <label className="tag" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", display: "flex", alignItems: "center", gap: 8, marginBottom: 12, whiteSpace: "normal" }}>
-        <span className="chave"><input type="checkbox" checked={f.devolutiva} onChange={(e) => { set("devolutiva", e.target.checked); if (e.target.checked) set("associacao_tipo", "nucleo"); }} /><span /></span>
+        <span className="chave"><input type="checkbox" checked={f.devolutiva} onChange={(e) => {
+          if (!e.target.checked) { const pergunta = !nova && confirmacaoDesmarcarDevolutiva(meta); if (pergunta) { setConfirmarDesmarcarDev(pergunta); return; } }
+          set("devolutiva", e.target.checked);
+          if (e.target.checked) { set("associacao_tipo", "nucleo"); const guardada = !meta?.devolutiva && devolutivaRestaurada(meta); if (guardada) setF((x) => ({ ...x, origemDev: guardada.origem || x.origemDev, chegadaDev: guardada.chegada || x.chegadaDev, prazoDev: guardada.prazo || x.prazoDev })); }
+        }} /><span /></span>
         Esta meta é uma devolutiva
       </label>
       {f.devolutiva && <BuscaItem id="devregistrada" rotulo="Vincular devolutiva cadastrada" mostrarTodos itens={catalogoDevolutivas(db.metas).filter(r => r.meta.id !== meta?.id).map(({meta:m}) => [m.id, m.titulo + " — " + rotuloAssociacao(db,m)])} valor={registroDevId} onEscolher={id => { const m = db.metas.find(x => x.id === id); setRegistroDevId(id); if(m) {setArquivosDev([]);setF(x => ({...x, associacao_tipo:"nucleo", associacao_id:m.associacao_id, origemDev:m.devolutiva.origem, chegadaDev:m.devolutiva.chegada, prazoDev:m.devolutiva.prazo || m.prazo}));} }} placeholder="Buscar por título, município ou núcleo" />}
@@ -11019,6 +11027,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       {sugerir && <SugestoesMetas setorMeta={f.setor} onUsar={usarSugestao} />}
       </div>
       </fieldset>
+      {confirmarDesmarcarDev && <div onKeyDown={(e) => e.stopPropagation()}><ModalConfirmar {...confirmarDesmarcarDev} onFechar={() => setConfirmarDesmarcarDev(null)} onConfirmar={() => { setConfirmarDesmarcarDev(null); set("devolutiva", false); }} /></div>}
     </Modal>
   );
 }
