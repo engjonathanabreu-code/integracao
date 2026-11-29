@@ -16,6 +16,7 @@ import PermissoesAtuais from './PermissoesAtuais.jsx';
 import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {conferirNovoMorador} from './novo-morador.js';
+import {camposAlteradosFicha} from './ficha-alteracoes.js';
 import {mesclarChecklistEditado} from './metas-checklist.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
 import ArquivoMetas from './ArquivoMetas.jsx';
@@ -308,13 +309,6 @@ function setPath(o, path, v) {
   let cur = o;
   for (let i = 0; i < ks.length - 1; i++) { if (cur[ks[i]] == null) cur[ks[i]] = {}; cur = cur[ks[i]]; }
   cur[ks[ks.length - 1]] = v;
-}
-function achatar(o, pre = "") {
-  return Object.entries(o || {}).reduce((acc, [k, v]) => {
-    const p = pre ? `${pre}.${k}` : k;
-    if (v && typeof v === "object") Object.assign(acc, achatar(v, p)); else acc[p] = v;
-    return acc;
-  }, {});
 }
 const temValor = (v) => { if (v === null || v === undefined) return false; if (Array.isArray(v)) return v.some(temValor); if (typeof v === "object") return Object.values(v).some(temValor); return String(v).trim() !== ""; };
 function baixarCSV(nome, linhas) {
@@ -4664,7 +4658,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [rascunho, setRascunho] = useState(() => {if(!p)return null;const base=({ ...extrair(p), codigo: p.codigo });if(pedidoAgente?.ajustes&&(perm.cadastro||perm.social)){base.requerente={...base.requerente,...pedidoAgente.ajustes};}return base;});
   const baseFormulario=useRef(p?({ ...extrair(p), codigo: p.codigo }):null);
   useEffect(()=>{
-    if (JSON.stringify(rascunho) !== JSON.stringify(baseFormulario.current)) return;
+    if (camposAlteradosFicha(rascunho, baseFormulario.current).length) return;
     const proximo=p ? { ...extrair(p), codigo: p.codigo } : null;
     baseFormulario.current=proximo;
     setRascunho(proximo);
@@ -4684,8 +4678,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const ctx = contexto(db, p);
   const cancelado = !ativo(p);
   const defs = (db.campos?.lista || []).filter((c) => !campoConfrontante(c.id));
-  const planoAtual = achatar(rascunho); const planoSalvo = achatar(baseFormulario.current);
-  const alterados = Object.keys({ ...planoAtual, ...planoSalvo }).filter((k) => String(planoAtual[k] ?? "") !== String(planoSalvo[k] ?? ""));
+  const alterados = camposAlteradosFicha(rascunho, baseFormulario.current);
   const sujo = alterados.length > 0;
 
   const confirmarCadastro = async () => {
