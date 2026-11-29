@@ -55,7 +55,7 @@ import MetasAgrupadas from "./MetasAgrupadas.jsx";
 import "./metas-visual.css";
 import { agruparOrdens, corSetor, setoresUnicos, seloStatusMeta, textoAtraso, ordenarMetasAtrasadas, separarMetasColaborador, ordenarMetasEncerradas } from "./metas-organizacao.js";
 import {MODELO_CONTRATO} from './contrato-modelo.js';
-import {dadosContrato,reaisPorExtenso} from './contrato-dados.js';
+import {dadosContrato,reaisPorExtenso,textoPagamentoCondicoes} from './contrato-dados.js';
 import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,condicaoVendaRegistrada,gravarCondicaoVenda,atualizarCondicoes,validarCondicoesVenda,erroRestricoesCondicoes,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
@@ -8858,17 +8858,15 @@ function resumoCondicoes(c) {
   if (parseNum(c.parcelas) > 0) partes.push(`${c.parcelas}x de ${reais(c.valorParcela)}`);
   return `${reais(c.valorTotal)}${partes.length ? `, ${partes.join(" e ")}` : ""}`;
 }
+// O texto vem do mesmo gerador da cláusula do contrato (textoPagamentoCondicoes);
+// aqui só se acrescenta o aviso de reajuste das modalidades parceladas.
 function textoPagamento(c) {
   if (!c) return "____________";
-  if (c.modalidade === ENTRADA_PARCELADA) return descreverEntradaParcelada(c) || "Preencha as parcelas da entrada e do saldo para gerar o contrato.";
-  const venc = c.primeiroVencimento ? `, com o primeiro vencimento em ${dataBR(c.primeiroVencimento)}` : "";
-  const dia = c.diaVencimento ? ` e vencimento todo dia ${c.diaVencimento}` : "";
+  if (c.modalidade === ENTRADA_PARCELADA && !descreverEntradaParcelada(c)) return "Preencha as parcelas da entrada e do saldo para gerar o contrato.";
+  const texto = textoPagamentoCondicoes(c);
+  if (c.modalidade === ENTRADA_PARCELADA || c.modalidade === "À vista" || /^(Isento|Custeado)/.test(c.modalidade || "")) return texto;
   const reaj = c.reajuste && c.reajuste !== "Sem reajuste" ? ` As parcelas são corrigidas pelo ${c.reajuste.replace(" anual", "")}, uma vez por ano.` : "";
-  if (c.modalidade === "À vista") return `O valor de ${reais(c.valorTotal)} (${porExtensoReais(c.valorTotal)}) será pago à vista${venc.replace(", com o primeiro vencimento em", ", até")}.`;
-  if (c.modalidade.startsWith("Isento")) return "O beneficiário está enquadrado na REURB-S e não paga pelos serviços, conforme a Lei 13.465/2017.";
-  if (c.modalidade.startsWith("Custeado")) return "Os serviços são custeados integralmente pela prefeitura, conforme o contrato firmado com o município.";
-  const entrada = numeroDinheiro(c.entrada) > 0 ? `uma entrada de ${reais(c.entrada)} (${porExtensoReais(c.entrada)}) e ` : "";
-  return `O valor total de ${reais(c.valorTotal)} (${porExtensoReais(c.valorTotal)}) será pago em ${entrada}${c.parcelas || "___"} parcelas mensais de ${reais(c.valorParcela)}${dia}${venc}.${reaj}`;
+  return `${texto}${reaj}`;
 }
 
 const DOCS_COMERCIAIS = [

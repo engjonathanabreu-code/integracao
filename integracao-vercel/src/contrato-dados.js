@@ -27,24 +27,32 @@ export function pendenciasPagamento(c){
  if(!positivo(c.valorParcela))f.push('Valor da parcela');
  return f;
 }
+// Único gerador do texto da forma de pagamento: a prévia da tela, o campo
+// {{pagamento}} dos modelos e a cláusula de pagamento do contrato.
+export function textoPagamentoCondicoes(c){
+ if(!c)return '____________';
+ const modalidade=c.modalidade||'';
+ if(modalidade===ENTRADA_PARCELADA)return descreverEntradaParcelada(c,{formatar:n=>moedaExtenso(n/100)})||'____________';
+ if(modalidade.startsWith('Isento'))return 'O beneficiário está enquadrado na REURB-S e não paga pelos serviços, conforme a Lei 13.465/2017.';
+ if(modalidade.startsWith('Custeado'))return 'Os serviços são custeados integralmente pela prefeitura, conforme o contrato firmado com o município.';
+ const data=v=>v.split('-').reverse().join('/');
+ if(modalidade==='À vista')return 'O valor de '+moedaExtenso(c.valorTotal)+' será pago à vista'+(c.primeiroVencimento?', até '+data(c.primeiroVencimento):'')+'.';
+ const entrada=modalidade==='Entrada e parcelas'?'Em um pagamento inicial no valor de '+moedaExtenso(c.entrada)+', a ser pago no ato da assinatura deste contrato, mais ':'';
+ const qtd=Number(c.parcelas),dia=Number(c.diaVencimento);
+ return entrada+(c.parcelas||'___')+(numeroExtenso(qtd)?' ('+numeroExtenso(qtd)+')':'')+' parcelas de '+moedaExtenso(c.valorParcela)+(dia?' com vencimento no dia '+dia+' ('+numeroExtenso(dia)+') de cada mês':'')+(c.primeiroVencimento?', com primeiro vencimento em '+data(c.primeiroVencimento):'')+'.';
+}
 export function dadosContrato(d){
  const c=d.condicoes||{},valorGlobal=c.modalidade===ENTRADA_PARCELADA?calcularEntradaParcelada(c).total/100:c.valorTotal,total=parseNum(valorGlobal),gratuito=/^(Isento|Custeado)/.test(c.modalidade||'');
  const empresa={razaoSocial:'INTEGRAL SOLUÇÕES EM ENGENHARIA',cnpj:'29.212.382/0001-07',endereco:'Rua Tiradentes, nº 262, 1º andar, Bairro Centro, Ibirama/SC, CEP 89.140-000',email:'documentos@minhacasalegal.com',...Object.fromEntries(Object.entries(d.elaboracao||{}).filter(([,v])=>v))};
  const ultima=ultimaParcela(c);
  const ajuste=c.modalidade!==ENTRADA_PARCELADA&&ultima&&parseNum(ultima)!==parseNum(c.valorParcela)?' A última parcela será de '+moeda(ultima)+' para completar o valor total.':'';
- let pagamento=d.pagamento||'____________';
- if(c.modalidade===ENTRADA_PARCELADA)pagamento=descreverEntradaParcelada(c,{formatar:n=>moedaExtenso(n/100)})||'____________';
- if(c.modalidade==='Entrada e parcelas'||c.modalidade==='Parcelado sem entrada'){
-  const entrada=c.modalidade==='Entrada e parcelas'?'Em um pagamento inicial no valor de '+moedaExtenso(c.entrada)+', a ser pago no ato da assinatura deste contrato, mais ':'';
-  const qtd=Number(c.parcelas),dia=Number(c.diaVencimento);
-  pagamento=entrada+(c.parcelas||'___')+(numeroExtenso(qtd)?' ('+numeroExtenso(qtd)+')':'')+' parcelas de '+moedaExtenso(c.valorParcela)+(dia?' com vencimento no dia '+dia+' ('+numeroExtenso(dia)+') de cada mês':'')+(c.primeiroVencimento?', com primeiro vencimento em '+c.primeiroVencimento.split('-').reverse().join('/'):'')+'.';
- }
+ const pagamento=d.condicoes?textoPagamentoCondicoes(c):d.pagamento||'____________';
  const assinatura=(nome,identificacao)=>'<p style="text-align:center;margin-top:30px">________________________________________<br/>'+esc(nome)+'<br/>'+esc(identificacao)+'</p>';
  return {
  contratada:esc(empresa.razaoSocial+', pessoa jurídica de direito privado, devidamente inscrita no CNPJ/MF nº '+empresa.cnpj+', endereço eletrônico '+empresa.email+', com sede em '+empresa.endereco),
- precoContrato:esc(gratuito?d.pagamento:'Pela prestação dos serviços objetivados no presente contrato, a CONTRATANTE se compromete a pagar à CONTRATADA o valor global de '+moedaExtenso(valorGlobal)+', que será pago conforme estipulado na cláusula quinta deste contrato.'),
+ precoContrato:esc(gratuito?pagamento:'Pela prestação dos serviços objetivados no presente contrato, a CONTRATANTE se compromete a pagar à CONTRATADA o valor global de '+moedaExtenso(valorGlobal)+', que será pago conforme estipulado na cláusula quinta deste contrato.'),
  reajusteContrato:esc(!c.reajuste||c.reajuste==='Sem reajuste'?'O valor global ofertado pela CONTRATADA em sua proposta e constante da cláusula terceira deste contrato não sofrerá reajuste.':'O valor global será corrigido pelo '+c.reajuste.replace(' anual','')+', uma vez por ano.'),
- faturamentoContrato:esc(gratuito?d.pagamento:'O preço global acima consignado será pago à CONTRATADA, mediante boleto bancário em forma de carnê fornecido pela CONTRATADA, nos termos dos itens abaixo.'),
+ faturamentoContrato:esc(gratuito?pagamento:'O preço global acima consignado será pago à CONTRATADA, mediante boleto bancário em forma de carnê fornecido pela CONTRATADA, nos termos dos itens abaixo.'),
  pagamentoContrato:esc(pagamento+ajuste),
  valorAlteracaoContrato:esc(moedaExtenso(total==null?null:Math.round(total*30)/100)),
  assinatura_contrato:'<p style="text-align:center;margin-top:30px">'+esc(d.dataExtenso)+'.</p>'+(d.assinantes?.length?d.assinantes:[[d.nome,d.cpf]]).map(([nome,doc])=>assinatura(nome,'Contratante - CPF/CNPJ '+(doc||'____________'))).join('')+assinatura(empresa.razaoSocial,'Contratada')+assinatura('Testemunha 1: ________________________','CPF: ________________________')+assinatura('Testemunha 2: ________________________','CPF: ________________________')
