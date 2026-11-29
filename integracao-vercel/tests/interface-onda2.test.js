@@ -123,3 +123,20 @@ test('UI-M11: aviso de erro fica na tela até ser fechado; aviso de sucesso cont
  assert.match(fonte,/: <div className="toast" role="alert">\{toast\}<\/div>\)\}/,'o aviso de sucesso fica igual');
  assert.match(fonte,/@media \(max-width:640px\)\{\.rb \.toast-fechar\{min-width:44px;min-height:44px/,'botão de fechar com alvo de toque de 44 px no celular');
 });
+
+test('UI-C5: fechar o Novo morador pergunta antes sempre que houver algo digitado, também no primeiro passo',async()=>{
+ const {confirmacaoSaidaNovoMorador:saida}=await import('../src/interface-regras-onda2.js');
+ assert.equal(saida({passo:1,nome:'',telefone:' ',cpf:''}),null,'janela vazia fecha direto');
+ assert.equal(saida(),null);
+ const digitado={titulo:'Sair sem cadastrar?',texto:'O morador não será criado e o que foi digitado será perdido.',rotuloBotao:'Sair sem cadastrar'};
+ for(const campo of ['nome','telefone','cpf'])assert.deepEqual(saida({passo:1,[campo]:'x'}),digitado,campo);
+ assert.deepEqual(saida({passo:2}),digitado,'no segundo passo os dados básicos já existem');
+ assert.deepEqual(saida({passo:2,nome:'Fulano',documentosAnalisados:1}),{titulo:'Sair sem cadastrar?',texto:'O morador não será criado e o resultado das análises será perdido.',rotuloBotao:'Sair sem cadastrar'},'mantém o aviso de antes quando há análise');
+ const morador=trecho('function ModalMorador(','function ModalVincular(');
+ assert.match(morador,/const fechar = \(\) => \{ const saida = confirmacaoSaidaNovoMorador\(\{ passo, nome, telefone, cpf, documentosAnalisados: fila\.filter\(\(i\) => i\.estado === "ok"\)\.length \}\); if \(saida\) setConfirmarSaida\(saida\); else \{ descartarTudo\(\); onFechar\(\); \} \};/);
+ const passo1=morador.slice(morador.indexOf('if (passo === 1) {'),morador.indexOf('  return (\n    <Modal titulo={`Documentos de'));
+ assert.match(passo1,/<Modal titulo="Novo morador" largura=\{560\} onFechar=\{fechar\}/,'X e Esc passam pela pergunta');
+ assert.match(passo1,/<button className="btn" onClick=\{fechar\}>Voltar<\/button>/,'Voltar também');
+ assert.match(passo1,/\{confirmarSaida && <ModalConfirmar \{\.\.\.confirmarSaida\} onFechar=\{\(\) => setConfirmarSaida\(null\)\} onConfirmar=\{\(\) => \{ setConfirmarSaida\(null\); descartarTudo\(\); onFechar\(\); \}\} \/>\}\n      <\/>/,'a pergunta existe no primeiro passo');
+ assert.equal(morador.split('<ModalConfirmar {...confirmarSaida}').length,3,'e continua no segundo');
+});

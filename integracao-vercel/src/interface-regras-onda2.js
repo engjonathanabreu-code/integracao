@@ -31,3 +31,15 @@ export function avisoPersistente(texto) {
   const t = String(texto ?? "").trim();
   return !!t && (ERRO_NO_INICIO.test(t) || ERRO_NO_TEXTO.test(t));
 }
+
+/* ---------- Novo morador: sair sem perder o que foi digitado ---------- */
+// Confirmação (formato do ModalConfirmar) ao fechar o Novo morador, ou null
+// quando não há nada a perder. Vale nos dois passos: no segundo, os dados do
+// primeiro já estão preenchidos.
+export function confirmacaoSaidaNovoMorador({ passo = 1, nome, telefone, cpf, documentosAnalisados = 0 } = {}) {
+  const base = { titulo: "Sair sem cadastrar?", rotuloBotao: "Sair sem cadastrar" };
+  if (documentosAnalisados > 0) return { ...base, texto: "O morador não será criado e o resultado das análises será perdido." };
+  const digitou = [nome, telefone, cpf].some((v) => String(v ?? "").trim());
+  if (passo > 1 || digitou) return { ...base, texto: "O morador não será criado e o que foi digitado será perdido." };
+  return null;
+}
