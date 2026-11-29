@@ -41,3 +41,13 @@ test('IA-C4: a ficha anota as sugestões ao preencher e grava a lista no histór
   assert.match(fonte, /setIaPaths\(\[\]\); iaSugestoes\.current = \{\};/);
   assert.match(fonte, /Campos sugeridos pela IA \(\{a\.camposIA\.length\}\)/);
 });
+test('IA-C4: Descartar a ficha esquece as sugestões da IA, que não vão ao próximo salvamento', async () => {
+  const { default: vm } = await import('node:vm');
+  const ini = fonte.indexOf('onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo };');
+  assert.ok(ini > 0);
+  const corpo = fonte.slice(ini + 'onConfirmar: '.length, fonte.indexOf('} })}>Descartar', ini) + 1);
+  const ctx = vm.createContext({ setModal() {}, baseFormulario: { current: null }, extrair: (x) => ({ ...x }), p: { codigo: 'C1' }, setRascunho() {}, setIaPaths() {}, setErroCadastro() {}, escolhasCadastro: { current: { a: 1 } }, setConflitosCadastro() {},
+    iaSugestoes: { current: anotarSugestoesIA({}, [{ path: 'requerente.nascimento', rot: 'Nascimento', atual: '', sugerido: '1980-01-01' }]) } });
+  vm.runInContext(`(${corpo})()`, ctx);
+  assert.deepEqual(resumoSugestoesIA(ctx.iaSugestoes.current, () => ''), [], 'nenhuma sugestão descartada entra no histórico');
+});
