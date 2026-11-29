@@ -3,7 +3,7 @@ import {semanaAoSalvar} from '../src/metas-semana.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {transformSync} from 'esbuild';
-import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta} from '../src/confirmacao-criacao-meta.js';
+import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar} from '../src/confirmacao-criacao-meta.js';
 import {errosVisiveisMeta} from '../src/interface-regras.js';
 import {diaCivilEvento} from '../src/calendario-ocorrencias.js';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
@@ -16,10 +16,10 @@ function harness({meta=null}={}){
  const mutar=()=>{throw Error('Produção não deve usar mutação otimista');};
  mutar.confirmado=(fn,acao,extra)=>{c.creations++;c.extras.push(extra);c.db=fn(structuredClone(c.db));return wait();};
  const empty=()=>null;
- const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
+ const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
  useState:initial=>{const n=si++;if(!(n in states)){states[n]=typeof initial==='function'?initial():initial;if(n===0)states[n]={...states[n],titulo:'Meta teste',responsaveis:['destinatario']};}return [states[n],v=>states[n]=typeof v==='function'?v(states[n]):v];},useRef:initial=>refs[ri++]??(refs[ri-1]={current:initial}),
  semanaISO:()=> '2026-11-16',semanaAoSalvar,prazoSugeridoMeta:()=>'2026-11-30',podeUsarAgentes:()=>false,uid:()=>String(++seq),dataBR:String,rotuloAssociacao:()=>'',registrarHistoricoMeta:()=>{},novaNotificacao:()=>{},
- Modal:empty,BuscaItem:empty,Plus:empty,Trash2:empty,SeletorIcone:empty,sugerirIcone:()=>'',META_STATUS:[],ASSOC_TIPOS:[],setoresUnicos:()=>[]};
+ Modal:empty,BuscaItem:empty,catalogoDevolutivas:()=>[],ORIGENS_DEVOLUTIVA:[],Plus:empty,Trash2:empty,SeletorIcone:empty,sugerirIcone:()=>'',META_STATUS:[],ASSOC_TIPOS:[],setoresUnicos:()=>[]};
  const Component=new Function('deps',`const {${Object.keys(deps)}}=deps;${compiled};return ModalMetaERP;`)(deps);
  c.render=()=>{si=0;ri=0;return Component({db:c.db,meta,usuario:{id:'autor',nome:'Teste'},mutar,setToast:x=>c.toasts.push(x),onFechar:()=>c.closed++});};
  c.save=()=>c.render().props.rodape.props.children[1].props.onClick();
@@ -114,4 +114,24 @@ test('COD-M8: trocar de núcleo deixa só o núcleo novo',async()=>{
  c.estados[0]={...c.estados[0],associacao_id:'n2'};
  const p=c.save();await Promise.resolve();c.requests.shift().resolve();await p;
  assert.deepEqual(c.db.metas[0].nucleos,['n2']);
+});
+
+test('COD-M9: editar o prazo da devolutiva não apaga a análise gravada por outra pessoa',async()=>{
+ const aberta={...metaNucleo(),prazo:'2026-12-10',devolutiva:{origem:'Prefeitura',chegada:'2026-11-20',prazo:'2026-12-10',textoOriginal:'Ofício'}};
+ const c=harness({meta:aberta});
+ // Enquanto o formulário estava aberto, outra pessoa gravou a análise da IA.
+ c.db.metas[0].devolutiva.analiseIA={etapa1:{resumo:'Análise da colega'},etapa2:null};
+ c.render();
+ c.estados[0]={...c.estados[0],prazoDev:'2026-12-15'};
+ const p=c.save();await Promise.resolve();c.requests.shift().resolve();await p;
+ const dev=c.db.metas[0].devolutiva;
+ assert.equal(dev.prazo,'2026-12-15');assert.equal(c.db.metas[0].prazo,'2026-12-15');
+ assert.deepEqual(dev.analiseIA,{etapa1:{resumo:'Análise da colega'},etapa2:null});
+ assert.equal(dev.textoOriginal,'Ofício');
+});
+test('COD-M9: devolutivaAoSalvar aplica só os subcampos alterados',()=>{
+ const inicial={origem:'Prefeitura',chegada:'2026-11-20',prazo:'2026-12-10'};
+ assert.deepEqual(devolutivaAoSalvar({...inicial,analiseIA:{x:1},prazo:'2026-12-11'},inicial,{...inicial,origem:'Cartório'}),{origem:'Cartório',chegada:'2026-11-20',prazo:'2026-12-11',analiseIA:{x:1}});
+ assert.equal(devolutivaAoSalvar({a:1},inicial,null),null,'desligar a devolutiva grava o bloco vazio');
+ assert.deepEqual(devolutivaAoSalvar(null,null,{origem:'Prefeitura'}),{origem:'Prefeitura'});
 });

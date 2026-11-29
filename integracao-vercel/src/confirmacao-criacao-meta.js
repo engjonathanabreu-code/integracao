@@ -10,6 +10,16 @@ export function camposAlterados(inicial,atual){
  return alterados;
 }
 
+// The return block of an edited goal: apply only its sub-fields changed in this
+// form, so an analysis or other field saved meanwhile by someone else stays.
+// Turning the return on or off still writes the whole block.
+export function devolutivaAoSalvar(atual,inicial,nova){
+ if(!atual||!inicial||!nova)return nova;
+ const resultado={...atual};
+ for(const k of Object.keys(camposAlterados(inicial,nova)))resultado[k]=nova[k];
+ return resultado;
+}
+
 // History text of an edit, built from the fields that are actually written
 // (camposAlterados) and their saved values.
 export function resumoEdicaoMeta(alterado,base,dataBR,checklistAlterado=false){
