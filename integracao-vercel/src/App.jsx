@@ -820,7 +820,7 @@ function criarSeed() {
         p.social.ocupantes = String((temConjuge(p) ? 2 : 1) + Math.floor(rnd() * 3));
         p.social.rendaFamiliar = String((parseNum(p.requerente.renda) || 0) + (parseNum(p.conjuge.renda) || 0));
         p.social.possuiImovel = "nao";
-        p.social.modalidade = sugerirModalidade(p, nucleo, db).modalidade || "REURB-S";
+        p.social.modalidade = sugerirModalidade(p, nucleo).modalidade || "REURB-S";
         p.checks.parecer = true;
         p.extras.cp_familia = [{ s_nome: p.requerente.nome, s_parentesco: "Requerente", s_nascimento: p.requerente.nascimento }];
         if (temConjuge(p)) p.extras.cp_familia.push({ s_nome: p.conjuge.nome, s_parentesco: "Cônjuge", s_nascimento: p.conjuge.nascimento });
@@ -5298,7 +5298,7 @@ function PaginaCampo({ db, usuario, nucleoId, processoId, ir, mutar, setToast, o
 }
 
 function AbaCampo({ db, p, usuario, ir }) {
-  const checklist = checklistDoMunicipio(db, p?.municipioId || n?.municipioId).filter((i) => i.ativo);
+  const checklist = checklistDoMunicipio(db, p?.municipioId).filter((i) => i.ativo);
   const resp = p.campo?.respostas || {};
   const fotos = p.campo?.fotos || [];
   const perm = permissoes(usuario);
