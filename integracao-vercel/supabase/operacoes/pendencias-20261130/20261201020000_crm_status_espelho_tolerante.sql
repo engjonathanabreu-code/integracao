@@ -32,7 +32,10 @@
 -- pedidos presos. Se o aparelho tentar antes deste SQL, a recusa da própria CHECK
 -- (integracao_crm_cards_status_check) não gasta o rearme: o pedido volta à revisão e é
 -- tentado de novo uma vez a cada abertura do aplicativo, até este SQL estar aplicado.
--- Qualquer outra recusa gasta o rearme (src/estado-sincronizacao.js).
+-- O mesmo vale para o NOT NULL do status do cartão (23502) e, por 7 dias a contar do
+-- primeiro rearme, para a P0001 "Status comercial exige permissão no CRM…" (que este
+-- SQL continua devolvendo a quem tem CRM mas não pode editar o cartão). Qualquer outra
+-- recusa gasta o rearme (src/estado-sincronizacao.js).
 --
 -- Reversão: crm_status_espelho_tolerante-reversao.sql (mesma pasta).
 

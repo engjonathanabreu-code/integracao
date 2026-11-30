@@ -109,12 +109,13 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
      marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
-    // PEND-01: a record refused only by the CRM status mirror is resent as the
-    // same request, after its receipt lookup. If the mirror itself refuses again
-    // (tolerant trigger not applied yet) registrarFalha gives the attempt back
-    // and the next opening tries once more; any other refusal stays in review.
+    // PEND-01: a record refused only by the CRM status mirror (23514, 23502 or
+    // the P0001 of a user without CRM access) is resent as the same request,
+    // after its receipt lookup. If the mirror itself refuses again (tolerant
+    // trigger not applied yet) registrarFalha gives the attempt back and the
+    // next opening tries once more; any other refusal stays in review.
     if(podeRearmarStatusCrm(i,tempo)){
-     marcarStatusCrmRearmado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     marcarStatusCrmRearmado(i,tempo);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
     }
     if(i.proximaTentativa!==Number.MAX_SAFE_INTEGER||!retomavelTransitoria(i,tempo))continue;
@@ -403,7 +404,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // PEND-01: refused again by the status mirror itself: the tolerant trigger is
   // not on the server yet, so the rearm was not spent. This migration ran once
   // for this connection; the next opening of the queue offers it again.
-  if(atual.estado==='bloqueado_validacao'&&rejeicaoConfirmada&&!atual.recibo&&recusaEspelhoStatusCrm(e,atual))delete atual.statusCrmRegrasVersao;
+  if(atual.estado==='bloqueado_validacao'&&rejeicaoConfirmada&&!atual.recibo&&recusaEspelhoStatusCrm(e,atual,agora()))delete atual.statusCrmRegrasVersao;
   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();
   // The server answered the write itself with the same 5xx error repeatedly: a
   // deterministic failure (not a timeout/overload) needs review, not endless resends.

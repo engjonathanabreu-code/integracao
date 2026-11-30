@@ -281,7 +281,12 @@ Casos em `tests/fase0-integracao.test.js`.
   consulta do recibo antes. A ordem de publicação não importa: se o servidor recusar de novo com a mesma regra
   (o SQL do espelho tolerante ainda não entrou), `registrarFalha` devolve o rearme, o pedido volta à revisão e a
   abertura seguinte da fila tenta mais uma vez (no máximo um reenvio por abertura, sem laço). Qualquer outra
-  recusa gasta o rearme, e o pedido só volta a ser tentado sozinho se a constante subir.
+  recusa gasta o rearme, e o pedido só volta a ser tentado sozinho se a constante subir. O mesmo rearme alcança
+  as outras duas recusas do espelho, que chegam sem nome de regra e são reconhecidas pelo payload que muda o
+  status de uma ficha existente: `23502` (status vazio) e `P0001` (quem edita a ficha sem acesso ao CRM). A
+  recusa `23502` do status do cartão devolve o rearme como a `23514`. A `P0001` "Status comercial exige
+  permissão no CRM…" só devolve durante `JANELA_REARME_P0001_MS` (7 dias) a contar do primeiro rearme, porque o
+  espelho tolerante continua respondendo assim a quem tem CRM mas não pode editar o cartão.
 - **Versão do aplicativo (PEND-05 com PEND-07):** `VERSAO_CLIENTE` é o identificador de cada build. A pausa por
   falha de versão guarda esse valor e retoma ao abrir a fila em outro build. Item em pausa, em conferência,
   rearmado ou aguardando encerramento é pendência: com qualquer um deles o aparelho não recarrega sozinho, só

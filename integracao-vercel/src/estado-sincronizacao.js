@@ -182,8 +182,16 @@ export const podeVerificarPreparacaoAoReconectar=(i,agora)=>
 // the order of publication (client first or SQL first) does not matter and
 // there is at most one resend per opening, never a loop. Any other refusal
 // keeps the marker and the item stays in review.
+// The same mirror undid the record in two other ways, which the tolerant
+// trigger also accepts: an empty status (23502, NOT NULL of the card) and a
+// user without CRM access (P0001). They carry no local rule name, so they are
+// recognised like the unnamed 23514, by the frozen payload.
 export const VERSAO_REGRAS_STATUS_CRM=1;
-const REGRA_STATUS_CRM='integracao_crm_cards_status_check';
+const REGRA_STATUS_CRM='integracao_crm_cards_status_check',CODIGOS_ESPELHO_STATUS_CRM=['23514','23502','P0001'];
+// The tolerant trigger still answers P0001 to someone who has CRM access but
+// may not edit that card, so this refusal gives the attempt back only for a
+// while after the first rearm; the other two cannot happen once it is applied.
+export const JANELA_REARME_P0001_MS=604800000;
 // Refusals recorded before the rule had a local name carry only the code; they
 // are recognised by the frozen payload changing the CRM status of an existing
 // record (the mirror runs on update only).
@@ -191,17 +199,32 @@ const mudaStatusCrm=op=>op?.table==='integracao_moradores'&&op.key?.colecao==='p
  Object.hasOwn(op.changes.dados.requerente,'statusCRM')&&op.changes.dados.requerente.statusCRM!==op.expected?.dados?.requerente?.statusCRM;
 export function podeRearmarStatusCrm(i,agora){
  const e=i?.erro;
- return i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&e?.codigo==='23514'&&e.rejeicaoConfirmada===true&&
+ return i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&e?.rejeicaoConfirmada===true&&
   Array.isArray(i.payload)&&i.payload.length>0&&
-  (e.regra===REGRA_STATUS_CRM||!e.regra&&!e.restricao&&i.original?.modulo==='processos'&&i.payload.some(mudaStatusCrm))&&
+  (e.codigo==='23514'&&e.regra===REGRA_STATUS_CRM||CODIGOS_ESPELHO_STATUS_CRM.includes(e.codigo)&&!e.regra&&!e.restricao&&i.original?.modulo==='processos'&&i.payload.some(mudaStatusCrm))&&
   !(Number.isSafeInteger(i.statusCrmRegrasVersao)&&i.statusCrmRegrasVersao>=VERSAO_REGRAS_STATUS_CRM);
 }
-export function marcarStatusCrmRearmado(i){i.estado=estadoRetomado(i);i.statusCrmRegrasVersao=VERSAO_REGRAS_STATUS_CRM;return i;}
-// The live error (never stored) is the status mirror refusing a record save:
-// the check of the card named by the server. Only a request that writes a
-// client record goes through the mirror.
-export const recusaEspelhoStatusCrm=(e,i)=>regraDaFalha(e)?.regra===REGRA_STATUS_CRM&&
- Array.isArray(i?.payload)&&i.payload.some(op=>op?.table==='integracao_moradores');
+export function marcarStatusCrmRearmado(i,agora){
+ i.estado=estadoRetomado(i);i.statusCrmRegrasVersao=VERSAO_REGRAS_STATUS_CRM;
+ if(Number.isFinite(agora)&&!Number.isFinite(i.statusCrmRearmadoEm))i.statusCrmRearmadoEm=agora;
+ return i;
+}
+// The live error (its text is never stored) is the status mirror refusing a
+// record save: the card's check named by the server, the card's NOT NULL status
+// or, inside the window above, the mirror's own permission message. Only a
+// request that writes a client record goes through the mirror.
+export function recusaEspelhoStatusCrm(e,i,agora){
+ if(!Array.isArray(i?.payload)||!i.payload.some(op=>op?.table==='integracao_moradores'))return false;
+ if(regraDaFalha(e)?.regra===REGRA_STATUS_CRM)return true;
+ const vistos=new Set();
+ while(e&&!vistos.has(e)){
+  vistos.add(e);const m=typeof e.message==='string'?e.message:'';
+  if(e.code==='23502'&&/null value in column "status" of relation "integracao_crm_cards"/.test(m))return true;
+  if(e.code==='P0001'&&/^Status comercial exige permissão no CRM/.test(m))return !Number.isFinite(i.statusCrmRearmadoEm)||agora-i.statusCrmRearmadoEm<JANELA_REARME_P0001_MS;
+  e=e.cause;
+ }
+ return false;
+}
 // A bounded repair of exhausted read-back only. It cannot prepare or resend a
 // payload, waive dependencies, change the original, or accept a divergent read.
 export function podeRetomarReleitura(i,agora){

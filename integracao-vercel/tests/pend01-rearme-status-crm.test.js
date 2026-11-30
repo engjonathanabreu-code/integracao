@@ -1,11 +1,11 @@
-// PEND-01 (fila): rearme único, por versão da regra, do pedido de ficha recusado
-// pelo espelho do status do CRM (23514, integracao_crm_cards_status_check).
+// PEND-01 (fila): rearme, por versão da regra, do pedido de ficha recusado pelo
+// espelho do status do CRM (23514 integracao_crm_cards_status_check, 23502, P0001).
 // Somente dados fictícios; nenhuma rede ou armazenamento real.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {novaFila,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
 import {processarIntencao} from '../src/fila-intencoes.js';
-import {classificarFalha,podeRearmarStatusCrm,marcarStatusCrmRearmado,VERSAO_REGRAS_STATUS_CRM} from '../src/estado-sincronizacao.js';
+import {classificarFalha,podeRearmarStatusCrm,marcarStatusCrmRearmado,VERSAO_REGRAS_STATUS_CRM,JANELA_REARME_P0001_MS} from '../src/estado-sincronizacao.js';
 
 const MAX=Number.MAX_SAFE_INTEGER,REGRA='integracao_crm_cards_status_check';
 const sessao={conta:CONTA,dono:'d',sessaoAtual:()=>true,travas:null};
@@ -138,12 +138,77 @@ test('recusa anterior ao nome local da regra é reconhecida pelo payload que mud
  await fila.fechar();
 });
 
+// As outras duas formas de o mesmo espelho desfazer a gravação da ficha: status
+// vazio (23502, NOT NULL do cartão) e usuário sem acesso ao CRM (P0001).
+const DIA=86400000;
+const statusVazio=()=>erroCom('null value in column "status" of relation "integracao_crm_cards" violates not-null constraint',{code:'23502',status:400});
+const semCrm=()=>erroCom('Status comercial exige permissão no CRM e para editar este cadastro',{code:'P0001',status:400});
+const guardado=recusa=>({...classificarFalha(recusa()),rejeicaoConfirmada:true,fase:'envio'});
+
+test('23502 e P0001 do espelho, sem regra local, são rearmados pelo payload que muda o status da ficha',async()=>{
+ assert.deepEqual([classificarFalha(statusVazio()),classificarFalha(semCrm())],[{status:400,codigo:'23502',categoria:'validacao'},{status:400,codigo:'P0001',categoria:'validacao'}]);
+ for(const recusaAntiga of [statusVazio,semCrm]){
+  const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0),seguinte=await enfileirarFicha(f0,1,ficha(1,'Negociação'));
+  // Mesma recusa em pedido que não muda o status da ficha: não veio do espelho.
+  const outro=await enfileirarFicha(f0,2,[{table:'integracao_moradores',key:{colecao:'processos',registro_id:uuid(2)},expected:{dados:{requerente:{statusCRM:'Cliente novo'}}},changes:{dados:{requerente:{statusCRM:'Cliente novo'},endereco:{bairro:'Centro'}}}}]);
+  for(const x of [it,outro])await editar(x.id,i=>recusado(i,{erro:guardado(recusaAntiga)}));
+  await f0.fechar();
+  const fila=abrir(),passos=[];
+  const opcoes={...sessao,preparar:async()=>assert.fail('não prepara'),consultarRecibo:async i=>{passos.push('recibo:'+i.pedido);return null;},enviar:async i=>{passos.push('envio:'+i.pedido);return {aliases:{}};},reler:async()=>{}};
+  assert.deepEqual([(await processarIntencao(fila,opcoes)).id,(await processarIntencao(fila,opcoes)).id],[it.id,seguinte.id]);
+  assert.equal(await processarIntencao(fila,opcoes),null);
+  assert.deepEqual(passos,['recibo:'+it.id,'envio:'+it.id,'envio:'+seguinte.id],'mesmo pedido, com a consulta do recibo antes');
+  assert.deepEqual([(await ler(it.id)).estado,(await ler(seguinte.id)).estado,(await ler(outro.id)).estado],['confirmado','confirmado','bloqueado_validacao']);
+  await fila.fechar();
+ }
+});
+
+test('23502 e P0001 recusados de novo pelo próprio espelho devolvem o rearme; outra recusa com o mesmo código gasta',async()=>{
+ const casos=[
+  [statusVazio,statusVazio,true],[semCrm,semCrm,true],
+  [statusVazio,()=>erroCom('null value in column "nome" of relation "fin_receb_clientes" violates not-null constraint',{code:'23502',status:400}),false],
+  [semCrm,()=>erroCom('Outra regra do cadastro',{code:'P0001',status:400}),false],
+ ];
+ for(const [antiga,nova,devolve] of casos){
+  const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0);
+  await editar(it.id,i=>recusado(i,{erro:guardado(antiga)}));await f0.fechar();
+  let fila=abrir(),envios=0;
+  const opcoes={...sessao,consultarRecibo:async()=>null,enviar:async()=>{envios++;throw nova();},reler:async()=>{}};
+  await assert.rejects(()=>processarIntencao(fila,opcoes));
+  const d=await ler(it.id);
+  assert.deepEqual([d.estado,d.proximaTentativa,d.statusCrmRegrasVersao,d.statusCrmRearmadoEm],['bloqueado_validacao',MAX,devolve?undefined:VERSAO_REGRAS_STATUS_CRM,1_000_000]);
+  assert.equal(await processarIntencao(fila,opcoes),null,'na mesma abertura não há outra tentativa');
+  await fila.fechar();fila=abrir();await fila.listar(CONTA);
+  assert.equal((await ler(it.id)).estado,devolve?'resultado_desconhecido':'bloqueado_validacao');
+  await fila.fechar();assert.equal(envios,1);
+ }
+});
+
+test('P0001 do espelho só devolve o rearme durante a janela: depois dela a recusa é definitiva',async()=>{
+ const {fila:f0,abrir,editar,ler,relogio}=novaFila(),it=await enfileirarFicha(f0);
+ await editar(it.id,i=>recusado(i,{erro:guardado(semCrm)}));await f0.fechar();
+ const opcoes={...sessao,consultarRecibo:async()=>null,enviar:async()=>{throw semCrm();},reler:async()=>{}};
+ let fila=abrir();await assert.rejects(()=>processarIntencao(fila,opcoes),{code:'P0001'});
+ assert.equal((await ler(it.id)).statusCrmRegrasVersao,undefined);
+ // Quem tem CRM mas não pode editar o cartão continua recusado depois do SQL.
+ relogio.agora+=JANELA_REARME_P0001_MS-DIA;await fila.fechar();fila=abrir();
+ await assert.rejects(()=>processarIntencao(fila,opcoes),{code:'P0001'});
+ assert.deepEqual([(await ler(it.id)).statusCrmRegrasVersao,(await ler(it.id)).statusCrmRearmadoEm],[undefined,1_000_000],'a janela conta do primeiro rearme');
+ relogio.agora+=DIA;await fila.fechar();fila=abrir();
+ await assert.rejects(()=>processarIntencao(fila,opcoes),{code:'P0001'});
+ assert.equal((await ler(it.id)).statusCrmRegrasVersao,VERSAO_REGRAS_STATUS_CRM);
+ await fila.fechar();fila=abrir();await fila.listar(CONTA);
+ assert.equal((await ler(it.id)).estado,'bloqueado_validacao');assert.equal(await processarIntencao(fila,opcoes),null);
+ await fila.fechar();
+});
+
 test('outras recusas, recibo, reserva ativa e pedido nunca enviado não são rearmados',async()=>{
  const outra=regra=>({status:400,codigo:'23514',categoria:'validacao',regra,rejeicaoConfirmada:true,fase:'envio'});
  const casos=[
   {erro:outra('fin_receb_clientes_cpf_cnpj_tamanho_check')},
   {erro:{status:400,codigo:'23514',categoria:'validacao',restricao:'fin_receb_clientes_dia_vencimento_check',rejeicaoConfirmada:true,fase:'envio'}},
-  {erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}},
+  {erro:{status:400,codigo:'P0001',categoria:'validacao',regra:'identidade_imutavel',rejeicaoConfirmada:true,fase:'envio'}},
+  {erro:{status:400,codigo:'23503',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}},
   {erro:{...outra(REGRA),rejeicaoConfirmada:false}},
   {estado:'bloqueado_conflito'},
   {recibo:{aliases:{}}},
