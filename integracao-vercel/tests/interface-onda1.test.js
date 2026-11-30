@@ -6,7 +6,8 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {CAMPO_DO_ERRO_META,errosVisiveisMeta,confirmacaoRemocaoMeta,confirmacaoDescarteCadastro,avisoErrosCadastro,campoFaltando,irAoPrimeiroErro,MENSAGEM_CAMPO_FALTANDO,motivosBotaoBloqueado,podeSimularAnalise,exigirAnaliseReal} from '../src/interface-regras.js';
 
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {lerSrc} from './helpers/fonte-src.mjs';
+const fonte=lerSrc('App.jsx','AbaDocumentos.jsx');
 const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
 
