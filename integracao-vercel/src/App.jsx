@@ -76,7 +76,7 @@ const AgentesIA = sobDemanda(carregadorModulo(() => import('./AgentesIA.jsx')), 
 import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
-import {acessoCRM} from './crm-regras.js';
+import {acessoCRM,statusAtualCRM} from './crm-regras.js';
 import {podeSolicitarConclusaoMeta, aprovaConclusaoMetas} from './recusas-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
@@ -202,7 +202,8 @@ const TOTAL_NUCLEO = NUCLEO_ETAPAS.length;
 // Azul na mobilização e contrato, turquesa na análise e topografia, verde do projeto à unidade pronta. Tons claros e escuros se alternam para separar etapas vizinhas.
 const COR_ETAPA = ["#8DBDF0", "#2563B8", "#12A8C4", "#5FD3BF", "#0E7C66", "#8CCB5E", "#2F6B2F"];
 const TAG_FINANCEIRO = { Adimplente: "ok", "3 atrasado": "pend", "6+ atrasado": "bloq", "Total Atrasado": "bloq" };
-const TAG_CRM = { "Cliente Ativo": "ok", Perdido: "bloq", "Negociação": "pend", "Proposta enviada": "pend" };
+// Cores por status atual do CRM (STATUS_CRM). Um status antigo já gravado usa a cor do equivalente: TAG_CRM[statusAtualCRM(valor)].
+const TAG_CRM = { "Cliente ativo": "ok", Perdido: "bloq", "Negociação": "pend" };
 
 
 
@@ -826,7 +827,7 @@ function criarSeed() {
       req.mae = `${pick(NF)} ${pick(SOB)} ${sob}`; req.pai = rnd() < 0.8 ? `${pick(NM)} ${sob}` : "";
       req.estadoCivil = pick(ESTADOS_CIVIS); req.profissao = pick(PROF); req.renda = String(1300 + Math.floor(rnd() * 2600));
       req.telefone = `(47) 9${Math.floor(1000 + rnd() * 8999)}-${Math.floor(1000 + rnd() * 8999)}`;
-      req.statusCRM = talvez(0.86) ? "Cliente Ativo" : pick(["Contato feito", "Negociação", "Proposta enviada"]);
+      req.statusCRM = talvez(0.86) ? "Cliente ativo" : pick(["Cliente novo", "Negociação", "Negociação"]);
       req.statusFinanceiro = talvez(0.76) ? "Adimplente" : pick(["3 atrasado", "6+ atrasado", "Total Atrasado"]);
       if (COM_CONJUGE.includes(req.estadoCivil)) {
         const c = p.conjuge; const cf = !fem;
@@ -2498,7 +2499,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
                   {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "cliente sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
                   <td style={{ whiteSpace: "nowrap" }}><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong>{unidadesDe(p).length > 1 && <div className="ajuda" style={{ margin: 0 }}>{unidadesDe(p).length} unidades</div>}</td>
                   <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente?.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge?.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
-                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
+                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[statusAtualCRM(p.requerente.statusCRM)]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
                   <td style={{ whiteSpace: "nowrap" }}>{fmtCPF(p.requerente?.cpf)}</td>
                   {mostrarNucleo && <td>{n ? n.codigo : <Tag tipo="pend">Sem núcleo</Tag>}</td>}
                   <td><EtapaTag p={p} /></td>

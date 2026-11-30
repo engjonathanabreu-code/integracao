@@ -1,6 +1,6 @@
 import {RemessaLead,converterLead} from './LeadCRM.jsx';
 import {useState} from 'react';
-import {ETAPAS_CRM} from './crm-regras.js';
+import {STATUS_CRM} from './crm-regras.js';
 import {CampoCRM} from './modulo-ui.jsx';
 import {formularioNegociacao,prepararNegociacao,resumoNegociacao,lerValorReais} from './crm-negociacao.js';
 export default function NegociacaoCRM({card,ocupado,onSalvar,onConverter,statusSugerido}){
@@ -15,7 +15,7 @@ export default function NegociacaoCRM({card,ocupado,onSalvar,onConverter,statusS
  const aplicar=salvo=>{setBase({...base,...salvo});setForm(formularioNegociacao(salvo));setStatus(salvo.status);};
  const salvar=async e=>{e.preventDefault();try{const dados={status,...prepararNegociacao(form)};if(converter){if(await onConverter(()=>converterLead(card,dados,base,municipio,remessa),dados.status))aplicar(dados);}else await onSalvar(dados,base,aplicar);}catch(e){setErro(e.message);}};
  return <form data-edicao-pendente={mudou} className="crm-negociacao" aria-label={`Negociação de ${card.nome||card.lead_nome||'Contato'}`} onSubmit={salvar}>
-  <CampoCRM nome="Status"><select className="inp" aria-label="Status" value={status} disabled={ocupado} onChange={e=>setStatus(e.target.value)}>{[...ETAPAS_CRM,'Perdido'].map(s=><option key={s}>{s}</option>)}</select></CampoCRM>
+  <CampoCRM nome="Status"><select className="inp" aria-label="Status" value={status} disabled={ocupado} onChange={e=>setStatus(e.target.value)}>{STATUS_CRM.map(s=><option key={s}>{s}</option>)}</select></CampoCRM>
   {converter&&<RemessaLead card={card} municipio={municipio} setMunicipio={setMunicipio} remessa={remessa} setRemessa={setRemessa}/>}
   <CampoCRM nome="Valor total (R$)"><input className="inp" inputMode="decimal" placeholder="R$ 0,00" value={form.valor} disabled={ocupado} onChange={e=>editar('valor',e.target.value)} onBlur={()=>{try{editar('valor',lerValorReais(form.valor).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}));}catch{}}}/></CampoCRM>
   <CampoCRM nome="Forma de negociação"><select className="inp" value={form.forma} disabled={ocupado} onChange={e=>setForm(f=>({...f,forma:e.target.value,parcelas:'',desconto:'',entrada:''}))}><option value="">Selecione</option><option value="parcelado">Parcelado</option><option value="avista">À vista</option><option value="entrada_parcelas">Entrada mais parcelas</option></select></CampoCRM>
