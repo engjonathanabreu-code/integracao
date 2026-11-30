@@ -178,3 +178,16 @@ remove a restauração do pacote em outro aparelho.
   só recebe linhas novas (BD-M8), a conciliação por id entre histórico parcial e inteiro não apaga nem reenvia
   linhas. A leitura incremental por grupo (BD-M8) não muda. Base salva antes desta versão, sem
   `_historicoMetas`, continua tratada como inteira.
+
+## Adendo — Fase 0 das pendências, PEND-06 (30/11/2026)
+
+- **C5, agenda da próxima passagem:** ao fim de cada passagem o hook pergunta a `atrasoProximaPassagem`
+  (`src/agenda-passagem.js`) quando voltar, em vez de repetir a cada 3 s enquanto existisse item não bloqueado.
+  Só agenda o item que pode andar sozinho, no vencimento dele (`proximaTentativa` ou fim da reserva), com piso
+  de 3 s. Item que espera outro (`motivoEspera`) não agenda nada: é atendido pela passagem que muda o estado da
+  raiz (revisão, suporte, aviso de outra aba, foco, reconexão, sessão válida) ou pelo tick de 120 s. As
+  garantias 1 a 5 e o recuo de C1 não mudam. A espera vem de `motivoEspera`: quem mudar a regra em `reservar`
+  muda as duas juntas, senão um item liberado na fila fica sem agenda própria.
+- **Consequência conhecida:** a prova periódica de conflito "já está no servidor" (a cada 120 s) deixa de pegar
+  carona no relógio de 3 s quando há dependentes e passa a depender do tick de 120 s, como já acontecia com um
+  conflito sem dependentes.

@@ -29,6 +29,7 @@ import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,preparar
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {podeRetomarLeituraAutomaticamente,requerRevisaoFila} from './estado-sincronizacao.js';
+import {atrasoProximaPassagem} from './agenda-passagem.js';
 import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
 import * as sessaoCompartilhada from './dados-compartilhados.js';
@@ -230,7 +231,11 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     leituraPassagem.current={base:null};
     try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
     catch(e){if(gen===generation.current){setError(e.message);setStatus(e.code?.startsWith('PERSISTENCIA')?'Não foi possível guardar as alterações. Baixe uma cópia antes de sair.':'Alterações pendentes — consulte a revisão.');rejeitarConfirmacoes(e.message,e.code||'CONFIRMACAO_FALHOU',e);}}
-    finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;const itens=d.itens().filter(i=>!['confirmado','substituido','dispensado'].includes(i.estado));if(itens.some(i=>!i.estado.startsWith('bloqueado')&&!['persistencia_falhou','legado_revisao'].includes(i.estado)&&i.proximaTentativa!==Number.MAX_SAFE_INTEGER)||!temEdicaoEmAndamento()&&itens.some(i=>podeRetomarLeituraAutomaticamente(i,Date.now()))){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
+    finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;
+      // PEND-06: next pass at the real due time of the entries that can advance on
+      // their own. An entry that only waits for another one schedules nothing.
+      const atraso=atrasoProximaPassagem(d.itens(),Date.now(),{editando:temEdicaoEmAndamento(),gravando:gravacoesLocais.current>0});
+      if(atraso!==null){clearTimeout(timer.current);timer.current=setTimeout(flush,atraso);}}}
   };
 
   const atualizarPreservando=async(base,remoto,gen,obter=()=>current.current)=>{
