@@ -12,6 +12,7 @@ import {abrirFilaIntencoes,processarIntencao,lerIntencaoExistente,reconciliarInt
 import {extrairIntencao,recursosIntencao,aplicarIntencao,semearOriginais,recortarIntencao} from './intencoes-edicao.js';
 import {referenciasIdentidades,remapearIdentidades} from './aliases-tipados.js';
 import {igualSemantico} from './igualdade-semantica.js';
+import {reciboSemGravacao} from './recibo-operacoes.js';
 import {alteracoesConfirmadas} from './confirmacao-mutacoes.js';
 import {edicaoSomenteLocal} from './intencoes-locais.js';
 import {recursosComAnexosMetas} from './anexos-metas-fila.js';
@@ -188,8 +189,35 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(candidatos.length){await atualizar();if(total)sinalizar();}
   return total;
  }
+ // PEND-03: once per opened journal, ask the server about each entry that holds
+ // a local receipt for an empty batch (reciboSemGravacao). Only the lookup's
+ // explicit JSON null closes it, as dispensed. A receipt found, a refused lookup
+ // or no answer leaves the entry exactly as it is; only a missing answer
+ // (network/session) is asked again, at most every 2 minutes. Read-only on the
+ // server, and a failure here never fails the pass.
+ const semGravacaoConsultados=new Set();let semGravacaoApos=0;
+ async function encerrarRecibosSemGravacao(validar,verificar){
+  const candidatos=items.filter(i=>reciboSemGravacao(i)&&!semGravacaoConsultados.has(i.id));
+  if(!candidatos.length||Date.now()<semGravacaoApos||typeof fila.dispensarReciboSemGravacao!=='function')return;
+  let total=0;
+  for(const item of candidatos){
+   conferir();if(typeof estadoSessao==='function'&&!['valida','renovando'].includes(estadoSessao()))break;
+   try{
+    await validar();conferir();verificar();
+    const recibo=await consultarRecibo(item);conferir();verificar();
+    if(recibo===null&&await fila.dispensarReciboSemGravacao(conta,item.id,recibo))total++;
+    conferir();semGravacaoConsultados.add(item.id);
+   }catch(e){
+    if(e.code==='SESSAO_ALTERADA')throw e;
+    if(['transitoria','sessao'].includes(classificarFalha(e).categoria)){semGravacaoApos=Date.now()+120000;break;}
+    semGravacaoConsultados.add(item.id);
+   }
+  }
+  if(total){await atualizar();sinalizar();}
+ }
  async function executar({id=null,validar=async()=>{},verificar=()=>{}}={}){
   await capturas.catch(()=>{});await corrente.catch(()=>{});conferir();await atualizar();
+  if(!id)await encerrarRecibosSemGravacao(validar,verificar);
   // Bound each pass; a later pass resumes independently ready entries.
   const limite=id?1:items.filter(i=>!terminal(i)).length;
   const tentados=[];
