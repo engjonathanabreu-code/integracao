@@ -1,4 +1,4 @@
-import {terminal} from './estado-sincronizacao.js';
+import {terminal,reciboLiberaSeguintes} from './estado-sincronizacao.js';
 import {restricaoPermitida} from './diagnostico-validacao.js';
 import {escopoArquivosDaIntencao} from './arquivos-intencoes.js';
 const estados=new Set(['persistencia_falhou','legado_revisao','pendente_local','resultado_desconhecido','confirmado_aguardando_leitura','bloqueado_conflito','bloqueado_validacao','falha_transitoria']);
@@ -61,11 +61,11 @@ function esperaOperacao(i,itens,agora){
  if(i.proximaTentativa===Number.MAX_SAFE_INTEGER)return {motivo:'retomada_manual'};
  if(i.proximaTentativa>agora)return {motivo:'intervalo_de_tentativa'};
  if(i.leaseAte>agora)return {motivo:'reserva_ativa'};
- const anterior=itens.find(a=>a.ordem<i.ordem&&a.original?.unidade===i.original?.unidade&&!terminal(a));
+ const anterior=itens.find(a=>a.ordem<i.ordem&&a.original?.unidade===i.original?.unidade&&!terminal(a)&&!reciboLiberaSeguintes(a));
  if(anterior)return {motivo:'pedido_anterior',pedido:identificador(anterior.id)};
  const resolver=id=>{let d=itens.find(x=>x.id===id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=itens.find(x=>x.id===d.substituidaPor);}return d;};
  const dependencias=escopoArquivosDaIntencao(i,itens)?.dependencias||i.dependencias||i.original?.dependencias||[];
- const bloqueios=dependencias.map(id=>({id:identificador(id),item:resolver(id)})).filter(d=>!d.item||!['confirmado','dispensado'].includes(d.item.estado));
+ const bloqueios=dependencias.map(id=>({id:identificador(id),item:resolver(id)})).filter(d=>!d.item||!['confirmado','dispensado'].includes(d.item.estado)&&!reciboLiberaSeguintes(d.item));
  return bloqueios.length?{motivo:'dependencia',pedidos:bloqueios.map(d=>({id:d.id,estado:d.item?(estados.has(d.item.estado)||terminal(d.item)?d.item.estado:'desconhecido'):'ausente'}))}:{motivo:'pronto_para_verificacao'};
 }
 // Only enumerated local guards are reported. No DOM values, tokens, account

@@ -29,7 +29,8 @@ function causaRaiz(i,itens){
  const porId=new Map(itens.map(x=>[x.id,x])),deps=x=>x?.dependencias||x?.original?.dependencias||[],vistos=new Set([i.id]);
  let atual=i;
  for(;;){
-  const dep=deps(atual).map(id=>porId.get(id)).find(d=>ativa(d)&&!vistos.has(d.id));
+  // PEND-02: a prerequisite that already has a receipt and no longer holds later items is not a cause.
+  const dep=deps(atual).map(id=>porId.get(id)).find(d=>ativa(d)&&!estadoSync.reciboLiberaSeguintes(d)&&!vistos.has(d.id));
   if(!dep)break;vistos.add(dep.id);atual=dep;
  }
  if(atual!==i)return atual;

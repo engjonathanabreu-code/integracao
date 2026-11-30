@@ -178,3 +178,20 @@ remove a restauração do pacote em outro aparelho.
   só recebe linhas novas (BD-M8), a conciliação por id entre histórico parcial e inteiro não apaga nem reenvia
   linhas. A leitura incremental por grupo (BD-M8) não muda. Base salva antes desta versão, sem
   `_historicoMetas`, continua tratada como inteira.
+
+## Adendo — pendências de 30/11/2026, Fase 0
+
+- **Ordem e C5, item com recibo (PEND-02):** a gravação que já tem recibo (`confirmado_aguardando_leitura`) deixa de
+  segurar as seguintes da mesma unidade e as que dependem dela quando a própria releitura terminou como
+  `LEITURA_DIVERGENTE`, ou quando não lhe resta tentativa automática (parada por categoria que não é `transitoria`
+  nem `sessao`). A regra é `reciboLiberaSeguintes` (`src/estado-sincronizacao.js`), usada por `reservar`,
+  `motivoEspera`, pelo diagnóstico e pelo agrupamento da tela de Pendências. A seguinte é preparada com leitura
+  nova (junção por campo contra o servidor) e enviada com a própria comparação do valor anterior; as identidades
+  criadas pela anterior vêm do recibo dela. O item com recibo continua pendente, com o mesmo pedido, payload e
+  recibo, e segue com a própria releitura: nada é confirmado sem ela (garantia 3 inalterada).
+  Continua segurando: item sem recibo, em qualquer estado; e item com recibo cuja releitura ainda pode conferir
+  sozinha (primeira leitura em curso, inclusive em outra aba; falha de rede ou de sessão; recibo local ainda não
+  conferido no servidor). Motivo: se a seguinte gravasse o mesmo campo antes dessa leitura, ela nunca mais
+  conferiria e viraria pendência sem saída.
+  Limite conhecido: depois de liberada, uma seguinte que grave o mesmo campo (ou o mesmo arquivo) deixa a
+  releitura da anterior sem como conferir; ela só fecha por "Reconhecer valores atuais".
