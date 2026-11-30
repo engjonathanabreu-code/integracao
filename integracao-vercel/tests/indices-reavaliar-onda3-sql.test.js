@@ -47,3 +47,32 @@ test('BD-C10: consulta de reavaliação dos índices de integracao_moradores só
   for(const i of ['integracao_moradores_referencia_idx','integracao_moradores_atualizado_idx'])assert.equal(por[i],'aguardar: estatísticas com menos de 14 dias');
  }finally{await pg.close();}
 });
+
+// Os contadores de idx_scan são zerados por banco (pg_stat_reset grava pg_stat_database.stats_reset);
+// pg_stat_bgwriter.stats_reset não muda com isso. O PGlite não registra resets, então as duas visões
+// são simuladas em public, à frente de pg_catalog no search_path.
+for(const [arquivo,tabelas] of [
+ ['20261130190200_indices_metas_reavaliar.sql','create table public.metas(id int primary key,semana text);create index metas_semana_idx on metas(semana);'],
+ ['20261130190300_indices_moradores_reavaliar.sql','create table public.integracao_moradores(colecao text,registro_id text,updated_at timestamptz,primary key(colecao,registro_id));create index integracao_moradores_atualizado_idx on integracao_moradores(updated_at);'],
+])test(`BD-M9/BD-C10: ${arquivo} conta os 14 dias desde o reset das estatísticas do banco, não do bgwriter`,async()=>{
+ const sql=await ler(arquivo);
+ assert.doesNotMatch(sql.replace(/--.*$/gm,''),/pg_stat_bgwriter/);
+ const pg=new PGlite();
+ try{
+  await pg.exec(tabelas);
+  const cenario=async(bgwriter,banco)=>{
+   await pg.exec(`create or replace view public.pg_stat_bgwriter as select (${bgwriter})::timestamptz as stats_reset;
+    create or replace view public.pg_stat_database as select current_database()::name as datname,(${banco})::timestamptz as stats_reset;
+    set search_path=public,pg_catalog;`);
+   const linhas=await avaliar(pg,arquivo);
+   await pg.exec('reset search_path');
+   return linhas.find(l=>/_(semana|atualizado)_idx$/.test(l.indice));
+  };
+  const zerado=await cenario(`'2020-01-01'`,`now() - interval '5 minutes'`);
+  assert.equal(zerado.avaliacao,'aguardar: estatísticas com menos de 14 dias','pg_stat_reset() há minutos: aguardar, mesmo com o bgwriter antigo');
+  const antigo=await cenario(`now() - interval '1 minute'`,`now() - interval '30 days'`);
+  assert.equal(antigo.avaliacao,'candidato a remover (conferir ERP antes)','só o bgwriter foi zerado: os 30 dias de contagem valem');
+  const semReset=await cenario('null','null');
+  assert.equal(semReset.avaliacao,'aguardar: estatísticas com menos de 14 dias','sem reset registrado vale o início do servidor');
+ }finally{await pg.close();}
+});

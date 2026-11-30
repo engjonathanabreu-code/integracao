@@ -16,8 +16,12 @@
 begin;
 set transaction read only;
 
+-- Início dos contadores de uso dos índices: pg_stat_reset() (e o reset de uma tabela) grava
+-- a data em pg_stat_database deste banco; pg_stat_bgwriter só registra o reset do bgwriter.
+-- Sem reset registrado, vale o início do servidor.
 with estatisticas as (
-  select coalesce((select stats_reset from pg_stat_bgwriter), pg_postmaster_start_time()) as desde
+  select coalesce((select stats_reset from pg_stat_database where datname = current_database()),
+                  pg_postmaster_start_time()) as desde
 )
 select s.relname as tabela,
        s.indexrelname as indice,
