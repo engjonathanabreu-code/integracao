@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {camposAlterados,resumoEdicaoMeta} from '../src/confirmacao-criacao-meta.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const dataBR=iso=>iso.split('-').reverse().join('/');
 const aberto={titulo:'Meta',observacoes:'',semana_inicio:'2026-11-16',prazo:'2026-11-30',status:'Em andamento',setor:'Projetos',associacao_tipo:'avulsa',associacao_id:'',responsaveis:['a'],icone:'',devolutiva:null};
@@ -22,7 +23,7 @@ test('COD-M6: descreve cada campo gravado com o valor gravado',()=>{
 
 test('COD-M6: a edição da meta monta o histórico a partir dos campos gravados',()=>{
  const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- const modal=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+ const modal=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  // Integração onda 2: o histórico detalhado (EDI-M4, de X para Y) fica limitado aos campos
  // gravados (campos: alterado) e recebe de resumoEdicaoMeta o que ele não descreve.
  assert.match(modal,/const opcoesMudanca = \{ campos: alterado,/);

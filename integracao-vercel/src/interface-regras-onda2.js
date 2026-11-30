@@ -38,9 +38,9 @@ export function avisoPersistente(texto) {
 // primeiro já estão preenchidos.
 export function confirmacaoSaidaNovoMorador({ passo = 1, nome, telefone, cpf, documentosAnalisados = 0 } = {}) {
   const base = { titulo: "Sair sem cadastrar?", rotuloBotao: "Sair sem cadastrar" };
-  if (documentosAnalisados > 0) return { ...base, texto: "O morador não será criado e o resultado das análises será perdido." };
+  if (documentosAnalisados > 0) return { ...base, texto: "O cliente não será criado e o resultado das análises será perdido." };
   const digitou = [nome, telefone, cpf].some((v) => String(v ?? "").trim());
-  if (passo > 1 || digitou) return { ...base, texto: "O morador não será criado e o que foi digitado será perdido." };
+  if (passo > 1 || digitou) return { ...base, texto: "O cliente não será criado e o que foi digitado será perdido." };
   return null;
 }
 

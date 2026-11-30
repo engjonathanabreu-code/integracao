@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {declaracoes,lerSrc,lerApp} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
+const fonteCadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
 
 test('UI-M6: Devolutivas liga e desliga como os outros botões da barra de Metas',()=>{
- const pagina=trecho('function PaginaMetas(','function AbaMetasNucleo(');
+ const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
  const botao=pagina.match(/<button[^\n]*?<Reply size=\{16\} \/>Devolutivas<\/button>/)[0];
  assert.match(botao,/onClick=\{\(\) => setTela\(tela === "devolutivas" \? "home" : "devolutivas"\)\}/,'segundo toque volta à visão atual, para qualquer perfil');
  for(const [tela,rotulo] of [['os','Ordens de Serviço'],['ativas','Metas Ativas']])
@@ -18,7 +19,7 @@ test('UI-M7: a barra geral de Metas esconde semana, busca, setor e densidade ond
  assert.deepEqual(controlesBarraMetas('home'),{semana:true,filtros:true});
  for(const tela of ['ativas','os'])assert.deepEqual(controlesBarraMetas(tela),{semana:false,filtros:true},tela);
  for(const tela of ['planejamento','devolutivas','oficios',undefined])assert.deepEqual(controlesBarraMetas(tela),{semana:false,filtros:false},String(tela));
- const pagina=trecho('function PaginaMetas(','function AbaMetasNucleo(');
+ const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
  const barra=pagina.slice(pagina.indexOf('const barra = ('),pagina.indexOf('  return (\n'));
  assert.match(pagina,/const controles = controlesBarraMetas\(tela\);\n  const barra = \(/);
  assert.match(barra,/\{controles\.semana && <><button[^\n]*aria-label="Semana anterior"/);
@@ -63,18 +64,18 @@ test('UI-M8: Novo plano só grava ao salvar, e plano salvo pode ser excluído co
  assert.match(tela,/\{!ideia\.novo&&<button className="btn btn-perigo" onClick=\{\(\)=>setExclusao\(confirmacaoExclusaoPlano\(ideia\.titulo\)\)\}>Excluir plano<\/button>\}/,'a lixeira só abre a pergunta');
  assert.match(tela,/\{exclusao&&ideia&&ModalConfirmar&&<ModalConfirmar \{\.\.\.exclusao\} onConfirmar=\{excluirPlano\}/);
  assert.match(tela,/const excluirPlano=\(\)=>\{[^\n]*mutar\(d=>excluirPlanoPlanejamento\(d,id,usuario\),'Plano de planejamento excluído'/);
- assert.match(fonte,/<PlanejamentoMetas [^\n]*ModalConfirmar=\{ModalConfirmar\}\/>/);
+ assert.match(lerSrc('PaginaMetas.jsx'),/<PlanejamentoMetas [^\n]*ModalConfirmar=\{ModalConfirmar\}\/>/);
 });
 
 test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título da meta e Cancelar',()=>{
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(detalhe,/podeSolicitarConclusao\(m, usuario\) \? <button className="btn btn-primario" disabled=\{envio\.bloqueada\} onClick=\{concluir\}>Enviar para aprovação<\/button>/);
  assert.match(detalhe,/"Meta: conclusão solicitada", \{detalhe:m\.titulo\}, "Meta enviada para aprovação\."/,'o botão e a mensagem de retorno dizem a mesma coisa');
  assert.match(detalhe,/onClick=\{\(\) => concluir\(true\)\}>Enviar sem revisão<\/button>/);
  assert.doesNotMatch(detalhe,/>Concluir(<| sem revisão)/);
- const cartao=trecho('function CartaoMeta(','function PaginaMetas(');
+ const cartao=declaracoes('App.jsx','CartaoMeta');
  assert.match(cartao,/const acao = podeSolicitarConclusao\(m, usuario\) \? "Enviar para aprovação" :/);
- const formulario=trecho('function ModalMetaERP(','function ModalDetalheMeta(');
+ const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  assert.match(formulario,/htmlFor="mtt">Título da meta \(obrigatório\)<\/label>/,'vale para criar e para editar');
  assert.doesNotMatch(formulario,/Título da nova meta/);
  assert.match(formulario,/rodape=\{<><button className="btn" disabled=\{salvando\} onClick=\{fechar\}>Cancelar<\/button><button className="btn btn-primario"/);
@@ -82,7 +83,7 @@ test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título 
 
 test('UI-M10: texto de apoio (cinza) e etiqueta de pendente (amarelo) passam de 4,5:1 nos fundos claros e escuros',()=>{
  const guia=readFileSync(new URL('../src/ui-guide.css',import.meta.url),'utf8');
- const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const css=declaracoes('estilos-app.js','CSS');
  const luz=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
  const contraste=(a,b)=>{const x=luz(a),y=luz(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
  const tokens=bloco=>Object.fromEntries([...bloco.matchAll(/--([a-z0-9-]+):(#[0-9A-Fa-f]{6})\b/g)].map(m=>[m[1],m[2]]));
@@ -128,31 +129,31 @@ test('UI-C5: fechar o Novo morador pergunta antes sempre que houver algo digitad
  const {confirmacaoSaidaNovoMorador:saida}=await import('../src/interface-regras-onda2.js');
  assert.equal(saida({passo:1,nome:'',telefone:' ',cpf:''}),null,'janela vazia fecha direto');
  assert.equal(saida(),null);
- const digitado={titulo:'Sair sem cadastrar?',texto:'O morador não será criado e o que foi digitado será perdido.',rotuloBotao:'Sair sem cadastrar'};
+ const digitado={titulo:'Sair sem cadastrar?',texto:'O cliente não será criado e o que foi digitado será perdido.',rotuloBotao:'Sair sem cadastrar'};
  for(const campo of ['nome','telefone','cpf'])assert.deepEqual(saida({passo:1,[campo]:'x'}),digitado,campo);
  assert.deepEqual(saida({passo:2}),digitado,'no segundo passo os dados básicos já existem');
- assert.deepEqual(saida({passo:2,nome:'Fulano',documentosAnalisados:1}),{titulo:'Sair sem cadastrar?',texto:'O morador não será criado e o resultado das análises será perdido.',rotuloBotao:'Sair sem cadastrar'},'mantém o aviso de antes quando há análise');
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ assert.deepEqual(saida({passo:2,nome:'Fulano',documentosAnalisados:1}),{titulo:'Sair sem cadastrar?',texto:'O cliente não será criado e o resultado das análises será perdido.',rotuloBotao:'Sair sem cadastrar'},'mantém o aviso de antes quando há análise');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  assert.match(morador,/const fechar = \(\) => \{ const saida = confirmacaoSaidaNovoMorador\(\{ passo, nome, telefone, cpf, documentosAnalisados: fila\.filter\(\(i\) => i\.estado === "ok"\)\.length \}\); if \(saida\) setConfirmarSaida\(saida\); else \{ descartarTudo\(\); onFechar\(\); \} \};/);
  const passo1=morador.slice(morador.indexOf('if (passo === 1) {'),morador.indexOf('  return (\n    <Modal titulo={`Documentos de'));
- assert.match(passo1,/<Modal titulo="Novo morador" largura=\{560\} onFechar=\{fechar\}/,'X e Esc passam pela pergunta');
+ assert.match(passo1,/<Modal titulo="Novo cliente" largura=\{560\} onFechar=\{fechar\}/,'X e Esc passam pela pergunta');
  assert.match(passo1,/<button className="btn" onClick=\{fechar\}>Voltar<\/button>/,'Voltar também');
  assert.match(passo1,/\{confirmarSaida && <ModalConfirmar \{\.\.\.confirmarSaida\} onFechar=\{\(\) => setConfirmarSaida\(null\)\} onConfirmar=\{\(\) => \{ setConfirmarSaida\(null\); descartarTudo\(\); onFechar\(\); \}\} \/>\}\n      <\/>/,'a pergunta existe no primeiro passo');
  assert.equal(morador.split('<ModalConfirmar {...confirmarSaida}').length,3,'e continua no segundo');
 });
 
 test('UI-C6: Novo morador explica em texto que o núcleo é escolhido depois, sem lista sempre bloqueada',()=>{
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  const passo1=morador.slice(morador.indexOf('if (passo === 1) {'),morador.indexOf('  return (\n    <Modal titulo={`Documentos de'));
  assert.doesNotMatch(passo1,/id="mnuc"|<select[^>]*disabled/,'nenhuma lista desabilitada no lugar do núcleo');
- assert.match(passo1,/<span className="rot">Núcleo<\/span>\n\s+<p className="ajuda" style=\{\{ margin: 0 \}\}>O morador entra sem núcleo\. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha\.<\/p>/,'a explicação aparece sem depender do mouse');
+ assert.match(passo1,/<span className="rot">Núcleo<\/span>\n\s+<p className="ajuda" style=\{\{ margin: 0 \}\}>O cliente entra sem núcleo\. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha\.<\/p>/,'a explicação aparece sem depender do mouse');
  // A ficha tem mesmo esse campo para o vínculo posterior.
- assert.match(trecho('function AbaCadastro(','function PaginaProcesso('),/<Campo form=\{form\} rot="Núcleo" path="nucleoId"/);
+ assert.match(fonteCadastro.slice(fonteCadastro.indexOf('function AbaCadastro(')),/<Campo form=\{form\} rot="Núcleo" path="nucleoId"/);
  // O cadastro continua nascendo sem núcleo.
  // COD-C9: sem o estado de núcleo que nunca era preenchido; quem garante o "sem núcleo" é montarMorador.
  assert.match(morador,/montarMorador\(db, municipio\.id, \{ remessaId, nome, telefone, cpf, qtdUnidades \}\)/);
  assert.doesNotMatch(morador,/nucleoId|nucleoPadrao/);
- assert.match(trecho('function montarMorador(','/* ---------------- códigos de cliente'),/np\.nucleoId = "";/);
+ assert.match(declaracoes('ModalMorador.jsx','montarMorador'),/np\.nucleoId = "";/);
  const salvar=trecho('const salvarMorador = ','const adicionarUnidade = ');
  assert.doesNotMatch(salvar,/vincular|nucleoDe\(/,'sem o vínculo de núcleo que nunca era alcançado');
 });
@@ -163,30 +164,30 @@ test('UI-C8: abas da ficha numa linha com rolagem lateral no celular e ícones d
  assert.equal(pos(0,16,358,320,110),0+(320-16)+110-358+8,'aba cortada à direita entra inteira');
  assert.equal(pos(200,16,358,-40,90),200-56-8,'aba escondida à esquerda volta à vista');
  assert.equal(pos(10,16,358,0,90),0,'nunca rola para antes do início');
- const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const css=declaracoes('estilos-app.js','CSS');
  const movel=css.match(/@media \(max-width:640px\)\{\.rb \.abas-destaque\.abas-ficha\{([^}]*)\}\.rb \.abas-destaque\.abas-ficha \.aba\{([^}]*)\}\}/);
  assert.ok(movel,'regra do celular existe');
  assert.match(movel[1],/flex-wrap:nowrap/);assert.match(movel[1],/overflow-x:auto/);assert.match(movel[2],/flex:none/);
  assert.ok(css.indexOf('.rb .abas-destaque{flex-wrap:wrap')<css.indexOf('.rb .abas-destaque.abas-ficha{'),'vem depois da regra geral e a vence');
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  assert.match(ficha,/<div ref=\{abasFicha\} className="abas abas-destaque abas-ficha" role="tablist" aria-label="Partes da ficha"/);
  assert.match(ficha,/useEffect\(\(\) => \{ const el = abasFicha\.current[^\n]*posicaoRolagemAba\([^\n]*\}, \[aba\]\);/);
  const abas=[...ficha.matchAll(/\["([a-zA-Z]+)", "[^"]+"[^\]]*?, ([A-Z][A-Za-z]+), /g)].map(m=>[m[1],m[2]]);
  assert.equal(abas.length,10,'as 10 abas da ficha');
  const icones=abas.map(a=>a[1]);assert.equal(new Set(icones).size,icones.length,`ícones repetidos: ${icones.join(', ')}`);
  assert.deepEqual(abas.find(a=>a[0]==='atendimentosCRM'),['atendimentosCRM','Headset']);
- assert.match(fonte,/import \{ Headset \} from 'lucide-react';/);
+ assert.match(lerSrc('PaginaProcesso.jsx'),/import \{[^}]*\bHeadset\b[^}]*\} from "lucide-react";/);
 });
 
 test('UI-C9: a barra de salvar reserva a área segura inferior do aparelho (iPhone com viewport-fit=cover)',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  assert.match(html,/viewport-fit=cover/,'a página desenha até a borda, então a área segura precisa ser reservada');
- const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const css=declaracoes('estilos-app.js','CSS');
  assert.match(css,/\.rb \.barra-salvar\{position:fixed;[^}]*bottom:0;[^}]*padding-bottom:env\(safe-area-inset-bottom,0px\)\}/);
  assert.match(css,/\.rb div\.contem\{padding-bottom:calc\(110px \+ env\(safe-area-inset-bottom,0px\)\)\}/,'o fim da página não fica escondido sob a barra');
  assert.doesNotMatch(css,/\.barra-salvar>div\{[^}]*safe-area/,'a área segura é reservada uma vez só (sem somar no formulário de campo)');
- // A ficha usa essa barra; o botão Salvar alterações mantém a cor de destaque (#187D73 sob texto branco, 4,98:1).
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ // A ficha usa essa barra; a cor do botão Salvar alterações é conferida em ui-c9-botao-barra-salvar.test.js.
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  assert.match(ficha,/<div className="barra-salvar">/);
 });
 
@@ -205,13 +206,13 @@ test('UI-C10: remover outro requerente ou ocupante com dados pergunta antes; ite
  assert.equal(pessoaTemDados({id:'oc-antigo',parentesco:'',pessoa:{}},{id:'oc',parentesco:'',vinculo:'principal',pessoa:pessoa()}),false);
  assert.deepEqual(confirmacaoRemocaoPessoa('Requerente','Herdeira Fictícia'),{titulo:'Remover este requerente?',texto:'"Herdeira Fictícia" e todos os dados preenchidos dele sairão da ficha. A remoção só vale depois de salvar a ficha.',rotuloBotao:'Remover requerente'});
  assert.deepEqual(confirmacaoRemocaoPessoa('Ocupante',''),{titulo:'Remover este ocupante?',texto:'O ocupante e todos os dados preenchidos dele sairão da ficha. A remoção só vale depois de salvar a ficha.',rotuloBotao:'Remover ocupante'});
- const lista=trecho('function ListaPessoas(','function AbaCadastro(');
+ const lista=fonteCadastro.slice(fonteCadastro.indexOf('function ListaPessoas('),fonteCadastro.indexOf('function AbaCadastro('));
  assert.match(lista,/const remover = \(item\) => \{ const tirar = \(\) => setLista\(lista\.filter\(\(y\) => y\.id !== item\.id\)\); if \(pessoaTemDados\(item, novo\.criar\(\)\)\) setRemocao\(\{ \.\.\.confirmacaoRemocaoPessoa\(titulo, item\.pessoa\?\.nome\), onConfirmar: \(\) => \{ setRemocao\(null\); tirar\(\); \} \}\); else tirar\(\); \};/);
  assert.match(lista,/aria-label=\{`Remover \$\{x\.nome \|\| titulo\}`\} onClick=\{\(\) => remover\(item\)\}/,'a lixeira passa pela regra');
  assert.equal(lista.split('setLista(lista.filter(').length,2,'um único caminho remove a pessoa');
  assert.match(lista,/\{remocao && <ModalConfirmar \{\.\.\.remocao\} onFechar=\{\(\) => setRemocao\(null\)\} \/>\}/);
  // As duas listas da ficha usam o componente.
- const cadastro=trecho('function AbaCadastro(','function PaginaProcesso(');
+ const cadastro=fonteCadastro.slice(fonteCadastro.indexOf('function AbaCadastro('));
  assert.match(cadastro,/<ListaPessoas form=\{form\} chave="corequerentes"[^\n]*titulo="Requerente"/);
  assert.match(cadastro,/<ListaPessoas form=\{form\} chave="ocupantes"[^\n]*titulo="Ocupante"/);
 });

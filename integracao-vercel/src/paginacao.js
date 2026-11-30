@@ -8,6 +8,6 @@ export function faixaDaPagina(total, pagina = 0, porPagina = MORADORES_POR_PAGIN
   const inicio = atual * tamanho, fim = Math.min(itens, inicio + tamanho);
   return { total: itens, paginas, atual, inicio, fim };
 }
-export function textoDaFaixa({ total, paginas, atual, inicio, fim }, nome = 'moradores') {
+export function textoDaFaixa({ total, paginas, atual, inicio, fim }, nome = 'clientes') {
   return total ? `${inicio + 1}–${fim} de ${total} ${nome} · Página ${atual + 1} de ${paginas}` : '';
 }

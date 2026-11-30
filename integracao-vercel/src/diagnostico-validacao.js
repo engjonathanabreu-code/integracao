@@ -6,8 +6,8 @@ import {codificarNumeroFinanceiro} from './contrato-financeiro.js';
 const orientacoes={
  fin_receb_clientes_dia_vencimento_check:'O dia de vencimento deve estar entre 1 e 31.',
  fin_receb_clientes_numero_parcelas_check:'O número de parcelas deve ser positivo ou estar ausente.',
- integracao_moradores_colecao_check:'O vínculo do morador deve pertencer à coleção de processos.',
- integracao_moradores_dados_check:'Os dados do morador devem estar no formato de objeto.',
+ integracao_moradores_colecao_check:'O vínculo do cliente deve pertencer à coleção de processos.',
+ integracao_moradores_dados_check:'Os dados do cliente devem estar no formato de objeto.',
  processos_kanban_etapa_atual_check:'Revise a etapa do núcleo entre as opções disponíveis.',
  processos_kanban_etapa_prefeitura_check:'Revise a etapa da prefeitura entre as opções disponíveis.',
  processos_kanban_prioridade_check:'Revise a prioridade entre as opções disponíveis.',

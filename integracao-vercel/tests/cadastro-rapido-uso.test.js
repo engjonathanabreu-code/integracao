@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { codigoMoradorAoGravar } from '../src/codigo-morador.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 // USO-C9: uma pessoa fez 83% dos cadastros novos, em rajadas. "Concluir e cadastrar
 // outro" grava pelo mesmo caminho do Concluir e reabre o Novo morador na mesma remessa.
-const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 const inicio = fonte.indexOf('  const salvarMorador = (municipio) =>');
 const trecho = fonte.slice(inicio, fonte.indexOf('  const adicionarUnidade', inicio));
 const modal = fonte.slice(fonte.indexOf('  const concluir = (proximo) =>'), fonte.indexOf('  const pendentesFila ='));

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {permissoes} from '../src/permissoes.js';
-const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {lerApp} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
 test('todos os setores autenticados podem usar Campo offline',()=>{
  for(const setor of ['diretoria','comercial','topografia','projeto','juridico','posprotocolo','consulta'])assert.equal(permissoes({setor}).campoOffline,true,setor);
  assert.equal(permissoes(null).campoOffline,false);

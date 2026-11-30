@@ -1,4 +1,5 @@
 import {numeroDoCodigoMorador} from './codigo-morador.js';
+import {lerCargaMunicipio} from './carga-municipio.js';
 import {COLUNAS_FINANCEIRAS,codificarNumeroFinanceiro,projetarNumeroFinanceiro} from './contrato-financeiro.js';
 import {colecaoDerivada} from './projecoes-derivadas.js';
 import {remapearIdentidades} from './aliases-tipados.js';
@@ -11,6 +12,7 @@ import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from './permissoes.js';
 import {expandirResumo} from './resumo-transporte.js';
 import {falhaTransitoria} from './sincronizacao-regras.js';
 import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNovos} from './leitura-incremental.js';
+import {FILTRO_HISTORICO_RESUMO,juntarHistoricoMetas} from './historico-metas.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
 import {tempoLimiteEnvioMs,anexoJaEnviado,registrarAnexoEnviado} from './envio-anexos.js';
 // Canonical ERP rows are read in place. Only explicit user edits produce writes.
@@ -200,13 +202,25 @@ export function substituirEscopo(table,anteriores,coluna,ids,novas){
   return resto;
 }
 export const baseCompleta=anterior=>!!anterior&&[...TABELAS_BASE,'fin_receb_clientes','integracao_moradores'].every(t=>Array.isArray(anterior[t]));
-export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache=false,escopo=null}={}) {
+// USO-M4: with historicoSobDemanda, meta_historico is never read whole. Only
+// the completion rows (refusal counters) plus the whole history of the metas in
+// historicoMetas/anterior._historicoMetas (opened here or checked by the queue).
+async function lerHistoricoResumido(ids,opcoes){
+  const resumo=await lerPaginas('meta_historico',FILTRO_HISTORICO_RESUMO,opcoes);
+  return ids.length?substituirEscopo('meta_historico',resumo,'meta_id',ids,await lerFiltrado('meta_historico','meta_id',ids,opcoes)):resumo;
+}
+export async function lerHistoricoMetas(ids){
+  const scope=capturarSessao(),rows=await lerFiltrado('meta_historico','meta_id',ids.map(String),{semCache:true,scope});
+  scope.conferir();return rows;
+}
+export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache=false,escopo=null,historicoSobDemanda=false,historicoMetas=[]}={}) {
   const scope=capturarSessao();
   // A scope is applied only over a complete previous server base; without one
   // the companion tables are not enough, so the whole base is read.
   if(escopo&&!baseCompleta(anterior)){escopo=null;tabelas=null;anterior=null;}
   if(escopo)tabelas=tabelas||[];
   const opcoes={semCache,scope},perfis=!tabelas||tabelas.includes('profiles'),contagens=!tabelas||tabelas.includes('fin_receb_clientes');
+  const inteiros=historicoSobDemanda?juntarHistoricoMetas(anterior?._historicoMetas,historicoMetas):[];
   const completas=TABELAS_BASE.filter(t=>!tabelas||tabelas.includes(t));
   const filtradas=escopo?Object.entries(escopo).filter(([t,e])=>TABELAS_BASE.includes(t)&&!completas.includes(t)&&typeof e?.coluna==='string'&&Array.isArray(e.ids)):[];
   // One bounded pool: contract/directory RPCs, complete tables and scoped tables.
@@ -215,7 +229,7 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   const lidas=await emParalelo([
     ...(perfis?[async()=>['contrato',await rpc('integracao_atribuicoes_contrato_ler')],async()=>['diretorio',await rpc('erp_collab_directory')]]:[]),
     ...(contagens?[async()=>['contagens',await rpc('integracao_contagens_clientes')]]:[]),
-    ...completas.map(table=>async()=>{const filtro=tabelas&&!escopo?filtroIncremental(table,anterior):null;return filtro?['incremental',[table,await lerPaginas(table,filtro,opcoes)]]:['tabela',[table,await lerPaginas(table,'',opcoes)]];}),
+    ...completas.map(table=>async()=>{const filtro=tabelas&&!escopo?filtroIncremental(table,anterior):null;return filtro?['incremental',[table,await lerPaginas(table,filtro,opcoes)]]:['tabela',[table,table==='meta_historico'&&historicoSobDemanda?await lerHistoricoResumido(inteiros,opcoes):await lerPaginas(table,'',opcoes)]];}),
     ...filtradas.map(([t,e])=>lerEscopo(t,e,e.ids)),
   ]);
   scope.conferir();
@@ -229,6 +243,12 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   for(const [t,rows] of de('incremental')){const {chave}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],chave,rows.map(r=>r[chave]),rows);marcas[t]=avancarMarca(t,marcas[t],rows);}
   result._leituraIncremental=marcas;
   for(const [t] of de('incremental')){const ids=paisNovos(t,anterior,result);if(!ids.length)continue;const {pai}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],pai.coluna,ids,await lerFiltrado(t,pai.coluna,ids,opcoes));scope.conferir();}
+  // USO-M4: metas whose whole history is in this base. A whole-mode read keeps
+  // exactly `inteiros`; scoped reads add their metas; incremental keeps them.
+  if(historicoSobDemanda){
+    const escopoHistorico=filtradas.some(([t,e])=>t==='meta_historico'&&e.coluna==='meta_id')?escopo.meta_historico.ids:[];
+    result._historicoMetas=juntarHistoricoMetas(de('tabela').some(([t])=>t==='meta_historico')?inteiros:anterior?._historicoMetas,escopoHistorico);
+  }
   if(contagens)result._contagensClientes=de('contagens')[0];
   // projetar reúne complementos; não reutilize cópias de tabelas próprias removidas.
   if(tabelas&&!tabelas.includes('integracao_complementos'))result.integracao_complementos=(result.integracao_complementos||[]).filter(e=>!e._tabela||e._tabela==='integracao_complementos');
@@ -249,48 +269,28 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   }
   scope.conferir();return result;
 }
-// SYNC-C10: pages use OFFSET, so a row added or removed between two pages
-// shifts the next one (a repeated or skipped row). The whole load is repeated
-// when a repetition appears or a count differs from page 0's total.
-const TENTATIVAS_CARGA_MUNICIPIO=3;
+// BD-C2 and SYNC-C10 protections live in carga-municipio.js (shared with the
+// server export of contacts, USO-C5): pages of 500 clients, fallback to the old
+// call (PGRST202), revision/count/repetition checks and up to 3 full retries.
 export async function lerMoradoresMunicipio(municipio) {
   const scope=capturarSessao();
-  // BD-C2: clients also come in pages of 500. Until the database has the new
-  // parameter (PGRST202) the load falls back to every client on page 0.
-  let paginado=true;
-  const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
-  // Pages are separate statements. Each paged one carries revisao_clientes: a
-  // change between pages (which can shift OFFSET without changing the total)
-  // restarts the read (BD-C2). A count mismatch or a repeated row also restarts
-  // it (SYNC-C10). After the last attempt the caller sees CARGA_ALTERADA.
-  const alterada=()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
-  const semRepeticao=(lista,chave)=>new Set(lista.map(chave)).size===lista.length;
-  for(let tentativa=1;;tentativa++){
-    let carga;
-    try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202'||!paginado)throw e;paginado=false;carga=await pagina(0);}
-    scope.conferir();
-    const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
-    const revisada=paginado&&Object.prototype.hasOwnProperty.call(carga,'revisao_clientes');
-    const fim=Math.max(carga.total||0,totalClientes??0);
-    let revisaoMudou=false;
-    for(let inicio=500;inicio<fim;inicio+=500){const next=await pagina(inicio);scope.conferir();if(revisada&&next.revisao_clientes!==carga.revisao_clientes){revisaoMudou=true;break;}if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
-    // A single page is one statement snapshot: rows and totals always agree.
-    const completa=!revisaoMudou&&(totalClientes===null||carga.clientes.length===totalClientes)&&(fim<=500||
-      semRepeticao(carga.clientes,c=>c.id)&&semRepeticao(carga.complementos,e=>e.registro_id)&&
-      (!Number.isSafeInteger(carga.total)||carga.complementos.length===carga.total));
-    if(completa)return carga;
-    if(tentativa>=TENTATIVAS_CARGA_MUNICIPIO)throw alterada();
-  }
+  return lerCargaMunicipio({
+    pagina:(inicio,paginado)=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})}),
+    semParametro:e=>e?.code==='PGRST202',conferir:()=>scope.conferir(),
+    alterada:()=>Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'}),
+  });
 }
-export async function lerResumoMoradores(db) {
+// agrupado: só as contagens por município, remessa e núcleo (VIZ-C7), sem uma linha por morador.
+export async function lerResumoMoradores(db,{agrupado=false}={}) {
   const scope=capturarSessao();scope.conferir();
   // Refresh the caller's session if needed, without exposing it to application state.
   await requisicao('rpc/erp_collab_directory',{method:'POST',body:'{}'});
   const contexto=Object.fromEntries(['nucleos','campos','checklistCampo','ajustesRequisitos','ajustesMunicipio'].map(k=>[k,db[k]]));
   contexto.nucleos=(db.nucleos||[]).map(({id,codigo,criterio,municipioId})=>({id,codigo,criterio,municipioId}));
-  scope.conferir();const response=await fetch('/api/resumo-moradores',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({contexto}),signal:AbortSignal.timeout(90000)});
+  scope.conferir();const response=await fetch('/api/resumo-moradores',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify(agrupado?{contexto,agrupado:true}:{contexto}),signal:AbortSignal.timeout(90000)});
   const body=await response.json();scope.conferir();
   if(!response.ok)throw Object.assign(new Error(body.message||'Não foi possível carregar as pendências.'),{status:response.status,code:body.code});
+  if(agrupado){if(!Array.isArray(body.grupos))throw new Error('Resumo das pendências incompleto.');return body.grupos;}
   return expandirResumo(body.resumo);
 }
 export const copy = x => structuredClone(x);

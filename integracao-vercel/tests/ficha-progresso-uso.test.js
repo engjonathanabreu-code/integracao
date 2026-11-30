@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {secaoSemDados,secaoRecolhida,progressoFichaContrato,SECOES_RECOLHIVEIS} from '../src/ficha-progresso.js';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const aba=fonte.slice(fonte.indexOf('function AbaCadastro('),fonte.indexOf('function AbaDocumentos('));
+const cadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
+const aba=cadastro.slice(cadastro.indexOf('function AbaCadastro('));
 const vazio=()=>({social:{ocupantes:'',rendaFamiliar:'',possuiImovel:'',modalidade:'',cadUnico:''},imovel:{area:'',comprovantePosse:'',historicoPosse:''},extras:{}});
 
 test('USO-C6: Social e Imóvel ficam recolhidos só enquanto não têm nenhum dado',()=>{

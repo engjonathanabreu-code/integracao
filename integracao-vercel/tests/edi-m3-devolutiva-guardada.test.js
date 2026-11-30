@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada} from '../src/metas-edicao.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const formulario=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const usuario={id:'u1',nome:'Ana'};
 const devolutiva={origem:'Prefeitura',chegada:'2026-11-01',prazo:'2026-11-20',registroId:'mt1',analiseIA:{etapa1:{resumo:'Três exigências',itens:[{id:'iv1',texto:'Corrigir memorial'}]},etapa2:null}};
 

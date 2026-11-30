@@ -86,6 +86,6 @@ test('requerente principal menor bloqueia com orientação; menor não benefici�
  assert.equal(partesAssinantes(empresa(),DIA)[0].representado,false);
 });
 test('a tela monta os assinantes pela função com a regra de representante',()=>{
- const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const fonte=fs.readFileSync(new URL('../src/AbaComercialCliente.jsx',import.meta.url),'utf8');
  assert.match(fonte,/\n    assinantes: assinantesDocumento\(p, \{ fmtCPF, fmtCNPJ \}\),\n    dataContrato:/);
 });

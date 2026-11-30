@@ -36,7 +36,7 @@ test('IA-C6: sem pessoa escolhida, só papel e nome vão para a IA; com escolha,
  assert.ok(!JSON.stringify(todos).includes('52998224725')&&!JSON.stringify(todos).includes('1970-01-01'));
  assert.deepEqual(pessoasParaIA(c,'ocupantes:o1'),[{id:'ocupantes:o1',papel:'ocupante',nome:'Pessoa Ocupante',cpf:'11144477735',nascimento:'1980-02-02'}]);
  assert.deepEqual(pessoasParaIA(c,'ocupantes:ausente'),[]);
- const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const fonte=fs.readFileSync(new URL('../src/AbaDocumentos.jsx',import.meta.url),'utf8');
  assert.match(fonte,/pessoas: pessoasParaIA\(rascunho, pessoaEscolhida\),/);
  assert.match(fonte,/cpf: \(!pessoaEscolhida \|\| pessoaEscolhida === "requerente"\) && cpfValido\(rascunho\.requerente\.cpf\)/);
  assert.match(fonte,/membros: pessoaEscolhida \? "" :/);

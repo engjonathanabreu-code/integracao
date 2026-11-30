@@ -5,7 +5,7 @@ import {parse} from '@babel/parser';
 import JSZip from 'jszip';
 import {LIMITES_GEOGRAFIA} from '../geojson/geometria-geografica.js';
 
-const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+const source=readFileSync(new URL('../src/PaginaNucleo.jsx',import.meta.url),'utf8');
 const no=parse(source,{sourceType:'module',plugins:['jsx']}).program.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='extrairKMLdoKMZ');
 assert.ok(no);
 const criar=(descompressor=DecompressionStream)=>new Function('lerBytes','LIMITES_GEOGRAFIA','DecompressionStream',`${source.slice(no.start,no.end)};return extrairKMLdoKMZ;`)(arquivo=>arquivo.arrayBuffer(),LIMITES_GEOGRAFIA,descompressor);

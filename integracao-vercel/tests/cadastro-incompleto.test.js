@@ -43,6 +43,7 @@ test('lista de moradores e cabeçalho da ficha leem os blocos com cuidado',()=>{
  const lista=fonte.slice(fonte.indexOf('function TabProcessos('),fonte.indexOf('function TabQuadro('));
  assert.match(lista,/so\(p\.requerente\?\.cpf\)\.includes\(bd\) \|\| so\(p\.conjuge\?\.cpf\)/);assert.match(lista,/\{p\.conjuge\?\.nome && /);
  assert.match(lista,/p\.conjuge\?\.nome \|\| ""/);
- const ini=fonte.indexOf('<h1>{p.codigo} {p.requerente'),cabeca=fonte.slice(ini,fonte.indexOf('<BotaoArquivar colecao="processos" registro={p} />',ini));assert.ok(ini>0);
+ const ficha=fs.readFileSync(new URL('../src/PaginaProcesso.jsx',import.meta.url),'utf8');
+ const ini=ficha.indexOf('<h1>{p.codigo} {p.requerente'),cabeca=ficha.slice(ini,ficha.indexOf('<BotaoArquivar colecao="processos" registro={p} />',ini));assert.ok(ini>0);
  assert.match(cabeca,/p\.requerente\?\.nome/);assert.match(cabeca,/p\.conjuge\?\.nome/);
 });

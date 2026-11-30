@@ -1,6 +1,6 @@
 import {useState} from 'react';
 const valor=x=>x===undefined?'Item removido':x===null||x===''?'Não informado':typeof x==='boolean'?(x?'Sim':'Não'):typeof x==='object'?(Array.isArray(x)?x.map(valor).join('; '):Object.entries(x).filter(([k])=>k!=='id').map(([k,v])=>`${k}: ${valor(v)}`).join('; ')):String(x);
-const nomes={processos:'Morador',metas:'Meta',nucleos:'Núcleo',municipios:'Município',planos:'Plano',ordensServico:'Ordem de serviço',etapa:'Etapa',titulo:'Título',concluido:'Concluído',status:'Situação',observacoes:'Observações',nome:'Nome',contato:'Contato',produto:'Produto',valor:'Valor',valor_total:'Valor total',juros:'Juros',multa:'Multa',vencimento:'Vencimento',valor_previsto:'Valor base',valor_liquidado:'Valor pago',pago_em:'Data do pagamento'};
+const nomes={processos:'Cliente',metas:'Meta',nucleos:'Núcleo',municipios:'Município',planos:'Plano',ordensServico:'Ordem de serviço',etapa:'Etapa',titulo:'Título',concluido:'Concluído',status:'Situação',observacoes:'Observações',nome:'Nome',contato:'Contato',produto:'Produto',valor:'Valor',valor_total:'Valor total',juros:'Juros',multa:'Multa',vencimento:'Vencimento',valor_previsto:'Valor base',valor_liquidado:'Valor pago',pago_em:'Data do pagamento'};
 function rotulo(c,dados){
  let atual=dados,titulo='';
  for(const k of c.caminho){atual=Array.isArray(atual)?atual.find(x=>x.id===k):atual?.[k];if(atual&&typeof atual==='object'&&!Array.isArray(atual))titulo=atual.titulo||atual.requerente?.nome||atual.nome||atual.codigo||titulo;}

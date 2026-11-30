@@ -108,7 +108,7 @@ export default function ObservacoesDocumentos({ processoId, usuario, podeCriar =
     finally { trava.current = false; if (montado.current) setOcupado(false); }
   };
   const salvar = () => executar(() => {
-    if (String(editor.processoId) !== String(processoId)) throw Error('O morador selecionado mudou. Seu texto foi mantido; retorne ao cadastro de origem para salvar.');
+    if (String(editor.processoId) !== String(processoId)) throw Error('O cliente selecionado mudou. Seu texto foi mantido; retorne ao cadastro de origem para salvar.');
     return api.salvar(editor.processoId, { id: editor.id, versao: editor.versao, conteudo });
   }, 'Observação salva.', true);
   const fechar = () => { if (sujo) setConfirmacao({ acao: 'descartar' }); else { setEditor(null); setConteudo(null); } };
@@ -118,7 +118,7 @@ export default function ObservacoesDocumentos({ processoId, usuario, podeCriar =
     executar(() => confirmacao.acao === 'excluir' ? api.excluir(processoId, { id: o.id, versao: o.versao }) : api.restaurar(processoId, { id: o.id, versao: o.versao }), confirmacao.acao === 'excluir' ? 'Observação excluída. Você pode recuperá-la em Excluídas.' : 'Observação restaurada.');
   };
   return <section className="card obs-doc" data-edicao-pendente={sujo || ocupado} aria-label="Observações dos documentos">
-    <div className="obs-doc-cabecalho"><div><h3>Observações</h3><p className="ajuda">Anotações e checklists dos documentos deste morador.</p></div>{podeCriar && !editor && !excluidas && <button type="button" className="btn btn-sm btn-primario" disabled={ocupado} onClick={() => abrirEditor()}><Plus size={14} />Nova observação</button>}</div>
+    <div className="obs-doc-cabecalho"><div><h3>Observações</h3><p className="ajuda">Anotações e checklists dos documentos deste cliente.</p></div>{podeCriar && !editor && !excluidas && <button type="button" className="btn btn-sm btn-primario" disabled={ocupado} onClick={() => abrirEditor()}><Plus size={14} />Nova observação</button>}</div>
     {erro && <div role="alert" className="obs-doc-erro">{erro}{editor && <p>Você pode copiar seu texto antes de conferir a versão atual.</p>}<button type="button" className="btn btn-sm" disabled={ocupado} onClick={carregar}>Conferir versão atual</button></div>}
     {sucesso && <p role="status" className="ajuda">{sucesso}</p>}
     {atualizacao && <p role="status" className="ajuda">Há atualizações disponíveis. Seu rascunho foi mantido.<button type="button" className="btn btn-sm" disabled={ocupado} onClick={carregar}>Atualizar lista</button></p>}

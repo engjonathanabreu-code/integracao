@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {temContatoMorador,alertaSemContatoMorador,ALERTA_SEM_CONTATO} from '../src/contato-morador.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('USO-C3: contato exige ao menos um número utilizável; texto solto não conta',()=>{
  for(const ok of ['(47) 99999-1234','47999991234','3333-4444','+55 47 9 9999 1234'])assert.equal(temContatoMorador(ok),true,ok);
@@ -12,8 +13,9 @@ test('USO-C3: contato exige ao menos um número utilizável; texto solto não co
 });
 
 test('USO-C3: o novo morador pede o contato logo após o nome e só alerta ao continuar sem ele',()=>{
+ // Mesmo trecho de antes: ModalMorador (src/ModalMorador.jsx) seguido do que vinha depois dele no App.jsx até useCadastros.
  const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- const modal=fonte.slice(fonte.indexOf('function ModalMorador('),fonte.indexOf('function useCadastros('));
+ const modal=declaracoes('ModalMorador.jsx','ModalMorador')+'\n'+fonte.slice(fonte.indexOf('function ModalVincular('),fonte.indexOf('function useCadastros('));
  const nome=modal.indexOf('htmlFor="mnomer"'),contato=modal.indexOf('htmlFor="mtel">WhatsApp ou telefone<'),cpf=modal.indexOf('htmlFor="mcpf"');
  assert.ok(nome>0&&nome<contato&&contato<cpf,'nome, depois contato, depois CPF');
  assert.equal(modal.split('id="mtel"').length,2,'um único campo de contato');

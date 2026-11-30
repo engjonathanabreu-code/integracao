@@ -6,9 +6,11 @@ import {confirmacaoRemocaoMeta} from '../src/interface-regras.js';
 import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
 import {fixture,blank,id} from './fixture.js';
+import {lerSrc} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const detalhe=fonte.slice(fonte.indexOf('function ModalDetalheMeta('),fonte.indexOf('<section className="bloco-modal historico">'));
+const fonteDetalhe=lerSrc('ModalDetalheMeta.jsx');
+const detalhe=fonteDetalhe.slice(fonteDetalhe.indexOf('function ModalDetalheMeta('),fonteDetalhe.indexOf('<section className="bloco-modal historico">'));
 
 test('EDI-M7: só o autor (pelo id, nunca pelo nome) corrige ou apaga o comentário',()=>{
  const ana={id:'u1',nome:'Ana',ativo:true},outra={id:'u2',nome:'Ana',ativo:true};

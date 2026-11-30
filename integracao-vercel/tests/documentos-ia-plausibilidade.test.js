@@ -5,7 +5,9 @@ import { problemaData, problemaSugestao, marcarPlausibilidade, selecaoInicialSug
 import { destinoDocumento } from '../src/documentos-pessoas.js';
 import { cpfValido } from '../src/requisitos-moradores.js';
 
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+import { lerSrc } from './helpers/fonte-src.mjs';
+
+const fonte = lerSrc('App.jsx', 'AbaDocumentos.jsx');
 const HOJE = '2026-11-25';
 // CPFs e CNPJ de exemplo, gerados só para teste (não pertencem a ninguém do sistema).
 const CPF_OK = '529.982.247-25', CNPJ_OK = '11.222.333/0001-81';

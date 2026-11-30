@@ -3,7 +3,7 @@ import { validarObservacao } from './observacoes-documentos.js';
 
 export function criarApiObservacoesDocumentos(transportar = requisicao) {
   const operar = async (acao, processoId, dados) => {
-    if (!processoId) throw Error('Morador não identificado.');
+    if (!processoId) throw Error('Cliente não identificado.');
     const resposta = await transportar('rpc/integracao_documentos_observacoes_operar', { method: 'POST', body: JSON.stringify({ p_acao: acao, p_processo_id: String(processoId), p_dados: dados }) });
     const valor = Array.isArray(resposta) && resposta.length === 1 ? resposta[0] : resposta;
     if (!valor || typeof valor !== 'object') throw Error('O servidor não confirmou a operação. Seu texto foi mantido.');

@@ -5,9 +5,10 @@ import {transformSync} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {conciliarEdicoes} from '../src/concorrencia.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
+const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
 const codigo=transformSync(readFileSync(new URL('../src/RevisaoConcorrencia.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'transform',format:'cjs'}).code;
 const modulo={exports:{}};
 new Function('require','module','exports','React',codigo)(()=>React,modulo,modulo.exports,React);

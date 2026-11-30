@@ -1,7 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {acaoPermitida,registrarContrato,limparContratos} from '../src/permissoes-contrato.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const source=app.slice(app.indexOf('async function baixarDocumentoCliente('),app.indexOf('function baixarArquivo('));
+const source=app.slice(app.indexOf('async function baixarDocumentoCliente('),app.indexOf('function baixarArquivo('))+'\n'+declaracoes('PaginaNucleo.jsx','baixarMemorialNucleo');
 test('exportadores reais de cliente e memorial exigem o recurso correto antes de gerar arquivo',async()=>{
  const u={id:'fixture',ativo:true};try{
  for(const [regras,permitidos] of [[{clientes:{exportar:false},nucleos:{exportar:false}},[]],[{documentos:{exportar:false}},[]],[{nucleos:{exportar:false}},['pdf','docx']],[{clientes:{exportar:true},nucleos:{exportar:true}},['pdf','docx','memorial']]]){

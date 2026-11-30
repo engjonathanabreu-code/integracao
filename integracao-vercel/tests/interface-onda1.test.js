@@ -6,8 +6,9 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {CAMPO_DO_ERRO_META,errosVisiveisMeta,confirmacaoRemocaoMeta,confirmacaoDescarteCadastro,avisoErrosCadastro,campoFaltando,irAoPrimeiroErro,MENSAGEM_CAMPO_FALTANDO,motivosBotaoBloqueado,podeSimularAnalise,exigirAnaliseReal} from '../src/interface-regras.js';
 
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+import {lerApp,declaracoes} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
+const css=declaracoes('estilos-app.js','CSS');
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
 
 test('UI-M1: no celular a grade de formulário vira uma coluna mesmo com colunas definidas na própria janela',()=>{
@@ -16,7 +17,7 @@ test('UI-M1: no celular a grade de formulário vira uma coluna mesmo com colunas
  // As janelas definem as colunas no atributo style; só !important vence esse estilo.
  assert.equal(regra[1],'grid-template-columns:1fr!important');
  assert.equal(regra[2],'grid-column:auto!important');
- const formulario=trecho('function ModalMetaERP(','function ModalDetalheMeta(');
+ const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  assert.match(formulario,/className="fg" style=\{\{ gridTemplateColumns: "1fr 1fr" \}\}/,'o formulário de meta usa a grade .fg coberta pela regra');
 });
 
@@ -30,7 +31,7 @@ test('UI-M2: erro de meta só aparece no campo tocado ou depois de tentar salvar
  assert.deepEqual(errosVisiveisMeta(undefined),{});
 });
 test('UI-M2: toda validação do formulário de meta tem campo na tela, e Salvar não fica apagado por erro',()=>{
- const formulario=trecho('function ModalMetaERP(','function ModalDetalheMeta(');
+ const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  const mensagens=[...formulario.matchAll(/erros\.push\("([^"]+)"\)/g)].map(m=>m[1]);
  assert.ok(mensagens.length>=11,'validações localizadas no formulário');
  for(const m of mensagens)assert.ok(CAMPO_DO_ERRO_META[m],`mensagem sem campo: ${m}`);
@@ -51,7 +52,7 @@ test('UI-M3: as ações da janela ficam num rodapé fixo, visível sem rolar at�
  const html=renderToStaticMarkup(h(Modal,{titulo:'Meta',onFechar(){},rodape:h('button',null,'Concluir')},h('p',null,'conteúdo longo')));
  assert.match(html,/<p>conteúdo longo<\/p><div class="[^"]*\bmodal-rodape\b[^"]*"[^>]*><button>Concluir<\/button><\/div>/);
  assert.doesNotMatch(renderToStaticMarkup(h(Modal,{titulo:'Sem ações',onFechar(){}},'x')),/modal-rodape/);
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(detalhe,/rodape=\{<><button className="btn" onClick=\{fechar\}>Fechar<\/button>/,'Concluir, Editar, Excluir e Recusar seguem no rodapé da janela da meta');
 });
 
@@ -63,19 +64,19 @@ test('UI-M4: remover item do checklist, anexo ou setor pergunta antes, no padrã
  assert.match(confirmacaoRemocaoMeta('setor','Campo').texto,/"Campo"/);
  assert.match(confirmacaoRemocaoMeta('checklist','  ').texto,/Item sem título/);
  assert.throws(()=>confirmacaoRemocaoMeta('outro','x'),/desconhecido/);
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  // A lixeira só abre a pergunta; a alteração acontece dentro de onConfirmar.
  assert.match(detalhe,/onClick=\{\(\) => setRemocao\(\{ \.\.\.confirmacaoRemocaoMeta\("checklist", c\.titulo\), onConfirmar: \(\) => alterar\(/);
  assert.match(detalhe,/onClick=\{\(\) => setRemocao\(\{ \.\.\.confirmacaoRemocaoMeta\("anexo", a\.nome\), onConfirmar: \(\) => removerAnexo\(a\) \}\)\}/);
  assert.doesNotMatch(detalhe,/onClick=\{\(\) => (removerAnexo\(a\)|alterar\(\(q\) => \{ q\.checklist = q\.checklist\.filter)/,'nenhuma lixeira remove direto');
  assert.match(detalhe,/\{remocao && <div [^\n]*<ModalConfirmar \{\.\.\.remocao\}/);
- const pagina=trecho('function PaginaMetas(','function AbaMetasNucleo(');
+ const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
  assert.match(pagina,/onClick=\{\(\) => setSetorRemocao\(\{ \.\.\.confirmacaoRemocaoMeta\("setor", s\.nome\), onConfirmar: \(\) => mutar\(/);
  assert.match(pagina,/\{setorRemocao && <ModalConfirmar \{\.\.\.setorRemocao\}/);
 });
 
 test('UI-M5: a linha do checklist é clicável e os alvos de toque têm 44 px no celular',()=>{
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(detalhe,/className="flex items-center gap-2 linha-checklist"/);
  assert.match(detalhe,/<input id=\{`ck-\$\{c\.id\}`\} type="checkbox"/);
  assert.match(detalhe,/<label htmlFor=\{`ck-\$\{c\.id\}`\}[^\n]*\{c\.titulo\}/,'tocar no texto marca o item');
@@ -93,7 +94,7 @@ test('UI-C1: Descartar da ficha pergunta antes e informa quantas alterações se
  assert.match(confirmacaoDescarteCadastro(7).texto,/^7 alterações não salvas serão perdidas\./);
  assert.equal(confirmacaoDescarteCadastro(7).rotuloBotao,'Descartar 7 alterações');
  assert.match(confirmacaoDescarteCadastro(0).texto,/^As alterações não salvas serão perdidas\./);
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  const botao=ficha.match(/<button[^\n]*>Descartar<\/button>/)[0];
  assert.match(botao,/onClick=\{\(\) => setModal\(\{ tipo: "confirmar", \.\.\.confirmacaoDescarteCadastro\(alterados\.length\), onConfirmar: \(\) => \{ setModal\(null\); baseFormulario\.current = /,'o rascunho só é desfeito dentro da confirmação');
  assert.equal(botao.split('setRascunho(').length,2,'um único caminho desfaz o rascunho');
@@ -114,7 +115,7 @@ test('UI-C2: erros ao salvar a ficha ficam na barra de salvar e os campos são d
  assert.equal(irAoPrimeiroErro({querySelector:s=>s.includes(':not(:disabled)')?campo:null}),true);
  assert.deepEqual(chamadas,[['rolar','center'],['foco']]);
  assert.equal(irAoPrimeiroErro({querySelector:()=>null}),false);assert.equal(irAoPrimeiroErro(undefined),false);
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  // As mensagens de validação que o Salvar monta são as que a regra reconhece.
  for(const doc of ['CPF','CNPJ'])assert.ok(ficha.includes(`"${doc} do requerente, que é obrigatório a partir da etapa Contrato"`),doc);
  assert.match(ficha,/if \(invalidos\.length\) \{ setErroCadastro\(avisoCadastro\.mensagem\);[^\n]*irAoPrimeiroErro\(document\)[^\n]*return; \}/);
@@ -131,7 +132,7 @@ test('UI-C3: Novo morador diz por que Continuar está apagado',()=>{
  assert.equal(motivosBotaoBloqueado(['Informe o nome do requerente','Informe o CPF, ele é obrigatório']),'Para continuar: Informe o nome do requerente; Informe o CPF, ele é obrigatório.');
  assert.equal(motivosBotaoBloqueado(['Escolha a remessa','Escolha a remessa','Este código já existe. Confira o prefixo no cadastro do município.']),'Para continuar: Escolha a remessa; Este código já existe. Confira o prefixo no cadastro do município.','sem repetição nem ponto dobrado');
  assert.equal(motivosBotaoBloqueado(['Informe o título'],'Para salvar'),'Para salvar: Informe o título.');
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  const rodape=morador.match(/rodape=\{<>[^\n]*Continuar para os documentos/)[0];
  assert.match(rodape,/\{erros\.length > 0 && <span id="mmotivos" className="ajuda" role="status"[^>]*>\{motivosBotaoBloqueado\(erros\)\}<\/span>\}/,'os motivos vêm da mesma lista que apaga o botão');
  assert.match(rodape,/disabled=\{erros\.length > 0\} aria-describedby=\{erros\.length > 0 \? "mmotivos" : undefined\}/,'leitor de tela anuncia o motivo junto do botão');
@@ -144,7 +145,7 @@ test('UI-C4: a análise simulada só é oferecida e executada na demonstração'
  assert.throws(()=>exigirAnaliseReal({demo:false,simular:true,temArquivo:true}),/só existe no ambiente de demonstração/);
  assert.throws(()=>exigirAnaliseReal({demo:false,simular:false,temArquivo:false}),/arquivo não está mais disponível/,'sem arquivo, o cadastro real não recebe dados de exemplo');
  assert.doesNotThrow(()=>exigirAnaliseReal({demo:true,simular:true,temArquivo:false}));
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  const analisar=morador.slice(morador.indexOf('const analisar = async'),morador.indexOf('const resolver ='));
  assert.ok(analisar.indexOf('exigirAnaliseReal({ demo: AMBIENTE.DEMO, simular, temArquivo: !!arq });')>0);
  assert.ok(analisar.indexOf('exigirAnaliseReal(')<analisar.indexOf('simularAnalise('),'a trava vem antes de qualquer dado de exemplo');

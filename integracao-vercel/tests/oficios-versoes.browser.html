@@ -2,7 +2,7 @@
 <body><div id="root" class="rb" data-ui-guide></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';
 import '../src/index.css';import '../src/crm.css';
-import '../src/folha-ponto.css';import appSource from '../src/App.jsx?raw';import guia from '../src/ui-guide.css?raw';
+import '../src/folha-ponto.css';import appSource from '../src/estilos-app.js?raw';import guia from '../src/ui-guide.css?raw';
 const style=document.createElement('style');style.textContent=appSource.split('const CSS = `')[1].split('`;')[0].replace(/@import[^;]+;/g,'')+guia;document.head.append(style);
 import Oficios from '../src/Oficios.jsx';import {definirSessao} from '../src/dados-compartilhados.js';
 const id='00000000-0000-4000-8000-000000000001';

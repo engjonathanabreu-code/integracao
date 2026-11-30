@@ -6,10 +6,11 @@ import mammoth from 'mammoth';
 import { aplicarCondicionais, expandirLacos, resolverCaminho, marcadorControle, lacunasDoDocumento, ESTILOS_WORD } from '../src/modelos-html.js';
 import { encontrarLacunas } from '../src/modelos-prf.js';
 import { docxRealce } from './docx-realce.js';
+import {declaracoes,lerApp} from './helpers/fonte-src.mjs';
 const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url),'utf8');
 const recortar = (inicio,fim) => fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim,fonte.indexOf(inicio)));
 const contexto = vm.createContext({ aplicarCondicionais, expandirLacos, marcadorControle, paragrafo: t=>`<p>${t}</p>`, valoresDocumento: d=>d });
-vm.runInContext(recortar('function preencherModelo(', '\nconst corpoDoModelo') + '\n' + recortar('const corpoDoModelo', '\nfunction FormaDeVenda') + '\n' + recortar('const MARCADORES_DOC =', '// Representantes da empresa') + '\nthis.funcoes={preencherModelo,montarDocumentoComercial,MARCADORES_DOC};',contexto);
+vm.runInContext(recortar('function preencherModelo(', '\nconst corpoDoModelo') + '\n' + recortar('const corpoDoModelo', '\nfunction FormaDeVenda') + '\n' + declaracoes('PaginaConfig.jsx', 'MARCADORES_DOC') + '\nthis.funcoes={preencherModelo,montarDocumentoComercial,MARCADORES_DOC};',contexto);
 const {preencherModelo,montarDocumentoComercial,MARCADORES_DOC}=contexto.funcoes;
 test('modelo legado mantém exatamente o HTML de todos os marcadores atuais, incluindo os 29 originais',()=>{
  assert.ok(MARCADORES_DOC.length>=29);
@@ -34,5 +35,5 @@ test('DOCX com marca-texto produz mark usando as opções dos dois uploads',asyn
  const resultado=await mammoth.convertToHtml({buffer:Buffer.from(docxRealce,'base64')},ESTILOS_WORD);
  assert.equal(resultado.value,'<p><mark>Decisão humana</mark> Texto normal</p>');
  assert.equal(resultado.messages.length,0);
- assert.equal((fonte.match(/converter\(\{ arrayBuffer: await arq.arrayBuffer\(\) \}, ESTILOS_WORD\)/g)||[]).length,2);
+ assert.equal((lerApp().match(/converter\(\{ arrayBuffer: await arq.arrayBuffer\(\) \}, ESTILOS_WORD\)/g)||[]).length,2);
 });

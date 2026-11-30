@@ -34,10 +34,10 @@ export function dadosParaPacoteOffline(db, nucleoId) {
   }
   const moradores = dados.processos.filter(p => p.nucleoId === nucleoId && ativo(p));
   if (moradores.some(p => p._resumo)) {
-    throw new Error('Os moradores ainda não foram carregados por completo. Tente novamente com internet.');
+    throw new Error('Os clientes ainda não foram carregados por completo. Tente novamente com internet.');
   }
   if (!moradores.length) {
-    throw new Error('Este registro não tem moradores ativos vinculados. Os núcleos com moradores deste município estão atualizados na lista; escolha o núcleo pela remessa e pelo nome do cadastro.');
+    throw new Error('Este registro não tem clientes ativos vinculados. Os núcleos com clientes deste município estão atualizados na lista; escolha o núcleo pela remessa e pelo nome do cadastro.');
   }
   return dados;
 }

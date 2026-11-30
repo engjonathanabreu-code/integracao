@@ -31,7 +31,7 @@ test('encerradas: concluídas antes das canceladas, da mais recente para a mais 
 });
 
 test('seção do colaborador pagina as abertas e recolhe concluídas e canceladas', () => {
-  const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const fonte = readFileSync(new URL('../src/PaginaMetas.jsx', import.meta.url), 'utf8');
   const trecho = fonte.slice(fonte.indexOf('{tela === "home" && colaborador && ('), fonte.indexOf('{tela === "ativas" && ('));
   assert.match(trecho, /separarMetasColaborador\(metasDe\(colaborador\.id\)\)/);
   assert.match(trecho, /<MetasAgrupadas metas=\{abertas\} ordenar=\{ordenarMetasAtrasadas\}/);

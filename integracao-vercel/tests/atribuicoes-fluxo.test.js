@@ -3,6 +3,7 @@ import {prepararContrato,como,id} from './atribuicoes-contrato.fixture.js';
 import {requisitosEtapa,aplicarAjustesRequisitos,preenchido} from '../src/requisitos-moradores.js';
 import fs from 'node:fs';
 import {CONFRONTANTES} from '../src/confrontantes.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 const completo=(etapa=3)=>({etapa,situacao:'Ativo',nucleoId:id(201),checks:{medicao:true,lepac:true,conferencia:true,confrontacoes:true,termoAssinado:true},campos:{},extras:{...Object.fromEntries(CONFRONTANTES.map(c=>[c.id,'Confrontante fictício'])),cp_uso:'Residencial'},campo:{fotos:[{tipo:'fachada'}],respostas:{}},unidades:[{area:'123,45',memorial:'Descrição fictícia detalhada de todos os limites da unidade.',loteQuadra:'Lote 1 Quadra A'}],documentosGerados:[{tipo:'termo_compromisso'}],docs:[]});
 function preencher(p,config){for(const c of config.checklist||[])p.campo.respostas[c.id]=c.tipo==='check'?true:c.tipo==='simnao'?'nao':'1';return p;}
 const ordenado=x=>x.toSorted();
@@ -16,7 +17,7 @@ test('SQL versionado conserva os defaults reais e a fonte do avaliador',()=>{
 test('avaliador de nucleo coincide com funcao real da UI, inclusive ajustes opcionais e municipais',async()=>{
  const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
  const etapas=app.slice(app.indexOf('const NUCLEO_ETAPAS ='),app.indexOf('const TOTAL_NUCLEO ='));
- const fn=app.slice(app.indexOf('function requisitosPadraoNucleo('),app.indexOf('const pendenciasNucleo ='));
+ const fn=declaracoes('App.jsx','requisitosPadraoNucleo');
  const requisitos=new Function('preenchido','progressoNucleo',etapas+fn+';return requisitosPadraoNucleo;')(preenchido,db=>db.pg);
  const {db}=await prepararContrato();try{
  for(const etapa of [1,2])for(let i=0;i<64;i++){

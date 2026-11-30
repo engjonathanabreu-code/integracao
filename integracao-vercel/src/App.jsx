@@ -1,177 +1,141 @@
-import {conciliarEdicoes} from './concorrencia.js';
-import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar} from './confirmacao-criacao-meta.js';
-import DocumentalChatwootConfig,{administradorDocumental} from "./DocumentalChatwootConfig.jsx";
+import {criarConfirmacaoMeta} from './confirmacao-criacao-meta.js';
 import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
-import {INSTRUCAO_RESIDENCIA_SEIS_MESES, regrasResidenciaPadrao, avaliarPrazoResidencia, limiteResidencia, diaReferenciaResidencia} from './prazo-residencia.js';
+import {INSTRUCAO_RESIDENCIA_SEIS_MESES, regrasResidenciaPadrao, limiteResidencia, diaReferenciaResidencia} from './prazo-residencia.js';
 import {empresaDoMunicipio, timbradoDoMunicipio, prepararEmpresaMunicipal} from './empresa-municipio.js';
-import {pessoasDocumentais, destinoDocumento, linhaDocumentalAtual, pessoasParaIA} from './documentos-pessoas.js';
-import { anotarSugestoesIA, resumoSugestoesIA, contagemSugestoesIA } from './documentos-ia-registro.js';
-import {documentoPorDeclarante,opcoesDeclaracao} from './declarantes-comerciais.js';
-import {documentoComBloqueio,pendenciasDocumento,unirPendencias,assinantesDocumento} from './documentos-bloqueio.js';
-import {registrarVerificacaoHumana,documentoMaisRecente} from './documentos-verificacao-humana.js';
-import {cpfDispensado, menorDeIdade} from './pessoa-menor.js';
+import {destinoDocumento} from './documentos-pessoas.js';
+import {cpfDispensado} from './pessoa-menor.js';
 import NotificacoesUsuario from './NotificacoesUsuario.jsx';
-import PlanejamentoMetas from './PlanejamentoMetas.jsx';
-import PermissoesAtuais from './PermissoesAtuais.jsx';
-import {ideiaPlanejamento,gerenciaPlanejamento} from './planejamento-metas.js';
-import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
+import {ideiaPlanejamento} from './planejamento-metas.js';
 import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
-import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo.js';
-import {ativosPorChave,recorteCarregado} from './resumo-detalhes-clientes.js';
-import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
-import {conferirNovoMorador} from './novo-morador.js';
-import {camposAlteradosFicha,achatar} from './ficha-alteracoes.js';
-import {destinatariosPedidoConclusao} from './metas-avisos.js';
-import {secaoRecolhida,progressoFichaContrato,cepDoNucleo} from './ficha-progresso.js';
-import {textoBarraCadastro,textoCadastroSalvo,ESPERA_SALVAMENTO_AUTOMATICO_MS,podeSalvarSozinho,rascunhoAposSalvar} from './ficha-salvamento.js';
-import {mesclarChecklistEditado,comAutoriaChecklist} from './metas-checklist.js';
-import {checklistModeloMeta} from './metas-checklist-modelo.js';
-import {resumoAntesDeSalvarMeta} from './metas-resumo-salvar.js';
-import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
-import ArquivoMetas from './ArquivoMetas.jsx';
+import {resumoTiposPendencia,filtrarPendenciasPorTipo,CABECALHO_CSV_PENDENCIAS,alertaParaCsv} from './pendencias-resumo.js';
+import {ativosPorChave,recorteCarregado,resumoDoRecorte} from './resumo-detalhes-clientes.js';
+import {useResumoServidor} from './use-resumo-servidor.js';
+import {lerResumoMoradores} from './dados-compartilhados.js';
+import {metaArquivada,metasAtivas} from './metas-arquivo.js';
 import Mailing from './Mailing.jsx';
 import {useMailingCount} from './use-mailing-count.js';
-import { normalizarCodigoMorador, erroCodigoMorador, resolverCodigoMorador, proximoNumeroMorador, proximoNumeroLivreMorador, codigoMoradorAoGravar } from "./codigo-morador.js";
-import {escopoRegrasMunicipio,alterarRegrasMunicipio,requisitosDoMunicipio} from './regras-municipio.js';
+import { proximoNumeroMorador, codigoMoradorAoGravar } from "./codigo-morador.js";
+import {escopoRegrasMunicipio,alterarRegrasMunicipio} from './regras-municipio.js';
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
-import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
-import { LIMITE_DOCUMENTO_IA, LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
-import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from "./documentos-ia-plausibilidade.js";
-import { criarCacheAnaliseDevolutiva, AVISO_ANALISE_REAPROVEITADA } from "./devolutivas-ia-cache.js";
-import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO, origemAnaliseDevolutiva, textoOrigemAnaliseDevolutiva } from "./devolutivas-ia-validacao.js";
+import { validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
+import { LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
+import { marcarPlausibilidade } from "./documentos-ia-plausibilidade.js";
+import { validarAnaliseTeorDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, etapa1ConferidaDevolutiva, textoOrigemAnaliseDevolutiva } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
 import {useRespostaChat, CitacaoMensagem, PreviaResposta, BotaoResponder, irParaMensagem} from './ChatResposta.jsx';
-import {useMemoriaAgente,podeSupervisionarAgentes} from './agente-memoria-teste.js';
+import {useMemoriaAgente} from './agente-memoria-teste.js';
 import AjustesPRFTeste from './AjustesPRFTeste.jsx';
 import {registrarAcaoNativa,registrarArquivoNativo} from './agente-memoria-teste.js';
 import GeradorOficio from './GeradorOficio.jsx';
 import {podeEditarOficios,podeGerarOficios} from './oficios-permissoes.js';
-import ObservacoesDocumentos from './ObservacoesDocumentos.jsx';
-import QualificacoesNucleo from './QualificacoesNucleo.jsx';
-import {resolverQualificacaoCadastro} from './qualificacoes-nucleo.js';
-import {carregarQualificacoesNucleo} from './qualificacoes-nucleo-api.js';
-import {ModelosTermosMunicipais,TermosCompromissoMunicipais} from './TermosMunicipais.jsx';
-import {podeGerarTermosMunicipais} from './termos-municipais.js';
 import {listarOficios} from './oficios-api.js';
-import AgentePessoalTeste,{RestritoTeste,AgenteFlutuanteTeste,BibliotecaTeste,AvatarLateralTeste} from './AgentePessoalTeste.jsx';
+import AgentePessoalTeste, {AgenteFlutuanteTeste,BibliotecaTeste,AvatarLateralTeste} from './AgentePessoalTeste.jsx';
 import UI_GUIDE_CSS from './ui-guide.css?raw';
 import MetasVendas from './MetasVendas.jsx';
-import EstrategiasAgentes from './EstrategiasAgentes.jsx';
-import { catalogoDevolutivas } from "./devolutivas-catalogo.js";
 import { htmlRelatorioDevolutiva, nomeArquivoDevolutiva, temRelatorioDevolutiva } from "./devolutiva-relatorio.js";
-import { avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
+import { conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
 import { SELETOR_FOCAVEL, focoInicialJanela, destinoTabJanela } from "./foco-janela.js";
-import { formatarTelefone } from "./telefone-mascara.js";
 import { podeUsarAgentes } from "./permissoes.js";
 import { documentoPdf, documentoDocx } from "./geradores-documento.js";
-import MetasAgrupadas from "./MetasAgrupadas.jsx";
 import "./metas-visual.css";
-import { agruparOrdens, corSetor, setoresUnicos, seloStatusMeta, textoAtraso, ordenarMetasAtrasadas, separarMetasColaborador, ordenarMetasEncerradas } from "./metas-organizacao.js";
+import { corSetor, seloStatusMeta, textoAtraso } from "./metas-organizacao.js";
 import {MODELO_CONTRATO} from './contrato-modelo.js';
-import {dadosContrato,reaisPorExtenso,textoPagamentoCondicoes} from './contrato-dados.js';
+import {dadosContrato,textoPagamentoCondicoes} from './contrato-dados.js';
 import {numeroDinheiro} from './leitor-dinheiro.js';
-import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,condicaoVendaRegistrada,gravarCondicaoVenda,atualizarCondicoes,validarCondicoesVenda,erroRestricoesCondicoes,ultimaParcela} from './condicoes-venda.js';
+import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,atualizarCondicoes,validarCondicoesVenda,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {documentoHtml} from './documento-formato.js';
-import {identificacaoDocumento,textoIdentificacao} from './documento-registro.js';
 import {flexionarGenero} from './genero.js';
-import Financeiro, {FinanceiroCliente} from './Financeiro.jsx';
-import Oficios,{IconeOficios} from './Oficios.jsx';
-import {ConfigModeloOficio} from './GeradorOficio.jsx';
+// VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
+import {carregadorModulo,sobDemanda} from './modulo-sob-demanda.jsx';
+import './marketing.css';
+import './financeiro.css';
+const carregarFinanceiro = carregadorModulo(() => import('./Financeiro.jsx'));
+const Financeiro = sobDemanda(carregarFinanceiro, "default", { rotulo: "o Financeiro" });
+const FinanceiroCliente = sobDemanda(carregarFinanceiro, "FinanceiroCliente", { rotulo: "o financeiro do cliente", pagina: false });
 import {SincronizadorPonto} from './use-ponto-local.js';
-import {tipoDistrato,validarDistrato,textoAcertoDistrato} from './distrato.js';
-import FolhaPonto, {BaterPonto,JornadaPonto} from './FolhaPonto.jsx';
-import {responsavelMeta,podeAnalisarDevolutiva,arquivosOriginaisDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva,arquivoDevolutivaAceito} from './metas-identidade.js';
+import {BaterPonto} from './FolhaPonto.jsx';
+import {responsavelMeta,podeAnalisarDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva} from './metas-identidade.js';
 import {Landmark} from 'lucide-react';
-import {SETORES, FUNCOES, SETOR_DA_ETAPA, permissoes, setorDoPerfilERP} from './permissoes.js';
-import DadosNUI from './DadosNUI.jsx';
-import ControleAcessos from './ControleAcessos.jsx';
+import {SETORES, SETOR_DA_ETAPA, permissoes, setorDoPerfilERP} from './permissoes.js';
 import {registrarAcesso} from './acessos-api.js';
 import { ETAPAS_PREFEITURA, etapaPrefeitura, processoProtocolado, moverProcessoPrefeitura, opcoesStatusAndamento } from './processos-protocolados.js';
 import ConfiguracaoIANucleo from './ConfiguracaoIANucleo.jsx';
 import { ETAPAS_PROCESSO, etapaProcesso, etapaProcessoPadrao } from './processo-etapas.js';
-import CRM, {HistoricoAtendimento} from './CRM.jsx';
-import AgentesIA from './AgentesIA.jsx';
-import SugestoesMetas from './SugestoesMetas.jsx';
+import './funil-institucional.css';
+import './crm-dashboard.css';
+import './crm-hoje-funil.css';
+import './crm.css';
+const carregarCRM = carregadorModulo(() => import('./CRM.jsx'));
+const CRM = sobDemanda(carregarCRM, "default", { rotulo: "o CRM" });
+const HistoricoAtendimento = sobDemanda(carregarCRM, "HistoricoAtendimento", { rotulo: "os atendimentos", pagina: false });
+import './agentes.css';
+const AgentesIA = sobDemanda(carregadorModulo(() => import('./AgentesIA.jsx')), "default", { rotulo: "os Agentes IA" });
 import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
-import {acessoCRM, ETAPAS_CRM} from './crm-regras.js';
-import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
+import {acessoCRM} from './crm-regras.js';
+import {podeSolicitarConclusaoMeta, aprovaConclusaoMetas} from './recusas-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
 import {faixaDaPagina, textoDaFaixa} from './paginacao.js';
 import { MARGENS_PADRAO, timbradoPadrao, configTimbrado, imagemPadrao, versaoTimbrado, aplicarTimbrado } from "./timbrado.js";
-import ImportadorGeoJSON from "../geojson/ImportadorGeoJSON.jsx";
-import ImportadorPerimetro from "../geojson/ImportadorPerimetro.jsx";
-import {LIMITES_GEOGRAFIA,poligonosParaMapa,poligonosDaGeometria,geometriaDaFeicao,caminhoPoligonoSVG,gerarKMLGeografico} from "../geojson/geometria-geografica.js";
-import { CronogramaFisico } from "./FormulariosNucleoPRF.jsx";
 import { complementoNucleoPRF, INFRA_PRF } from "./cadastros-prf.js";
-import { separarQuadraLote } from "../municipio-prf/marcadoresPRF.js";
-import MemoriaisNucleo from "../memoriais/MemoriaisNucleo.jsx";
 import { MODELO_MEMORIAL_NUCLEO } from "../memoriais/memorialNucleo.js";
 import { filtrarProcessos, municipiosDosProcessos, etapasDosProcessos } from "./processos-filtros.js";
 import ArquivoCadastros, { BotaoArquivar, BotaoArquivo } from "./ArquivoCadastros.jsx";
 import { dadosVisiveis, mapaArquivamento, pacotesVisiveis } from "./arquivamento.js";
 import { visaoDasPaginas } from "./visao-paginas.js";
-import { nucleosParaCampoOffline, dadosParaPacoteOffline, municipioCompletoParaCampo, contagemMoradoresPorNucleo } from "./campo-offline-catalogo.js";
+import { dadosParaPacoteOffline, municipioCompletoParaCampo } from "./campo-offline-catalogo.js";
 import FormularioDadosPRF from "../municipio-prf/FormularioDadosPRF.jsx";
 import { pendencias as pendenciasMunicipioPRF } from "../municipio-prf/camposPRF.js";
 import { marcadoresPRF, lacunasPRF } from "../municipio-prf/marcadoresPRF.js";
 import { unirCampos } from "./persistencia-modulos.js";
-import FaixasMetas from "./FaixasMetas.jsx";
-import { ocorreNoDia, filtrarMetasCalendario } from "./calendario-periodos.js";
 import { useOrdenacao } from "./use-ordenacao.jsx";
-import IntegracaoMemoriais from "../memoriais/IntegracaoMemoriais.jsx";
-import { MODELO_MEMORIAL_DESCRITIVO, MARCADORES_MEMORIAL } from "../memoriais/modeloMemorial.js";
-import { contextoPRF, prepararModeloPRF, mapaDoModeloPRF, REGEX_LACUNA, encontrarLacunas, montarPRF } from './modelos-prf.js';
-import { aplicarCondicionais, expandirLacos, lacunasDoDocumento, ESTILOS_WORD } from './modelos-html.js';
-import { SECAO_CONFRONTANTES, CONFRONTANTES, campoConfrontante, confrontantesDe, confrontantesFaltando, campoComConfrontantes, aplicarLevantamento, versaoConfrontantes, conflitoConfrontantes } from './confrontantes.js';
-import {useCardCalendario} from './use-card-calendario.js';
+import { MODELO_MEMORIAL_DESCRITIVO } from "../memoriais/modeloMemorial.js";
+import { contextoPRF, prepararModeloPRF, mapaDoModeloPRF, encontrarLacunas, montarPRF } from './modelos-prf.js';
+import { aplicarCondicionais, expandirLacos, ESTILOS_WORD } from './modelos-html.js';
+import { SECAO_CONFRONTANTES, CONFRONTANTES, confrontantesDe, confrontantesFaltando, campoComConfrontantes, aplicarLevantamento, versaoConfrontantes, conflitoConfrontantes } from './confrontantes.js';
 import {ocorrenciasDoEvento,diaCivilEvento} from './calendario-ocorrencias.js';
-import { SEM_SETOR_META, metaNoSetor, colunaMetasAtivas, colunasMetasAtivas, atrasadasDaColuna, gravarOrdemColuna } from './metas-kanban.js';
-import {prazoSugeridoMeta} from './metas-uso.js';
 import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
-import AprovacoesPendentesMetas from './AprovacoesPendentesMetas.jsx';
-import {alertaSemContatoMorador,temContatoMorador} from './contato-morador.js';
-import { controlesBarraMetas, avisoPersistente, confirmacaoSaidaNovoMorador, posicaoRolagemAba, pessoaTemDados, confirmacaoRemocaoPessoa } from './interface-regras-onda2.js';
-import { Headset } from 'lucide-react';
-import { errosVisiveisMeta, confirmacaoRemocaoMeta, confirmacaoDescarteCadastro, avisoErrosCadastro, campoFaltando, irAoPrimeiroErro, motivosBotaoBloqueado, podeSimularAnalise, exigirAnaliseReal } from './interface-regras.js';
-import { exigeDocumentoCRM } from './crm-edicao.js';
-import { pendencias, campoCompleto, ativo, TOTAL, requisitosEtapa, ETAPAS, contexto, itensCampoFaltando, checklistDoMunicipio, aplicarAjustesRequisitos, requisitosPadrao, acharDuplicado, itemRespondido, ajustesDoMunicipio, preenchido, so, ehPJ, documentoValido, faltantesPessoa, temConjuge, faltantesQualificacao, DOC_TIPOS, docOk, docStatusTexto, parseNum, criterioNucleo, unidadesDe, codigoUnidade, MIN_MEMORIAL, campoPreenchido, normalizar, cnpjValido, cpfValido, COM_CONJUGE, docBloqueado, letraUnidade } from './requisitos-moradores.js';
-import {prazosDoCalendario,eventoDoFiltro,setorCalendario,rotuloPrazo,gestaoCalendario,podeVerEventoCalendario} from './calendario-prazos.js';
+import { avisoPersistente } from './interface-regras-onda2.js';
+import { pendencias, campoCompleto, ativo, TOTAL, ETAPAS, contexto, checklistDoMunicipio, requisitosPadrao, itemRespondido, ajustesDoMunicipio, preenchido, so, ehPJ, documentoValido, faltantesPessoa, temConjuge, DOC_TIPOS, docOk, docStatusTexto, parseNum, criterioNucleo, unidadesDe, codigoUnidade, MIN_MEMORIAL, campoPreenchido, normalizar, cnpjValido, cpfValido, COM_CONJUGE } from './requisitos-moradores.js';
+import {prazosDoCalendario,eventoDoFiltro,gestaoCalendario,podeVerEventoCalendario} from './calendario-prazos.js';
 import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
-import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
+import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
-import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta, autorDoComentarioMeta, historicoComentarioEditado, historicoComentarioApagado, podeEditarDadosMeta, statusMetaBloqueadoNaEdicao, opcoesResponsaveisMeta } from './metas-edicao.js';
-import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
-import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
-import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
-import { outrosComDocumento, registrosLocais, consultarDocumentoNoServidor, confirmacaoDocumentoRepetido, descreverCadastros } from './documento-repetido.js';
+import { textoAlteracao } from './ficha-historico.js';
+import { outrosComDocumento, registrosLocais, consultarDocumentoNoServidor } from './documento-repetido.js';
 import PendenciasSincronizacao from './PendenciasSincronizacao.jsx';
 import AvisoSincronizacao from './AvisoSincronizacao.jsx';
 import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
 import {contarPendenciasPorConta,textoPendenciasLogin,textoSairComPendencias} from './pendencias-por-conta.js';
-import {useAtualizacoesAdiadas,aplicarAdiadas,adiadaParaMeta,camposMetaAlterados,listaEmPortugues,adiadaParaFicha,conferirFichaNoServidor} from './atualizacoes-adiadas.js';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
-import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
 import {numeroRemessaEditavel,dadosRemessaAoSalvar,AVISO_NUMERO_REMESSA_TRAVADO} from './remessa-edicao.js';
 import {podeMoverClientes,destinosMover,planejarMovimento,movimentoDoCliente,aplicarMovimento,resumoMovimento} from './mover-clientes.js';
-import {importarIntegrado, validarPacote} from './importar-integrado.js';
 import {situacaoInatividade, textoAvisoInatividade} from './sessao-inatividade.js';
 import { useState, useEffect, useRef, Fragment, Component } from "react";
 import {
-  Mail, Radio, FileText, Upload, Check, AlertTriangle, AlertCircle, MoreHorizontal, Eye, EyeOff, ChevronLeft, Search, Sparkles, History, LogOut, KeyRound, Paperclip, Reply, Smile,
-  Loader2, Ban, Download, Lock, Copy, Undo2, Plus, X, SlidersHorizontal, Menu, ArrowUp, Star,
-  ArrowDown, Pencil, Trash2, Fingerprint, Database, MapPin, ChevronRight, ChevronDown, Link2, UserPlus, DatabaseZap,
-  Bot, Bell, Users, Camera, Target, ScrollText, ClipboardCheck, MessageSquare, Crosshair, RefreshCw, Image as ImageIcon, Settings, GripVertical, Home, Calendar, CalendarDays, ListTodo, Columns3, Send, Flag, ClipboardList, Wallet, Building2, FolderOpen, Filter, Wifi, WifiOff, CloudUpload, Smartphone, TrendingUp, TrendingDown, BarChart3, Clock, HardDriveDownload,
+  Mail, Radio, FileText, Upload, Check, AlertTriangle, AlertCircle, MoreHorizontal, Eye, ChevronLeft, Search, Sparkles, History, LogOut, Paperclip, Reply, Smile,
+  Loader2, Ban, Download, Lock, Undo2, Plus, X, Menu, ArrowUp, Star,
+  ArrowDown, Pencil, Trash2, MapPin, ChevronRight, ChevronDown, Link2, UserPlus, Bot, Bell, Users, Camera, Target, ScrollText, ClipboardCheck, MessageSquare, Crosshair, RefreshCw, Image as ImageIcon, Settings, GripVertical, Home, Calendar, CalendarDays, ListTodo, Columns3, Send, Flag, ClipboardList, Wallet, Building2, FolderOpen, Filter, Wifi, WifiOff, CloudUpload, Smartphone, TrendingUp, TrendingDown, BarChart3, Clock, HardDriveDownload,
 } from "lucide-react";
+import { PaginaProcesso } from './PaginaProcesso.jsx';
+import { ModalMetaERP } from './ModalMetaERP.jsx';
+import { ModalAnaliseDevolutiva } from './ModalAnaliseDevolutiva.jsx';
+import { PaginaMetas } from './PaginaMetas.jsx';
+import { CSS } from './estilos-app.js';
+import { PaginaNucleo } from './PaginaNucleo.jsx';
+import { ModalMorador } from './ModalMorador.jsx';
+import { PaginaCalendario } from './PaginaCalendario.jsx';
+import { PaginaConfig } from './PaginaConfig.jsx';
+import { PaginaCampoOffline } from './PaginaCampoOffline.jsx';
 
 /* ============================================================
    Integração — REURB da Integral Soluções em Engenharia
@@ -197,7 +161,6 @@ const TIPOS_ACEITOS = ["application/pdf", "image/jpeg", "image/png", "image/webp
 const TIPOS_NATIVOS_IA = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"];
 const EXTENSOES_ACEITAS = ".pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.tif,.tiff,.bmp,.avif";
 const MAX_ENVIO_IA = 3.4 * 1024 * 1024; // limite mantido para os demais fluxos de IA
-const MAX_LOTE = 12;
 // Converte formatos que a IA não lê e encolhe imagens grandes antes de enviar
 async function prepararParaIA(arquivo, limiteEnvio = MAX_ENVIO_IA) {
   if (arquivo.type === "application/pdf") {
@@ -237,9 +200,6 @@ const NUCLEO_ETAPAS = [
 const TOTAL_NUCLEO = NUCLEO_ETAPAS.length;
 // Azul na mobilização e contrato, turquesa na análise e topografia, verde do projeto à unidade pronta. Tons claros e escuros se alternam para separar etapas vizinhas.
 const COR_ETAPA = ["#8DBDF0", "#2563B8", "#12A8C4", "#5FD3BF", "#0E7C66", "#8CCB5E", "#2F6B2F"];
-const SITUACOES = ["Ativo", "Inativo", "Cancelado", "Banido"];
-const STATUS_CRM = [...ETAPAS_CRM, "Novo", "Contato feito", "Proposta enviada", "Cliente Ativo", "Perdido"];
-const STATUS_FINANCEIRO = ["Adimplente", "3 atrasado", "6+ atrasado", "Total Atrasado"];
 const TAG_FINANCEIRO = { Adimplente: "ok", "3 atrasado": "pend", "6+ atrasado": "bloq", "Total Atrasado": "bloq" };
 const TAG_CRM = { "Cliente Ativo": "ok", Perdido: "bloq", "Negociação": "pend", "Proposta enviada": "pend" };
 
@@ -257,7 +217,6 @@ function sincronizarTiposDocumento(extras) {
 
 const ESTADOS_CIVIS = ["Solteiro(a)", "Casado(a)", "União estável", "Divorciado(a)", "Viúvo(a)"];
 
-const REGIMES = ["Comunhão parcial de bens", "Comunhão universal de bens", "Separação total de bens", "Participação final nos aquestos"];
 const POSSE = ["Contrato de compra e venda", "Escritura particular", "Declaração de posse", "Cessão de direitos"];
 
 const SECOES_BASE = [
@@ -271,12 +230,6 @@ const SECOES_BASE = [
   SECAO_CONFRONTANTES,
   { id: "social", nome: "Social e modalidade", setor: "comercial" },
 ];
-// Tipos de requerente, como no Integrado: (1) menor emancipado, (2) normal, (3) menor representado, (4) pessoa jurídica, (5) representado
-const TIPOS_REQUERENTE = [
-  { v: "normal", t: "Pessoa física" }, { v: "menor", t: "Menor, com representante" }, { v: "emancipado", t: "Menor emancipado" },
-  { v: "representado", t: "Representado por procurador ou curador" }, { v: "juridica", t: "Pessoa jurídica" },
-];
-const PARENTESCOS = ["Cônjuge ou companheiro(a)", "Filho(a)", "Enteado(a)", "Pai ou mãe", "Sogro(a)", "Irmão ou irmã", "Neto(a)", "Sobrinho(a)", "Namorado(a)", "Outro"];
 const OBJETOS_REURB = ["Terreno", "Condomínio Edilício", "Condomínio Simples (Divisão de Edificações)", "Conjunto Habitacional (Terreno e Edificação)", "Laje (Construção Base)", "Laje (Infrapartição)"];
 const INSTRUMENTOS_REURB = ["Legitimação Fundiária", "Legitimação de Posse", "Especialização"];
 function secoesOrdenadas(campos) {
@@ -285,8 +238,6 @@ function secoesOrdenadas(campos) {
   const pos = (id) => { const i = ordem.indexOf(id); return i < 0 ? 1000 + todas.findIndex((x) => x.id === id) : i; };
   return [...todas].sort((a, b) => pos(a.id) - pos(b.id));
 }
-const TIPOS_CAMPO = { texto: "Texto", numero: "Número", data: "Data", selecao: "Lista de opções", simnao: "Sim ou não", grupo: "Grupo com subcampos" };
-const TIPOS_SUBCAMPO = { texto: "Texto", numero: "Número", data: "Data", selecao: "Lista de opções", simnao: "Sim ou não" };
 const TIPOS_CHECKLIST = { check: "Marcar como confirmado", simnao: "Sim ou não", numero: "Número", texto: "Texto" };
 
 const ROTULOS = {
@@ -300,7 +251,6 @@ const ROTULOS = {
   tipoPessoa: "tipo de pessoa", cnpj: "CNPJ", representante: "representante", beneficiario: "beneficiário", localidade: "localidade", historicoPosse: "histórico da posse",
   matricula: "matrícula", objeto: "objeto", instrumento: "instrumento", aquisicao: "data de aquisição", areaPublica: "área pública", inventario: "inventário", cadUnico: "CadÚnico", parentesco: "parentesco", pessoa: "pessoa", tipo: "tipo",
 };
-const SECAO_NOME = { requerente: "requerente", conjuge: "cônjuge", corequerentes: "outro requerente", ocupantes: "ocupante", endereco: "endereço", enderecoImovel: "endereço do imóvel", imovel: "imóvel", social: "social", nucleoId: "imóvel", remessaId: "imóvel" };
 
 /* ---------------- utilidades ---------------- */
 
@@ -455,15 +405,13 @@ function sugerirModalidade(p, nucleo, db) {
 
 
 
-const contaNoTotal = (r) => !r.opcional;
-
 
 // O morador só conclui etapas cujo grupo o núcleo já alcançou
 function bloqueioPeloNucleo(p, nucleo) {
   if (p.etapa >= TOTAL) return null;
   const g = ETAPAS[p.etapa].grupo;
   if (g === 0) return null;
-  if (!nucleo) return "Defina o núcleo do morador para seguir além do Documental.";
+  if (!nucleo) return "Defina o núcleo do cliente para seguir além do Documental.";
   if (nucleo.etapa < g) return `Aguardando o ${nucleo.codigo} concluir a etapa ${NUCLEO_ETAPAS[nucleo.etapa]?.nome || ""} do núcleo.`;
   return null;
 }
@@ -475,7 +423,6 @@ function progressoNucleo(db, n, k) {
   const prontos = fim === null || fim === undefined ? ativos.length : ativos.filter((p) => p.etapa >= fim).length;
   return { ativos: ativos.length, prontos };
 }
-function requisitosNucleo(db,n,etapaId){return aplicarAjustesRequisitos(requisitosPadraoNucleo(db,n,etapaId),"nucleo:"+etapaId,requisitosDoMunicipio(db,n.municipioId),n);}
 function requisitosPadraoNucleo(db, n, etapaId) {
   const R = [];
   const k = NUCLEO_ETAPAS.findIndex((e) => e.id === etapaId);
@@ -487,7 +434,7 @@ function requisitosPadraoNucleo(db, n, etapaId) {
   if (k >= 0 && k <= 3) {
     const pg = progressoNucleo(db, n, k);
     const nomes = ["Mobilização, contrato e análise documental", "Topografia", "Projeto", "Prefeitura"];
-    auto("moradores", `${nomes[k]} concluído em todos os moradores ativos`, pg.ativos > 0 && pg.prontos === pg.ativos, pg.ativos ? `${pg.prontos} de ${pg.ativos} moradores ativos prontos. Inativos, cancelados e banidos não contam.` : "Nenhum morador ativo no núcleo");
+    auto("moradores", `${nomes[k]} concluído em todos os clientes ativos`, pg.ativos > 0 && pg.prontos === pg.ativos, pg.ativos ? `${pg.prontos} de ${pg.ativos} clientes ativos prontos. Inativos, cancelados e banidos não contam.` : "Nenhum cliente ativo no núcleo");
   }
   switch (etapaId) {
     case "documental":
@@ -515,7 +462,6 @@ function requisitosPadraoNucleo(db, n, etapaId) {
   }
   return R;
 }
-const pendenciasNucleo = (db, n) => (n.etapa >= TOTAL_NUCLEO ? [] : requisitosNucleo(db, n, NUCLEO_ETAPAS[n.etapa].id).filter((r) => !r.ok));
 
 function alertasDados(p, ctx) {
   const a = [];
@@ -544,20 +490,8 @@ function alertasDados(p, ctx) {
   const ri = parseNum(r.renda), rf = parseNum(social.rendaFamiliar);
   if (ri !== null && rf !== null && ri > rf) a.push("Renda individual maior que a renda familiar");
   if (ctx.duplicado) a.push(`Possível duplicidade com ${ctx.duplicado.codigo} (mesmo ${ctx.duplicado.motivo})`);
-  if (!p.nucleoId) a.push("Morador sem núcleo definido");
+  if (!p.nucleoId) a.push("Cliente sem núcleo definido");
   return a;
-}
-function rotuloCaminho(k, defs) {
-  const partes = k.split(".");
-  if (partes[0] === "extras") {
-    const def = defs.find((d) => d.id === partes[1]);
-    if (!def) return "campo personalizado";
-    const subId = /^\d+$/.test(partes[2] || "") ? partes[3] : partes[2];
-    const sub = subId ? def.subcampos.find((s) => s.id === subId) : null;
-    return sub ? `${def.rotulo}: ${sub.rotulo}` : def.rotulo;
-  }
-  const ult = partes[partes.length - 1];
-  return `${ROTULOS[ult] || ult} (${SECAO_NOME[partes[0]] || partes[0]})`;
 }
 
 /* ---------------- configurações padrão ---------------- */
@@ -612,27 +546,6 @@ const USUARIOS_PADRAO = [
   { id: "u5", nome: "Diego Becker", email: "diego.becker@integral.demo", setor: "posprotocolo", funcao: "Analista", ativo: true, origem: "manual" },
   { id: "u6", nome: "Prefeitura (consulta)", email: "prefeitura@integral.demo", setor: "consulta", funcao: "Assistente", ativo: true, origem: "manual" },
 ];
-// Leitura de 11/09/2026 da tabela profiles do "ERP INTEGRAL Interno". Só primeiro nome, inicial, tipo, setor e situação.
-const LEITURA_USUARIOS_ERP = [
-  { ref: "9b974c8a", nome: "Amanda", tipo: "Administrador", setor: "Administrativo", ativo: true },
-  { ref: "a57b024d", nome: "Jeizer A.", tipo: "Administrador", setor: "Administrador", ativo: true },
-  { ref: "0f5e3976", nome: "Jonathan A.", tipo: "Administrador", setor: "Administrador", ativo: true },
-  { ref: "7752d997", nome: "Josimar", tipo: "Comercial", setor: "Comercial", ativo: true },
-  { ref: "20f3a45e", nome: "Marcelo M.", tipo: "Comercial", setor: "Comercial", ativo: true },
-  { ref: "949b284a", nome: "Francine", tipo: "Diretor de Projetos", setor: "Projetos", ativo: true },
-  { ref: "ffd94207", nome: "Camili", tipo: "Financeiro", setor: "Financeiro", ativo: true },
-  { ref: "e56028c3", nome: "Marcos", tipo: "Jurídico", setor: "Jurídico", ativo: true },
-  { ref: "df40aef7", nome: "Maria E.", tipo: "Marketing", setor: "Marketing", ativo: true },
-  { ref: "16a36d3b", nome: "Matheus", tipo: "Pós-protocolo", setor: "Pós-protocolo", ativo: true },
-  { ref: "872b9534", nome: "Adangelo", tipo: "Projetos", setor: "Projetos", ativo: true },
-  { ref: "d2eb9f11", nome: "Taina", tipo: "Projetos", setor: "Projetos", ativo: true },
-  { ref: "48cc1324", nome: "Vanessa", tipo: "Projetos", setor: "Projetos", ativo: true },
-  { ref: "de87242e", nome: "Altair", tipo: "Topografia", setor: "Topografia", ativo: true },
-  { ref: "606ed01a", nome: "Ana J.", tipo: "Topografia", setor: "Projetos", ativo: true },
-  { ref: "55d27d76", nome: "Jonathan T.", tipo: "Topografia", setor: "Topografia", ativo: false },
-];
-const MAPA_TIPO_ERP = { Administrador: "diretoria", "Diretor de Projetos": "diretoria", Comercial: "comercial", Topografia: "topografia", Projetos: "projeto", "Pós-protocolo": "posprotocolo", Financeiro: "financeiro", Jurídico: "juridico", Marketing: "consulta" };
-const FUNCAO_TIPO_ERP = { Administrador: "Diretor", "Diretor de Projetos": "Diretor", Comercial: "Analista", Topografia: "Técnico", Projetos: "Analista", "Pós-protocolo": "Analista", Financeiro: "Assistente", Jurídico: "Advogado", Marketing: "Assistente" };
 // Setores cadastrados em meta_setores no ERP e o setor equivalente no Integração
 const SETORES_METAS_ERP = { Atendimentos: "comercial", Topografia: "topografia", Projetos: "projeto", "Pós-protocolo": "posprotocolo", "Jurídico": "juridico" };
 const STATUS_METAS = ["Em andamento", "Aguardando aprovação", "Concluído"];
@@ -1097,8 +1010,6 @@ Orientações:
   if (processamento) validarResultadoDocumentoCliente(resultado, processamento.regrasObrigatorias || regras, DOC_TIPOS);
   return processamento ? { ...resultado, metaIA: { model: dados.model, usage_total: dados.usage_total } } : resultado;
 }
-const MAX_LOTE_DEVOLUTIVA = 6;
-const cacheAnaliseDevolutiva = criarCacheAnaliseDevolutiva(); // IA-M9: mesmo material não paga outra análise
 const CATEGORIAS_ANALISE_DEVOLUTIVA = { pessoas: "Dados de pessoas", areas: "Áreas", memoriais: "Memoriais descritivos", lei: "Lei", decreto: "Decreto", tabela_planta: "Tabela dentro de planta", vertices: "Vértices dentro de planta", nome_lote: "Nome de lote dentro de planta", outro: "Outro" };
 async function blocosDeArquivosIA(arquivos) {
   const blocos = [];
@@ -1148,41 +1059,6 @@ Exemplo de resposta válida (fictício, só para mostrar o formato; não copie o
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
   const meta = {};
   return { ...validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }], 4000, "devolutiva_teor", meta).catch(erroRespostaDevolutivaIA)), modeloIA: meta.modelo || "" };
-}
-// Etapa 2: a mesma IA recebe a devolutiva original (arquivos e/ou texto) e o trabalho já corrigido,
-// confere item a item o que a etapa 1 apontou e diz o que ainda falta fazer antes de responder ao município.
-async function analisarRespostaDevolutivaIA({ itensEtapa1, arquivosOriginais = [], textoOriginal = "", arquivosResposta = [] }) {
-  if (!arquivosResposta.length) throw new Error("anexe ao menos um documento do trabalho corrigido");
-  const temOriginal = arquivosOriginais.length > 0 || !!textoOriginal?.trim();
-  const blocosOriginais = arquivosOriginais.length ? await blocosDeArquivosIA(arquivosOriginais) : [];
-  const blocosResposta = await blocosDeArquivosIA(arquivosResposta);
-  const listaItens = (itensEtapa1 || []).map((it, idx) => `${idx + 1}. [id:${it.id}] (${CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}) ${it.descricao} — esperado: ${it.statusEsperado || "sem detalhe"}`).join("\n");
-  const instrucao = `Você é analista técnico sênior de regularização fundiária (REURB) no Brasil, trabalhando para a Integral Soluções em Engenharia.
-Uma devolutiva da prefeitura/órgão pediu alterações num núcleo de REURB. A equipe executou as correções e agora precisa saber se o trabalho está pronto para ser reenviado ou se ainda falta algo.
-${temOriginal ? `Os PRIMEIROS ${arquivosOriginais.length ? `${arquivosOriginais.length} documento(s) anexado(s)` : "trecho(s) abaixo"} são a DEVOLUTIVA ORIGINAL. ${arquivosOriginais.length && blocosResposta.length ? `Os ${blocosResposta.length} documento(s) seguinte(s) são o TRABALHO CORRIGIDO.` : "Os documentos anexados são o TRABALHO CORRIGIDO."}` : `Os documentos anexados são o TRABALHO CORRIGIDO. A devolutiva original não está anexada; use a lista de exigências abaixo como referência.`}
-${textoOriginal?.trim() ? `Texto da devolutiva original:\n"""\n${textoOriginal.trim()}\n"""\n` : ""}
-Exigências extraídas da devolutiva na primeira análise:
-${listaItens || "(nenhum item registrado)"}
-
-Faça a conferência em duas passadas:
-1) Para CADA exigência da lista acima, compare o que a devolutiva pediu com o que aparece no trabalho corrigido e diga se foi corrigida, não foi corrigida, ou se não é possível verificar com o material enviado. Se não conseguir confirmar com segurança (documento não contempla aquele ponto, informação ilegível, etc.), use "nao_verificavel" e explique em "observacao" — nunca presuma que foi corrigido sem evidência clara.
-2) Releia a devolutiva original por inteiro${temOriginal ? "" : " (pela lista de exigências)"} e verifique se existe algo que ela pede e que ainda não foi atendido, mesmo que não esteja na lista acima (a primeira análise pode ter deixado passar). Tudo o que ainda falta entra em "pendencias", com uma orientação objetiva do que a equipe precisa fazer.
-Se encontrar no trabalho corrigido alguma alteração relevante que a devolutiva não pediu, ou algo que introduziu um erro novo, cite em "naoIdentificado".
-"pronto" só é true se não houver nenhuma pendência e nenhum item "nao_corrigido".
-Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSON, neste formato:
-{"resumo":"até 40 palavras resumindo a conferência","pronto":true,"itens":[{"refItemId":"id do item da lista acima","status":"corrigido|nao_corrigido|nao_verificavel","observacao":"até 25 palavras explicando o que foi visto no documento"}],"pendencias":[{"refItemId":"id do item da lista, ou vazio se for algo novo","descricao":"o que ainda falta","oQueFazer":"orientação objetiva para a equipe, até 40 palavras"}],"naoIdentificado":["alteração ou ponto encontrado no documento que não estava na lista, ou item que não deu para conferir e por quê"]}
-Exemplo de resposta válida (fictício, só para mostrar o formato; use os ids da lista acima e não copie o conteúdo):
-{"resumo":"Uma exigência foi atendida e outra não pôde ser conferida.","pronto":false,"itens":[{"refItemId":"iv_exemplo1","status":"corrigido","observacao":"A planta nova mostra a área corrigida do lote 3."},{"refItemId":"iv_exemplo2","status":"nao_verificavel","observacao":"O memorial corrigido não foi anexado."}],"pendencias":[{"refItemId":"iv_exemplo2","descricao":"Memorial do lote 3 não conferido.","oQueFazer":"Anexar o memorial corrigido e conferir de novo."}],"naoIdentificado":[]}
-Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  const meta = {};
-  return { ...validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000, "devolutiva_conferencia", meta).catch(erroRespostaDevolutivaIA), itensEtapa1), modeloIA: meta.modelo || "" };
-}
-// Recupera um anexo guardado com a meta como File, para reenviar à IA
-async function arquivoDoArmazenamento(arq) {
-  const dataUrl = await armazenamento.get(arq.chave);
-  if (!dataUrl) return null;
-  const blob = await (await fetch(dataUrl)).blob();
-  return new File([blob], arq.nome, { type: arq.tipo || blob.type || "application/octet-stream" });
 }
 function simularAnalise(tipo, p, regras) {
   const t = tipo === "auto" ? "identidade" : tipo;
@@ -1477,11 +1353,6 @@ async function baixarDocumentoCliente(html,titulo,timbrado,nome,formato) {
     await baixarDocx(html,titulo,timbrado,nome);
   }
 }
-async function baixarMemorialNucleo(html,titulo,timbrado,nome,formato="docx") {
-  await exigirAcao("nucleos","exportar");
-  await exigirAcao("documentos","exportar");
-  return formato==="pdf" ? documentoPdf.baixarPdf(html,titulo,timbrado,nome) : documentoDocx.baixarDocx(html,titulo,timbrado,nome);
-}
 
 function baixarArquivo(nome, conteudo, tipo) {
   const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
@@ -1516,26 +1387,6 @@ const proximoCodigoNucleo = (db, municipioId, remessaId) => {
   while (doGrupo.some((n) => codigoNorm(n.codigo) === codigoNorm(`NUI${pad2(i)}`))) i++;
   return `NUI${pad2(i)}`;
 };
-function montarMorador(db, municipioId, dados) {
-  const numero = proximoNumeroCliente(db, dados.remessaId);
-  const m = municipioDe(db, municipioId);
-  if (!m?.prefixo) throw new Error("Cadastre o prefixo do município antes de adicionar um morador.");
-  const codigo = codigoCliente(db, dados.remessaId, numero);
-  // Mesma regra do banco (proteger_codigo): recusa aqui, antes de enfileirar.
-  const erroCodigo = erroCodigoMorador(codigo, (db._baseArquivo || db).processos || [], null);
-  if (erroCodigo) throw new Error(`${erroCodigo} Confira o prefixo no cadastro do município.`);
-  const np = processoVazio(municipioId, dados.remessaId, codigo);
-  np.numeroCliente = numero;
-  np.unidades = Array.from({ length: Math.max(1, dados.qtdUnidades || 1) }, () => ({ id: uid("un"), area: "", memorial: "", loteQuadra: "" }));
-  np.nucleoId = "";
-  np.requerente.nome = dados.nome.trim();
-  np.requerente.telefone = dados.telefone.trim();
-  np.requerente.cpf = dados.cpf;
-  np.requerente.statusCRM = "Cliente novo";
-  np.endereco.municipio = m?.nome || ""; np.endereco.uf = m?.uf || "";
-  np.enderecoImovel.municipio = m?.nome || ""; np.enderecoImovel.uf = m?.uf || "";
-  return np;
-}
 /* ---------------- códigos de cliente e unidades ---------------- */
 // Padrão: IBI01_001A = prefixo do município (IBI) + remessa (01) + _ + número do cliente (001) + letra da unidade (só quando há mais de uma)
 const pad3 = (n) => String(n).padStart(3, "0");
@@ -1544,7 +1395,6 @@ const pad3 = (n) => String(n).padStart(3, "0");
 
 
 function codigosUnidades(p) { return unidadesDe(p).map((_, i) => codigoUnidade(p, i)); }
-function proximoNumeroCliente(db, remessaId) { return proximoNumeroLivreMorador((db._baseArquivo || db).processos, remessaId, (n) => codigoCliente(db, remessaId, n)); }
 function codigoCliente(db, remessaId, numero) {
   const r = remessaDe(db, remessaId); const m = r ? municipioDe(db, r.municipioId) : null;
   const prefixo = `${m?.prefixo || "MUN"}${pad2(r?.numero || 0)}`;
@@ -1627,631 +1477,6 @@ function migrarParaV5(n) {
   });
   n.versao = 5;
 }
-
-/* ---------------- importação do ERP ---------------- */
-// Leitura feita em 11/09/2026 no banco "ERP INTEGRAL Interno": processos_kanban (núcleos) e fin_receb_municipios (prefixos)
-// (processos_kanban e fin_receb_municipios). Amostra de 9 municípios para o protótipo. Nenhum dado pessoal.
-const LEITURA_ERP = {
-  data: "2026-09-11",
-  resumo: { nucleos: 474, municipios: 35, municipiosComPrefixo: 14 },
-  municipios: [
-    { nome: "Agrolandia", uf: "SC", prefixo: "", fontes: ["ERP"], nucleos: ["Agrolandia 04", "Agrolandia 05 - AGR02_05", "Agrolandia 05 - AGR05_01"] },
-    { nome: "Araranguá", uf: "SC", prefixo: "", fontes: ["ERP"], nucleos: ["Araranguá 01 - ARG01_01", "Araranguá 01 - ARG01_02"] },
-    { nome: "Aurora", uf: "SC", prefixo: "AUR", fontes: ["ERP"], nucleos: ["Aurora 01 - AUR01_01", "Aurora 01 - AUR01_02", "Aurora 02 - AUR02_01"] },
-    { nome: "Benedito Novo", uf: "SC", prefixo: "BDN", fontes: ["ERP"], nucleos: ["Benedito Novo 01"] },
-    { nome: "Camboriú", uf: "SC", prefixo: "", fontes: ["ERP"], nucleos: ["Camboriú - CAM01_01"] },
-    { nome: "Ibirama", uf: "SC", prefixo: "IBI", fontes: ["ERP"], nucleos: ["Ibirama 1 (Ponto Chic) - NUI01", "Ibirama 10 - NUI10_01", "Ibirama 2 (Dalbérgia) - NUI01", "Ibirama 2 (Dalbérgia) - NUI02", "Ibirama 2 (Dalbérgia) - NUI03", "Ibirama 2 (Dalbérgia) - NUI04", "Ibirama 2 (Dalbérgia) - NUI05", "Ibirama 2 (Dalbérgia) - NUI06", "Ibirama 2 (Dalbérgia) - NUI07", "Ibirama 2 (Dalbérgia) - NUI09", "Ibirama 2 (Dalbérgia) - NUI10", "Ibirama 2 (Dalbérgia) - NUI11", "Ibirama 2 (Dalbérgia) - NUI12", "Ibirama 2 (Dalbérgia) - NUI13", "Ibirama 2 (Dalbérgia) - NUI14", "Ibirama 2 (Dalbérgia) - NUI15", "Ibirama 2 (Dalbérgia) - NUI16", "Ibirama 2 (Dalbérgia) - NUI17", "Ibirama 2 (Dalbérgia) - NUI18", "Ibirama 2 (Dalbérgia) - NUI19", "Ibirama 3 - NUI03_01", "Ibirama 4 - NUI04_01", "Ibirama 4 - NUI04_02", "Ibirama 5 - NUI05_01", "Ibirama 6 - NUI06_01", "Ibirama 6 - NUI06_02", "Ibirama 6 - NUI06_03", "Ibirama 7", "Ibirama 8 - NUI08_01", "Ibirama 8 - NUI08_02", "Ibirama 9 - NUI09_01"] },
-    { nome: "Navegantes", uf: "SC", prefixo: "", fontes: ["ERP"], nucleos: ["Navegantes 1 - NNAV01_03", "Navegantes 2 - NNAV01_01", "Navegantes 2 - NNAV01_02", "Navegantes 3 - NNAV03_01", "Navegantes 4 - NUI04_01", "Navegantes 5 - NNAV05_01", "Navegantes 6 - NNAV06_01", "Navegantes 7 - NNAV07_01", "Navegantes 8 - NNAV08_01"] },
-    { nome: "Rodeio", uf: "SC", prefixo: "", fontes: ["ERP"], nucleos: ["Rodeio 2"] },
-    { nome: "Vitor Meireles", uf: "SC", prefixo: "VIT", fontes: ["ERP"], nucleos: ["Revisão do ETSA e Plano de Contingência - Vitor Meireles", "Vitor Meireles 1 - NUI_001", "Vitor Meireles 2 - NUI_001", "Vitor Meireles 2 - NUI_002", "Vitor Meireles 2 - NUI_004", "Vitor Meireles 2 - NUI_01", "Vitor Meireles 3 - NVIT03_01", "Vitor Meireles 4 - NVIT04_01", "Vitor Meireles 4 - NVIT04_02", "Vitor Meireles 4 - NVIT04_03", "Vitor Meireles 4 - NVIT04_04", "Vitor Meireles 4 - NVIT04_05"] },
-  ],
-};
-
-function interpretarNomeERP(nomeOriginal, cidade) {
-  const texto = String(nomeOriginal).trim();
-  const avisos = [];
-  if (/\b(etsa|contingencia|revisao|diagnostico)\b/.test(normalizar(texto))) {
-    return { numero: null, titulo: "", codigo: "", avisos: [{ texto: "Parece um projeto técnico, não um núcleo", grave: true }], naoNucleo: true };
-  }
-  const idx = texto.lastIndexOf(" - ");
-  const cabeca = idx >= 0 ? texto.slice(0, idx).trim() : texto;
-  const codigo = idx >= 0 ? texto.slice(idx + 3).trim() : "";
-  let numero = null; let titulo = "";
-  const m = cabeca.match(/^(.*?)\s+(\d{1,3})\s*(?:\((.+)\))?$/);
-  if (m && normalizar(m[1]) === normalizar(cidade)) { numero = parseInt(m[2], 10); titulo = (m[3] || "").trim(); }
-  else if (normalizar(cabeca) !== normalizar(cidade)) avisos.push({ texto: "Nome fora do padrão \"Município nº - código\"", grave: true });
-  if (numero === null) avisos.push({ texto: "Sem número de remessa no nome", grave: false });
-  const cm = codigo.match(/(\d{2})_\d+$/);
-  if (cm && numero !== null && parseInt(cm[1], 10) !== numero) avisos.push({ texto: `Código sugere a remessa ${cm[1]}`, grave: true });
-  if (!codigo) avisos.push(numero !== null ? { texto: "Sem código de núcleo: cria só a remessa", grave: false } : { texto: "Sem código de núcleo", grave: true });
-  return { numero, titulo, codigo, avisos, naoNucleo: false };
-}
-
-function montarPlano(db, leitura, criarRemessas) {
-  return leitura.municipios.map((lm) => {
-    const chaveM = `${normalizar(lm.nome)}|${lm.uf}`;
-    const existente = db.municipios.find((m) => normalizar(m.nome) === normalizar(lm.nome) && m.uf === lm.uf) || null;
-    const vistos = {};
-    const nucleos = lm.nucleos.map((nomeOriginal) => {
-      const it = interpretarNomeERP(nomeOriginal, lm.nome);
-      const avisos = [...it.avisos];
-      const remessaNumero = criarRemessas ? it.numero : null;
-      const remessaExistente = existente && remessaNumero !== null ? db.remessas.find((r) => r.municipioId === existente.id && r.numero === remessaNumero) || null : null;
-      const soRemessa = !it.codigo && it.numero !== null && !it.naoNucleo;
-      let existenteN = null;
-      if (existente && it.codigo) {
-        existenteN = db.nucleos.find((n) => n.externo?.erp === nomeOriginal || n.externo?.crm === nomeOriginal)
-          || db.nucleos.find((n) => n.municipioId === existente.id && codigoNorm(n.codigo) === codigoNorm(it.codigo) && (n.remessaId || null) === (remessaExistente ? remessaExistente.id : null))
-          || null;
-      }
-      if (it.codigo && !it.naoNucleo) {
-        const grupo = `${remessaNumero ?? "sem"}|${codigoNorm(it.codigo)}`;
-        if (vistos[grupo]) avisos.push({ texto: `Possível duplicado de ${vistos[grupo]}`, grave: true }); else vistos[grupo] = it.codigo;
-      }
-      let status;
-      if (it.naoNucleo) status = "ignorar";
-      else if (soRemessa) status = !criarRemessas ? "ignorar" : remessaExistente ? "existe" : "remessa";
-      else if (!it.codigo) status = "ignorar";
-      else status = existenteN ? "existe" : "novo";
-      return { chave: `${chaveM}|${nomeOriginal}`, nomeOriginal, numero: it.numero, titulo: it.titulo, codigo: it.codigo, naoNucleo: it.naoNucleo, avisos, remessaNumero, remessaExistente, existenteN, soRemessa, status };
-    });
-    return { chave: chaveM, nome: lm.nome, uf: lm.uf, prefixo: lm.prefixo || "", fontes: lm.fontes, existente, nucleos };
-  });
-}
-const selecionavel = (n) => n.status === "novo" || n.status === "remessa";
-const marcadoPorPadrao = (n) => selecionavel(n) && !n.avisos.some((a) => a.grave);
-
-function contarImportacao(plano, selMun, selNuc) {
-  let municipios = 0; let nucleos = 0; const remessas = new Set();
-  plano.forEach((pm) => {
-    const munOk = pm.existente || selMun[pm.chave];
-    if (!pm.existente && selMun[pm.chave]) municipios++;
-    if (!munOk) return;
-    pm.nucleos.forEach((n) => {
-      if (!selNuc[n.chave] || !selecionavel(n)) return;
-      if (n.status === "novo") nucleos++;
-      if (n.remessaNumero !== null && !n.remessaExistente) remessas.add(`${pm.chave}|${n.remessaNumero}`);
-    });
-  });
-  return { municipios, nucleos, remessas: remessas.size };
-}
-
-function aplicarImportacao(d, plano, selMun, selNuc) {
-  const agora = new Date().toISOString();
-  plano.forEach((pm) => {
-    let mun = pm.existente ? d.municipios.find((m) => m.id === pm.existente.id) : null;
-    if (!mun) {
-      if (!selMun[pm.chave]) return;
-      mun = { id: uid("m"), nome: pm.nome, uf: pm.uf, prefixo: pm.prefixo || gerarPrefixo(pm.nome, new Set(d.municipios.map((x) => x.prefixo).filter(Boolean))), origem: [...pm.fontes], criado: agora };
-      d.municipios.push(mun);
-    } else {
-      if (!mun.prefixo && pm.prefixo) mun.prefixo = pm.prefixo;
-      mun.origem = Array.from(new Set([...(mun.origem || []), ...pm.fontes]));
-    }
-    pm.nucleos.filter((n) => selNuc[n.chave] && selecionavel(n)).forEach((n) => {
-      let r = null;
-      if (n.remessaNumero !== null) {
-        r = d.remessas.find((x) => x.municipioId === mun.id && x.numero === n.remessaNumero) || null;
-        if (!r) { r = { id: uid("r"), municipioId: mun.id, numero: n.remessaNumero, titulo: n.titulo, criada: agora.slice(0, 10), origem: ["ERP"] }; d.remessas.push(r); }
-        else if (!r.titulo && n.titulo) r.titulo = n.titulo;
-      }
-      if (n.status !== "novo") return;
-      d.nucleos.push({ id: uid("n"), municipioId: mun.id, remessaId: r ? r.id : null, codigo: n.codigo, nome: "", analiseMatricula: "Pendente", ambiental: "Pendente", risco: "Em análise", responsavel: "", etapa: 0, campos: {}, checks: {}, criterio: { salarioMinimo: "", rendaMaxima: "" }, origem: [...pm.fontes], externo: { erp: n.nomeOriginal } });
-    });
-  });
-  return d;
-}
-
-/* ---------------- estilos (padrão ERP Integral) ---------------- */
-const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-.rb.escuro{color-scheme:dark;--tema-superficie:var(--card);--tema-texto:var(--text);--bg:#0B1F1E;--card:#12312F;--line:#1E4744;--line2:#193B39;--muted:#9CB6B3;--primary:#2FB3A8;--primary-2:#39C6BA;--primary-3:#5FD3BF;--text:#E8F3F1;--titulo:#FFFFFF;--danger:#F08A82;--danger-bg:#3A1F1E;--ok:#5FD39B;--ok-bg:#123227;--warning:#E9B457;--warning-bg:#33270F;--pill:#1B403D;--soft:#173B38;--hover:#16403C;--sombra:0 6px 20px rgba(0,0,0,.35)}
-.rb.escuro .nav{background:linear-gradient(#0A1B1A,#10322F)}
-.rb.escuro .aba[aria-selected="true"],.rb.escuro .btn-primario{color:#07201E}
-.rb.escuro .abas-destaque .aba[aria-selected="true"]{color:#07201E}
-.rb.escuro .previa-doc,.rb.escuro .previa-timbre{background:#FFFFFF;color:#1b1b1b}
-.rb.escuro .mensagem.minha{color:#07201E}
-.rb.escuro .topo-janela{color:#07201E}
-.rb.escuro .presenca.ligado{box-shadow:0 0 0 3px rgba(34,197,94,.28)}
-.rb .mensagens{background:var(--chat-fundo,transparent)}
-.rb .mensagem{background:var(--chat-outro,var(--soft));color:var(--chat-texto-outro,inherit)}
-.rb .mensagem.minha{background:var(--chat-meu,var(--primary));color:var(--chat-texto-meu,#fff)}
-.rb{color-scheme:light;--surface:var(--card);--border:var(--line);--bg:#F4F8F7;--card:#FFFFFF;--line:#D9E6E4;--line2:#E8F0EE;--muted:#566A66;--primary:#0F5F5B;--primary-2:#147A74;--primary-3:#1A9A92;--text:#18302E;--titulo:#102A2A;--danger:#B63A3A;--danger-bg:#F8E5E3;--ok:#1B7B4B;--ok-bg:#E2F3E9;--warning:#8B4A13;--warning-bg:#F8EED8;--pill:#E8F2F1;--soft:#EDF6F5;--hover:#F8FBFA;--sombra:0 5px 18px rgba(15,95,91,.06);
-font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text);background:var(--bg);min-height:100vh;font-size:15px;line-height:1.45}
-.rb *{box-sizing:border-box}
-.rb h1,.rb h2,.rb h3{color:var(--titulo);letter-spacing:-.01em}
-.rb .card{background:var(--card);border:1px solid var(--line);border-radius:15px;box-shadow:var(--sombra)}
-.rb .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);color:var(--primary);padding:8px 13px;border-radius:8px;font:inherit;font-weight:650;font-size:14px;cursor:pointer;transition:background .15s,border-color .15s;white-space:nowrap}
-.rb .btn:hover:not(:disabled){border-color:var(--primary-3);background:var(--hover)}
-.rb .btn:disabled{opacity:.45;cursor:not-allowed}
-.rb .btn-primario{background:var(--primary);border-color:var(--primary);color:#fff}
-.rb .btn-primario:hover:not(:disabled){background:var(--primary-2);border-color:var(--primary-2)}
-.rb .btn-perigo{color:var(--danger);border-color:#E7C3BF}
-.rb .btn-perigo:hover:not(:disabled){background:var(--danger-bg);border-color:var(--danger)}
-.rb .btn-sm{padding:5px 10px;font-size:13px}
-.rb .btn-link{display:inline-flex;align-items:center;gap:4px;border:none;background:none;padding:2px 0;color:var(--primary-2);font:inherit;font-weight:650;cursor:pointer}
-.rb .btn-icone{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--primary);cursor:pointer}
-.rb .btn-icone:disabled{opacity:.35;cursor:not-allowed}
-.rb button:focus-visible,.rb input:focus-visible,.rb select:focus-visible,.rb textarea:focus-visible,.rb tr:focus-visible{outline:2px solid var(--primary-3);outline-offset:2px}
-.rb .inp{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14.5px;background:var(--card);color:var(--text);min-height:38px;transition:border-color .15s,box-shadow .15s}
-.rb .inp:focus{outline:none;border-color:var(--primary-3);box-shadow:0 0 0 3px rgba(26,154,146,.12)}
-.rb .inp:disabled{background:var(--hover);color:var(--muted)}
-.rb .inp.erro{border-color:var(--danger);background:#FDF7F6}
-.rb .inp.ia{border-color:var(--primary-3);background:#EEF8F6}
-.rb.escuro .inp.erro,.rb.escuro .inp.ia{background:var(--card);color:var(--text)}
-.rb .rot{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:4px}
-.rb .ajuda{font-size:12.5px;color:var(--muted);margin-top:3px}
-.rb .msg-erro{color:var(--danger);font-size:12.5px;margin-top:3px}
-.rb .fg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.rb .grupo-campo{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;margin:0;background:var(--hover)}
-.rb .grupo-campo legend{font-weight:700;color:var(--titulo);font-size:14px;padding:0 6px}
-.rb .tag{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
-.rb .tag-ok{background:var(--ok-bg);color:var(--ok)}
-.rb .tag-pend{background:var(--warning-bg);color:var(--warning)}
-.rb .tag-bloq{background:var(--danger-bg);color:var(--danger)}
-.rb .tag-neutra{background:var(--pill);color:var(--primary-2)}
-.rb .rolagem{overflow-x:auto}
-.rb table.tab{width:100%;border-collapse:collapse;font-size:14px}
-.rb table.tab th{text-align:left;font-weight:700;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
-.rb table.tab td{padding:10px 12px;border-bottom:1px solid var(--line2);vertical-align:top}
-.rb table.tab tr:last-child td{border-bottom:none}
-.rb table.tab tr.clic{cursor:pointer}
-.rb table.tab tr.clic:hover td{background:var(--hover)}
-.rb table.tab-form td{padding:6px;vertical-align:middle}
-.rb .abas{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line)}
-.rb .aba{padding:10px 14px;border:none;background:none;font:inherit;font-weight:650;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;font-size:14.5px;display:inline-flex;gap:6px;align-items:center}
-.rb .abas-destaque{flex-wrap:wrap;gap:6px;border-bottom:none;background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:6px}
-.rb .abas-destaque .aba{border-radius:11px;border-bottom:none;margin-bottom:0;padding:9px 13px;background:var(--card);border:1px solid var(--line);color:var(--text);box-shadow:0 1px 2px rgba(15,95,91,.05)}
-.rb .abas-destaque .aba:hover{border-color:var(--primary-3);color:var(--primary)}
-.rb .abas-destaque .aba[aria-selected="true"]{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 6px 16px rgba(15,95,91,.25)}
-.rb .abas-destaque .aba[aria-selected="true"] .conta-aba{background:rgba(255,255,255,.25);color:#fff}
-.rb .abas-destaque .aba[aria-selected="true"] .nota-aba{color:rgba(255,255,255,.8)}
-@media (max-width:640px){.rb .abas-destaque.abas-ficha{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;-webkit-overflow-scrolling:touch}.rb .abas-destaque.abas-ficha .aba{flex:none;scroll-snap-align:start}}
-.rb .conta-aba{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--pill);color:var(--primary);font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
-.rb .nota-aba{font-size:11.5px;font-weight:600;color:var(--muted)}
-.rb .aba:hover{color:var(--primary)}
-.rb .aba[aria-selected="true"]{color:var(--primary);border-bottom-color:var(--primary)}
-.rb .chave{position:relative;display:inline-block;width:38px;height:22px;flex:none}
-.rb .chave input{opacity:0;width:0;height:0;position:absolute}
-.rb .chave span{position:absolute;inset:0;background:#C7D6D4;border-radius:999px;transition:background .15s;cursor:pointer}
-.rb .chave span:before{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;background:var(--card);border-radius:999px;transition:transform .15s}
-.rb .chave input:checked+span{background:var(--primary-3)}
-.rb .chave input:checked+span:before{transform:translateX(16px)}
-.rb .chave input:focus-visible+span{outline:2px solid var(--primary-3);outline-offset:2px}
-.rb .chave input:disabled+span{opacity:.5;cursor:not-allowed}
-
-.rb .app{display:grid;grid-template-columns:245px minmax(0,1fr);min-height:100vh}
-.rb .nav{background:linear-gradient(#0D4D49,#0F625D);color:#fff;display:flex;flex-direction:column;padding:20px 14px 16px;position:sticky;top:0;height:100vh;overflow-y:auto}
-.rb .nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:10px;border:none;background:transparent;color:#fff;font:inherit;font-size:15.5px;font-weight:600;cursor:pointer;text-align:left}
-.rb .nav-item:hover{background:rgba(255,255,255,.08)}
-.rb .nav-item[aria-current="page"]{background:rgba(255,255,255,.14);font-weight:650}
-.rb .nav-grupo{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.55);padding:16px 12px 6px}
-.rb .nav .btn-nav{width:100%;justify-content:center;background:#E8F2F1;color:var(--primary);border:none}
-.rb .topo{background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 26px;position:sticky;top:0;z-index:30}
-.rb .topo h2{margin:0;font-size:22px;font-weight:700}
-.rb .topo-titulo{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
-.rb .topo-titulo h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rb .topo-acoes{display:flex;align-items:center;flex-wrap:nowrap;gap:8px;flex-shrink:0;white-space:nowrap}
-.rb .topo-acoes>div{display:flex;flex-shrink:0}
-.rb .topo-acoes .btn-icone{border-radius:10px;color:var(--primary);background:var(--card)}
-.rb .topo-acoes .btn-icone:hover:not(:disabled){background:var(--pill)}
-@media(max-width:640px){.rb .topo{gap:8px;padding:10px 12px}.rb .topo h2{font-size:18px}.rb .topo-acoes{gap:6px}.rb .topo-acoes .pill-papel{display:none}.rb .topo-acoes .pill-offline{padding:8px}.rb .topo-acoes .pill-offline span{display:none}}
-
-.rb .pill-papel{background:var(--pill);color:var(--primary);font-weight:700;font-size:13px;padding:5px 11px;border-radius:8px}
-.rb .btn-menu{display:none}
-.rb .contem{width:100%;max-width:1720px;margin:0 auto;padding:24px 28px 110px}
-.rb .contem.largo{max-width:none;padding-left:22px;padding-right:22px}
-.rb .cabeca{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 18px}
-.rb .cabeca h1{font-size:26px;margin:0;line-height:1.15}
-.rb .cabeca p{margin:4px 0 0;color:var(--muted);max-width:70ch}
-
-.rb .trilha{position:relative;display:grid;grid-template-columns:repeat(var(--n,8),minmax(0,1fr))}
-.rb .trilha .eixo,.rb .trilha .eixo-feito{position:absolute;left:calc(100% / (2 * var(--n,8)));top:28px;height:3px;border-radius:2px}
-.rb .trilha .eixo{right:calc(100% / (2 * var(--n,8)));background:var(--line)}
-.rb .trilha .eixo-feito{background:var(--primary);transition:width .7s ease}
-.rb .estaca{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 4px}
-.rb .marco{position:relative;width:58px;height:58px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:var(--pill);color:#8FA7A4;border:2px solid transparent;flex:none}
-.rb .estaca.feita .marco{background:var(--primary);color:#fff}
-.rb .estaca.atual .marco{background:var(--card);color:var(--primary);border-color:var(--primary);box-shadow:0 0 0 6px rgba(26,154,146,.14)}
-.rb .estaca.atual.bloq .marco{border-color:var(--warning);box-shadow:0 0 0 6px rgba(184,121,18,.13)}
-.rb .selo{position:absolute;right:-5px;top:-5px;min-width:21px;height:21px;border-radius:999px;background:var(--warning);color:#fff;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #fff}
-.rb .estaca.feita .selo{background:var(--ok)}
-.rb .estaca .nome{margin-top:10px;font-weight:700;font-size:13.5px;line-height:1.2;color:var(--titulo)}
-.rb .estaca.futura .nome{color:var(--muted);font-weight:600}
-.rb .estaca .sub{font-size:12px;color:var(--muted);margin-top:2px}
-.rb .barra-etapas{display:flex;gap:2px;height:10px;border-radius:999px;overflow:hidden;background:var(--line2);min-width:150px}
-.rb .barra-etapas>span{min-width:4px}
-.rb .quadro{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px}
-.rb .quadro-col{min-width:220px;width:220px;background:var(--soft);border:1px solid var(--line);border-radius:15px;padding:10px;flex:none}
-.rb .cartao{display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;cursor:pointer;text-align:left;width:100%;font:inherit;color:inherit;margin-top:8px}
-.rb .cartao:hover{border-color:var(--primary-3)}
-.rb .layout-proc{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
-@media (min-width:1500px){.rb .layout-proc{grid-template-columns:minmax(0,1fr) 400px;gap:22px}}
-.rb .lateral{position:sticky;top:82px}
-.rb .barra-salvar{position:fixed;left:245px;right:0;bottom:0;background:var(--text);color:var(--bg);z-index:40;padding-bottom:env(safe-area-inset-bottom,0px)}
-.rb div.contem{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
-.rb .toast{position:fixed;bottom:88px;left:calc(50% + 122px);transform:translateX(-50%);background:var(--text);color:var(--bg);padding:11px 16px;border-radius:10px;font-size:14px;z-index:90;max-width:92vw;box-shadow:0 10px 30px rgba(15,95,91,.25)}
-.rb .toast-erro{display:flex;align-items:flex-start;gap:10px;padding-right:8px}.rb .toast-fechar{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-6px 0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}.rb .toast-fechar:hover{background:rgba(127,127,127,.25)}
-@media (max-width:640px){.rb .toast-fechar{min-width:44px;min-height:44px;margin:-11px 0}}
-.rb .modal-fundo{position:fixed;inset:0;background:rgba(16,42,42,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
-.rb .modal{width:100%;max-height:92vh;overflow-y:auto;background:var(--card);border-radius:18px;padding:22px;box-shadow:0 24px 70px rgba(15,95,91,.25)}
-.rb .modal:focus{outline:none}
-.rb .modal-rodape{position:sticky;bottom:-22px;z-index:2;margin:0 -22px -22px;padding:12px 22px 16px;background:var(--card);border-top:1px solid var(--line2);border-radius:0 0 18px 18px}
-.rb .girando{animation:girar 1s linear infinite}
-.rb .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
-.rb .grade-lote{background-color:var(--bg);background-image:linear-gradient(rgba(20,122,116,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(20,122,116,.07) 1px,transparent 1px);background-size:46px 46px}
-@keyframes girar{to{transform:rotate(360deg)}}
-/* Acabamento geral: respiro entre textos, ícones sempre alinhados e do mesmo tamanho */
-.rb .linha-requisito{gap:14px;padding:12px 0}
-.rb .linha-requisito .ajuda{display:block;margin-top:3px;line-height:1.4}
-.rb .linha-requisito > span:first-child{display:flex;flex-direction:column;gap:1px}
-.rb .linha-requisito .btn-icone{width:34px;height:34px}
-.rb .btn svg,.rb .aba svg,.rb .tag svg,.rb .nav-item svg,.rb .btn-icone svg,.rb .acao-grande svg{flex:none}
-.rb .btn svg{margin-right:-1px}
-.rb .tag{gap:5px;padding:4px 10px}
-.rb .tag svg{margin-left:-1px}
-.rb .aba{gap:7px}
-.rb .btn-link{display:inline-flex;align-items:center;gap:5px}
-.rb .rot{display:block;margin-bottom:5px}
-.rb .fg{gap:14px}
-.rb .indicador{gap:3px}
-.rb section.card + section.card{margin-top:0}
-.rb .item-campo{gap:14px;padding:12px 0}
-.rb .item-campo .ajuda{margin-top:3px}
-.rb .cartao-usuario .tag,.rb .cartao-unidade .tag{margin-top:0}
-.rb .acao-grande{gap:12px}
-.rb .migalhas{gap:6px;align-items:center}
-.rb .titulo-bloco{letter-spacing:.05em}
-.rb h1{line-height:1.2}
-.rb h2,.rb h3{line-height:1.3}
-.rb .foto-vazia.foto-pendente{background:var(--primary);border:2px solid var(--primary-3);color:#fff;font-weight:700;font-size:15.5px;min-height:170px;box-shadow:0 6px 18px rgba(15,95,91,.25)}
-.rb .foto-vazia.foto-pendente:hover:not(:disabled){background:var(--primary-2)}
-@media (max-width:640px){.rb .barra-salvar .btn{flex:1 1 46%;justify-content:center}}
-.rb .linha-requisito{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line2)}
-.rb .linha-requisito:first-of-type{border-top:none}
-.rb .linha-requisito.desligado{opacity:.55}
-.rb .linha-requisito .inp{max-width:420px}
-.rb .estrela-lider{color:var(--primary-3);fill:var(--primary-3);flex:none}
-.rb .lista-arquivos{display:flex;flex-direction:column;gap:4px;margin-top:8px}
-.rb .item-arquivo{display:flex;align-items:center;gap:7px;background:var(--hover);border-radius:9px;padding:6px 9px;font-size:13.5px}
-.rb .resumo-lote{display:flex;flex-direction:column;gap:5px;margin-top:12px;padding:11px 13px;border:1px solid var(--line2);border-left:3px solid var(--primary-3);border-radius:12px}
-.rb .linha-lote{display:flex;align-items:center;gap:7px;font-size:13.5px}
-.rb .linha-analise{display:flex;align-items:flex-start;gap:7px;font-size:14px;padding:3px 0}
-.rb .cartao-tema{display:flex;flex-direction:column;gap:6px;align-items:flex-start;padding:14px;text-align:left;font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line)}
-.rb .cartao-tema.ativo{border-color:var(--primary);box-shadow:0 0 0 2px rgba(26,154,146,.25)}
-.rb .amostra-tema{display:flex;width:100%;height:64px;border-radius:10px;overflow:hidden;border:1px solid var(--line2)}
-.rb .amostra-tema .amostra-menu{width:26%;background:linear-gradient(#0D4D49,#0F625D)}
-.rb .amostra-tema .amostra-corpo{flex:1;background:#F4F8F7;display:flex;flex-direction:column;gap:5px;padding:8px}
-.rb .amostra-tema .amostra-corpo span{height:9px;border-radius:4px;background:#fff;border:1px solid #E3EDEB}
-.rb .amostra-tema.escuro .amostra-menu{background:linear-gradient(#0A1B1A,#10322F)}
-.rb .amostra-tema.escuro .amostra-corpo{background:#0B1F1E}
-.rb .amostra-tema.escuro .amostra-corpo span{background:#12312F;border-color:#1E4744}
-.rb .linha-cor{display:flex;align-items:center;gap:8px}
-.rb .entrada-cor{width:46px;height:34px;border:1px solid var(--line);border-radius:9px;background:var(--card);padding:2px;cursor:pointer}
-.rb .marca-lateral{display:flex;align-items:center;justify-content:center;width:100%;padding:4px 6px 20px}
-.rb .marca-integral{display:flex;justify-content:center;width:100%;padding:6px 10px 14px;border:none;background:none;cursor:pointer;border-radius:12px;border-bottom:1px solid rgba(255,255,255,.14);margin-bottom:14px}
-.rb .marca-integral:hover{background:rgba(255,255,255,.07)}
-.rb .marca-integral:focus-visible{outline:2px solid rgba(255,255,255,.6);outline-offset:2px}
-.rb .bolha-respirar{display:inline-flex;align-items:center;justify-content:center;width:120px;height:120px;border-radius:999px;background:var(--soft);color:var(--primary);border:2px solid var(--primary-3);transition:transform 3s ease-in-out,background 3s ease-in-out}
-.rb .bolha-respirar.parada{transform:scale(1)}
-.rb .bolha-respirar.enchendo{transform:scale(1.35);background:var(--primary);color:#fff}
-.rb .bolha-respirar.segurando{transform:scale(1.35);background:var(--primary);color:#fff}
-.rb .bolha-respirar.esvaziando{transform:scale(.85);background:var(--soft);color:var(--primary)}
-.rb .bolha-respirar.enchendo{animation:pausa-inspirar 3s ease-in-out both}
-.rb .bolha-respirar.esvaziando{animation:pausa-soltar 3s ease-in-out both}
-@keyframes pausa-inspirar{from{transform:scale(.85)}to{transform:scale(1.35)}}
-@keyframes pausa-soltar{from{transform:scale(1.35)}to{transform:scale(.85)}}
-@media (prefers-reduced-motion:reduce){.rb .bolha-respirar{transition:none;animation:none}}
-.rb .previa-timbre{margin-top:10px;border:1px solid var(--line2);border-radius:10px;background:var(--card);padding:6px;overflow:hidden}
-.rb .previa-timbre img{width:100%;display:block}
-.rb .lista-orientacoes{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:14.5px;color:var(--text)}
-.rb .grade-marcadores{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px}
-.rb .marcador{display:flex;flex-direction:column;gap:1px;background:var(--hover);border-radius:9px;padding:6px 9px}
-.rb .marcador code{font-size:12.5px;color:var(--primary);font-weight:700}
-.rb .opcao-representante{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}
-.rb .opcao-representante:hover{border-color:var(--primary-3)}
-.rb .sinal-pendente{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:var(--warning-bg);color:var(--warning);font-weight:800;font-size:13px;flex:none;border:1px solid #EAD3A2}
-.rb .sinal-pendente.pequeno{width:18px;height:18px;font-size:11.5px}
-.rb .linha-pendencia{display:flex;align-items:center;gap:9px;padding:6px 0;cursor:pointer}
-.rb .linha-pendencia + .linha-pendencia{border-top:1px dashed var(--line2)}
-.rb .presenca{width:9px;height:9px;border-radius:999px;background:var(--line);border:1px solid var(--line2);flex:none}
-.rb .presenca.ligado{background:#22C55E;border-color:#16A34A;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
-.rb .janela-chat{position:fixed;z-index:80;width:330px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 44px rgba(15,95,91,.28);overflow:hidden}
-.rb .janela-chat.minimizada{width:270px}
-.rb .topo-janela{display:flex;align-items:center;gap:8px;padding:9px 10px;background:var(--primary);color:#fff;cursor:grab;touch-action:none;font-size:14px}
-.rb .topo-janela:active{cursor:grabbing}
-.rb .topo-janela .conta-aba{background:rgba(255,255,255,.25);color:#fff}
-.rb .btn-janela{width:26px;height:26px;border:none;border-radius:8px;background:rgba(255,255,255,.14);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
-.rb .btn-janela:hover{background:rgba(255,255,255,.28)}
-.rb .mensagens-janela{max-height:270px;padding:10px 12px;gap:6px}
-.rb .mensagens-janela .mensagem{font-size:13.5px;max-width:88%}
-@media (max-width:640px){.rb .janela-chat{left:8px!important;right:8px;width:auto;top:auto!important;bottom:8px}}
-.rb .bloco-modal{margin-top:16px;padding:14px 16px;border:1px solid var(--line2);border-left:3px solid var(--primary-3);border-radius:14px;background:linear-gradient(180deg,rgba(26,154,146,.045),rgba(26,154,146,0) 60%);box-shadow:0 1px 2px rgba(15,95,91,.05)}
-.rb .bloco-modal.historico{background:var(--hover);border-left-color:var(--line)}
-.rb .titulo-bloco{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--primary);margin:0 0 10px}
-.rb .conta-bloco{background:var(--pill);color:var(--primary);border-radius:999px;padding:1px 8px;font-size:11.5px;letter-spacing:0}
-.rb .obs-modal{margin:14px 0 0;padding:12px 14px;background:var(--hover);border-radius:12px;color:var(--text);font-size:14.5px}
-.rb .linha-comentario{padding:9px 0}
-.rb .linha-comentario + .linha-comentario{border-top:1px solid var(--line2)}
-.rb .linha-historico{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--text);padding:6px 0}
-.rb .linha-historico + .linha-historico{border-top:1px dashed var(--line2)}
-.rb .ponto-historico{width:7px;height:7px;border-radius:999px;background:var(--primary-3);margin-top:6px;flex:none}
-@media (min-width:1500px){
-  .rb .grade-metas{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
-  .rb .grade-indicadores{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
-  .rb .grade-painel{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
-  .rb .grade-unidades{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
-  .rb .acoes-nucleo{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
-}
-@media (min-width:1900px){
-  .rb .grade-painel{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}
-  .rb .layout-home{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
-}
-.rb .previa-doc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px 30px;max-height:58vh;overflow-y:auto;font-family:Georgia,'Times New Roman',serif;font-size:14px;line-height:1.6;color:#1b1b1b}
-.rb .previa-doc h1{font-family:inherit;letter-spacing:.02em}
-.rb .mapa{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#dfe7e6;box-shadow:var(--sombra)}
-.rb .mapa-tela{position:relative;width:100%;overflow:hidden;cursor:grab;touch-action:none;background:#cfdbd9}
-.rb .mapa-tela:active{cursor:grabbing}
-.rb .mapa-tela.colocando{cursor:crosshair}
-.rb .pino{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:2px;border:none;background:none;color:#fff;cursor:pointer;padding:0;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
-.rb .pino svg{color:#B63A3A;fill:#fff}
-.rb .pino.destacado svg{color:var(--primary)}
-.rb .rotulo-pino{background:rgba(16,40,38,.82);color:#fff;font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 5px;white-space:nowrap}
-.rb .controles-mapa{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:6px;z-index:5}
-.rb .controles-mapa .btn{min-width:34px;justify-content:center;background:var(--card)}
-.rb .credito-mapa{position:absolute;bottom:6px;left:8px;background:rgba(255,255,255,.82);color:#333;font-size:10.5px;border-radius:6px;padding:2px 6px}
-.rb .barra-formato{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-.rb .inp-mini{height:30px;padding:0 8px;font-size:12.5px;border-radius:8px;width:auto;min-width:96px}
-.rb .painel-emojis{position:absolute;bottom:34px;left:0;z-index:40;display:grid;grid-template-columns:repeat(5,1fr);gap:3px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 12px 30px rgba(15,95,91,.18)}
-.rb .painel-emojis button{border:none;background:none;font-size:18px;cursor:pointer;border-radius:8px;padding:3px}
-.rb .painel-emojis button:hover{background:var(--hover)}
-.rb .lista-msg{margin:2px 0;padding-left:18px}
-.rb .cabeca-coluna{display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:2px solid var(--line2)}
-.rb .icone-coluna{width:28px;height:28px;border-radius:9px;background:var(--pill);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
-.rb .contagem-coluna{background:var(--soft);color:var(--primary);font-weight:800;font-size:12px;border-radius:999px;padding:2px 8px}
-.rb .quadro-cheio{flex-wrap:nowrap}
-@media (min-width:1500px){.rb .quadro-cheio{flex-wrap:wrap}}
-.rb .item-checklist{display:flex;align-items:center;gap:8px;margin-top:6px}
-.rb .item-checklist .inp{flex:1}
-.rb .linha-checklist label{flex:1;display:flex;flex-wrap:wrap;align-items:center;align-self:stretch}
-@media (max-width:640px){.rb .linha-checklist{min-height:44px}.rb .linha-checklist input[type=checkbox],.rb .item-checklist input[type=checkbox]{width:24px!important;height:24px!important;flex:none}.rb .modal .btn-icone{width:44px;height:44px;flex:none}.rb .modal .btn{min-height:44px}.rb .modal label.tag{min-height:44px}}
-.rb .lista-flutuante{position:absolute;left:0;right:0;top:100%;z-index:30;border-radius:12px;border-top:1px solid var(--line);box-shadow:0 12px 30px rgba(15,95,91,.18)}
-.rb .campo-busca{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:0 10px;background:var(--card);color:var(--muted)}
-.rb .campo-busca .inp{border:none;padding-left:0;background:none}
-.rb .campo-busca .inp:focus{box-shadow:none}
-.rb .lista-busca{display:flex;flex-direction:column;max-height:190px;overflow-y:auto;border:1px solid var(--line);border-top:none;border-radius:0 0 12px 12px;background:var(--card)}
-.rb .item-busca{text-align:left;border:none;background:none;padding:8px 12px;font:inherit;color:inherit;cursor:pointer;border-top:1px solid var(--line2)}
-.rb .item-busca:hover{background:var(--hover)}
-.rb .item-busca.ativo{background:var(--soft);font-weight:650}
-.rb .escolhido-busca{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--soft)}
-.rb .cartao-usuario{padding:14px}
-.rb .avatar-usuario{width:38px;height:38px;border-radius:999px;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13.5px;flex:none}
-.rb .bloco-semana.separado{margin-top:14px;padding-top:12px;border-top:2px solid var(--line)}
-.rb .faixa-especifica{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
-.rb .icone-status{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;flex:none}
-.rb .cabeca-municipio{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:none;background:var(--card);font:inherit;color:inherit;cursor:pointer;text-align:left}
-.rb .cabeca-municipio:hover{background:var(--hover)}
-.rb .linha-etapa{position:relative;gap:8px}
-.rb .linha-etapa.arrastando{opacity:.45}
-.rb .linha-etapa.alvo-antes::before,.rb .linha-etapa.alvo-depois::after{content:"";position:absolute;left:10px;right:10px;height:4px;border-radius:4px;background:var(--primary-3)}
-.rb .linha-etapa.alvo-antes::before{top:-5px}
-.rb .linha-etapa.alvo-depois::after{bottom:-5px}
-.rb .linha-etapa-corpo{display:flex;align-items:center;gap:12px;flex:1;min-width:0;border:none;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
-.rb .meta-card.compacto .meta-card-corpo{gap:4px;padding:9px 11px}
-.rb .meta-card.compacto .meta-icone{width:26px;height:26px;border-radius:8px}
-.rb .meta-card.compacto strong{font-size:14px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.rb .meta-card.compacto .meta-card-rodape{border-top:none;padding-top:2px;font-size:12px}
-.rb .meta-card.compacto .tag{font-size:11.5px;padding:2px 7px}
-.rb .meta-acao-compacta{align-self:flex-start;font-size:11px;font-weight:650;color:var(--primary);background:var(--pill);padding:3px 7px;border-radius:6px}
-.rb .agenda-horas{overflow-x:hidden}
-.rb .agenda-cabecalho,.rb .faixa-prazos,.rb .corpo-agenda{display:grid;gap:4px;min-width:0}
-.rb .cabecalho-dia{display:flex;flex-direction:column;align-items:center;border:none;background:none;border-radius:10px;padding:6px 2px;font:inherit;color:var(--text);cursor:pointer}
-.rb .cabecalho-dia span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.rb .cabecalho-dia strong{font-size:15px;color:var(--titulo)}
-.rb .cabecalho-dia.hoje strong{color:var(--primary)}
-.rb .cabecalho-dia.escolhido{background:var(--soft);box-shadow:inset 0 -3px 0 var(--primary)}
-.rb .faixa-prazos{border-top:1px solid var(--line2);border-bottom:1px solid var(--line2);padding:4px 0;margin-bottom:4px}
-.rb .celula-prazo{display:flex;flex-direction:column;gap:3px;min-height:10px}
-.rb .chip-prazo{border:none;border-radius:6px;color:#fff;font:inherit;font-size:11px;font-weight:600;padding:3px 6px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rb .corpo-agenda{position:relative;max-height:min(70vh,860px);overflow-y:auto}
-.rb .coluna-horas{display:flex;flex-direction:column}
-.rb .marca-hora{height:52px;font-size:11px;color:var(--muted);text-align:right;padding-right:6px}
-.rb .coluna-dia{position:relative;border-left:1px solid var(--line2)}
-.rb .coluna-dia.hoje{background:rgba(26,154,146,.05)}
-.rb .linha-hora{display:block;height:52px;border-bottom:1px solid var(--line2)}
-.rb .bloco-evento{position:absolute;left:3px;right:3px;border:none;border-radius:8px;color:#fff;font:inherit;font-size:11.5px;line-height:1.25;padding:4px 6px;text-align:left;cursor:pointer;overflow:hidden}
-.rb .bloco-evento strong{display:block;font-size:11px;opacity:.9}
-.rb .meta-card{position:relative;display:flex;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sombra);overflow:hidden}
-.rb .meta-card.atrasada{border-left:4px solid var(--danger)}
-.rb .meta-card:hover{border-color:var(--primary-3)}
-.rb .meta-card-corpo{display:flex;flex-direction:column;gap:7px;flex:1;min-width:0;text-align:left;background:none;border:none;padding:13px 14px;font:inherit;color:inherit;cursor:pointer}
-.rb .meta-card-topo{display:flex;align-items:flex-start;gap:10px}
-.rb .meta-icone{width:34px;height:34px;border-radius:10px;background:var(--pill);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
-.rb .meta-obs{font-size:13.5px;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.rb .meta-card-rodape{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line2);padding-top:7px}
-.rb .chip-setor{background:var(--soft);color:var(--primary);font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px}
-.rb .meta-resp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rb .meta-arrastavel,.rb .meta-arrastavel .meta-card-corpo{cursor:grab}
-.rb .meta-arrastavel:active,.rb .meta-arrastavel:active .meta-card-corpo{cursor:grabbing}
-.rb .meta-destino{outline:2px solid var(--meta-setor-cor);outline-offset:3px}
-.rb .ordem-card{display:flex;flex-direction:column;gap:4px;padding:10px 8px;border-left:1px solid var(--line2);background:var(--hover)}
-.rb .ordem-card .btn-icone{width:28px;height:26px}
-.rb .grade-icones{display:flex;flex-wrap:wrap;gap:6px}
-.rb .opcao-icone{width:40px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font:inherit}
-.rb .opcao-icone:hover{border-color:var(--primary-3);color:var(--primary)}
-.rb .opcao-icone.ativa{background:var(--primary);border-color:var(--primary);color:#fff}
-.rb .grade-calendario.compacta .dia-cal{height:128px;min-height:128px;max-height:128px;padding:4px 2px}
-.rb .grade-calendario.compacta .numero-dia{font-size:11.5px}
-.rb .grade-metas{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
-.rb .meta-card{display:flex;flex-direction:column;gap:5px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;font:inherit;color:inherit;cursor:pointer;box-shadow:var(--sombra)}
-.rb .meta-card:hover{border-color:var(--primary-3)}
-.rb .acao-meta{align-self:flex-start;margin-top:4px;background:var(--primary);color:#fff;border-radius:8px;padding:5px 12px;font-size:13px;font-weight:700}
-.rb .acao-meta.pendente{background:var(--warning-bg);color:var(--warning)}
-.rb .pilula-semana{display:inline-flex;flex-direction:column;line-height:1.15;background:var(--pill);color:var(--primary);border-radius:10px;padding:6px 14px;min-width:190px;text-align:center}
-.rb .pilula-semana span{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;opacity:.8}
-.rb .cartao-titulo{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:none;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}
-.rb .layout-calendario{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
-.rb .filtros-calendario{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-bottom:12px}
-.rb .filtros-calendario>div{flex:1 1 180px;min-width:0}
-.rb .grade-calendario{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.rb .cabecalho-calendario{margin-bottom:4px;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:center}
-.rb .dia-cal{display:flex;flex-direction:column;align-items:center;gap:3px;height:168px;min-height:168px;max-height:168px;min-width:0;overflow:hidden;box-sizing:border-box;padding:6px 4px;border:1px solid var(--line2);border-radius:10px;background:var(--card);font:inherit;color:inherit;cursor:pointer}
-.rb .dia-cal:hover{border-color:var(--primary-3)}
-.rb .dia-cal.fora{opacity:.45}
-.rb .dia-cal.hoje .numero-dia{background:var(--primary);color:#fff;border-radius:999px;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center}
-.rb .dia-cal.escolhido{border-color:var(--primary);box-shadow:0 0 0 2px rgba(26,154,146,.25)}
-.rb .evento-resumo-dia{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal;text-align:left;width:100%;height:30px;flex:none;line-height:13px;font-size:10px;padding:2px 3px;box-sizing:border-box;border-radius:3px;color:white}
-.rb .numero-dia{font-size:13px;font-weight:700;color:var(--titulo)}
-.rb .risco-evento{width:100%;height:5px;border-radius:3px}
-.rb .linha-etapa{display:flex;align-items:center;gap:12px;padding:12px 14px;text-align:left;font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line)}
-.rb .linha-etapa:hover{border-color:var(--primary-3)}
-.rb .numero-etapa{width:30px;height:30px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13.5px;flex:none}
-.rb .layout-chat{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
-.rb .lista-conversas{padding:6px;max-height:70vh;overflow-y:auto}
-.rb .conversa{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:none;background:none;padding:10px;border-radius:10px;font:inherit;color:inherit;cursor:pointer}
-.rb .conversa:hover{background:var(--hover)}
-.rb .conversa.ativa{background:var(--soft);box-shadow:inset 3px 0 0 var(--primary)}
-.rb .mensagens{flex:1;display:flex;flex-direction:column;gap:8px;padding:14px 16px;overflow-y:auto;max-height:min(60vh,720px)}
-.rb .mensagem{display:flex;flex-direction:column;gap:2px;align-self:flex-start;max-width:78%;background:var(--soft);border-radius:14px 14px 14px 4px;padding:8px 12px;font-size:14.5px}
-.rb .mensagem.minha{align-self:flex-end;background:var(--primary);color:#fff;border-radius:14px 14px 4px 14px}
-.rb .mensagem.minha .hora-msg{color:rgba(255,255,255,.75)}
-.rb .hora-msg{font-size:11px;color:var(--muted)}
-@media (max-width:900px){.rb .layout-calendario,.rb .layout-chat{grid-template-columns:1fr}.rb .lista-conversas{max-height:230px}}
-.rb .codigo-unidade{display:inline-flex;align-items:center;font-weight:800;font-size:17px;letter-spacing:.03em;color:var(--primary);background:var(--pill);border-radius:8px;padding:4px 10px}
-.rb .memorial-texto{font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;font-size:13.5px;line-height:1.55;resize:vertical;min-height:140px}
-.rb .salvar-flutuante{position:sticky;bottom:12px;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--text);color:var(--bg);border-radius:14px;padding:10px 14px;box-shadow:0 10px 30px rgba(15,95,91,.25)}
-.rb .offline{max-width:980px;margin:0 auto;padding:18px 18px 150px}
-.rb .barra-voltar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.rb .status-conexao{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-radius:15px;border:1px solid var(--line);background:var(--card);box-shadow:var(--sombra)}
-.rb .status-conexao.sem{background:var(--warning-bg);border-color:#EAD3A2}
-.rb .grade-unidades{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-.rb .cartao-unidade{border:1px solid var(--line);border-radius:15px;background:var(--card);box-shadow:var(--sombra);overflow:hidden}
-.rb .cartao-unidade.conflito{border-color:var(--danger);background:var(--danger-bg)}
-.rb .cartao-unidade-botao{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;padding:14px;border:none;background:none;font:inherit;color:inherit;cursor:pointer;min-height:100px}
-.rb .cartao-unidade-botao:disabled{cursor:default}
-.rb .cartao-unidade-botao:focus-visible{outline:2px solid var(--primary-3);outline-offset:-2px}
-.rb .barra-progresso{height:10px;border-radius:999px;background:var(--line2);overflow:hidden;margin-top:10px}
-.rb .barra-progresso span{display:block;height:100%;background:var(--primary-3);transition:width .4s}
-.rb .offline .btn,.rb .offline .inp{min-height:46px}
-.rb .offline .item-campo .btn{min-height:50px;min-width:84px;font-size:15px}
-.rb .offline .foto-vazia{height:150px}
-.rb .form-campo{min-width:0}
-.rb .form-campo .tag{max-width:100%;white-space:normal;overflow-wrap:anywhere}
-.rb .confrontantes-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.rb .confrontantes-grid>div{min-width:0}
-.rb .confrontantes-grid textarea{resize:vertical;min-height:80px}
-@media (max-width:640px){
- .rb .form-campo .inp,.rb .confrontantes-grid textarea{font-size:16px}
- .rb .form-campo .barra-salvar>div{padding:10px 14px!important}
- .rb .form-campo .barra-salvar>div>span{width:100%;min-width:0}
- .rb .form-campo .barra-salvar .btn{white-space:normal}
-}
-/* UI-C12: no celular (também deitado) todo campo de digitação usa 16 px, para o iPhone não dar zoom ao tocar no campo; vence estilos menores das telas. */
-@media (max-width:640px),(pointer:coarse) and (max-height:500px){.rb :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit]),select,textarea){font-size:16px!important}}
-
-@media (max-width:640px){.rb .offline{padding:12px 10px 150px}.rb .offline .btn{font-size:15px}.rb .grade-unidades{grid-template-columns:1fr}.rb .offline .grade-fotos{grid-template-columns:1fr 1fr}.rb .offline .item-campo>div{flex:1 1 100%!important}}
-.rb .pagina-home .layout-home>*,.rb .pagina-home .grade-painel>*{min-width:0}
-.rb .layout-home{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
-.rb .lista-pendencias{list-style:none;margin:0;padding:0}
-.rb .lista-pendencias li+li{border-top:1px solid var(--line2)}
-.rb .linha-link{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;width:100%;text-align:left;background:none;border:none;padding:10px 4px;font:inherit;color:inherit;cursor:pointer;border-radius:8px}
-.rb .linha-link:hover:not(:disabled){background:var(--hover)}
-.rb .linha-link:disabled{cursor:default}
-.rb .quando{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;white-space:nowrap;margin-top:3px}
-.rb .grade-indicadores{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-.rb .indicador{display:flex;flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
-.rb .indicador-titulo{font-size:12.5px;font-weight:700;color:var(--muted)}
-.rb .indicador-valor{font-size:28px;font-weight:800;color:var(--titulo);line-height:1.1}
-.rb .indicador-delta{display:inline-flex;align-items:center;gap:4px;font-size:12px}
-.rb .grafico-semanas{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;height:130px;align-items:end}
-.rb .coluna-semana{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px}
-.rb .barra-semana{width:100%;max-width:38px;border-radius:6px 6px 2px 2px;min-height:3px;transition:height .4s}
-.rb .valor-semana{font-size:11.5px;font-weight:700;color:var(--muted)}
-.rb .rotulos-semana{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;font-size:10.5px;color:var(--muted);text-align:center;margin-top:4px}
-.rb .grade-painel{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:14px}
-.rb .barras-h{display:flex;flex-direction:column;gap:8px}
-.rb .barra-h{display:grid;grid-template-columns:150px 1fr 34px;align-items:center;gap:10px;font-size:13.5px}
-.rb .barra-h-rotulo{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rb .barra-h-trilho{height:12px;border-radius:999px;background:var(--line2);overflow:hidden}
-.rb .barra-h-trilho span{display:block;height:100%;border-radius:999px}
-.rb .barra-h-valor{font-weight:700;text-align:right;color:var(--titulo)}
-.rb .painel-campo{background:linear-gradient(135deg,#0D4D49,#147A74);border-radius:18px;padding:18px;color:#fff;box-shadow:0 14px 40px rgba(15,95,91,.25)}
-.rb .icone-campo{width:64px;height:64px;border-radius:16px;background:var(--card);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
-.rb .btn-campo{background:var(--card);color:var(--primary);border:none;min-height:48px;font-size:15px}
-.rb .lista-campo{margin-top:14px;background:var(--card);border-radius:14px;padding:4px 14px;color:var(--text)}
-.rb .linha-campo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 0}
-.rb .linha-campo+.linha-campo{border-top:1px solid var(--line2)}
-.rb .acao-grande{position:relative}
-.rb .contador-atalho{position:absolute;top:10px;right:12px;min-width:24px;height:24px;border-radius:999px;background:var(--warning);color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 6px}
-.rb .pill-offline{display:inline-flex;align-items:center;gap:5px;background:var(--warning-bg);color:var(--warning);font-weight:700;font-size:13px;padding:5px 10px;border-radius:8px;border:none;cursor:pointer;font-family:inherit}
-@media (max-width:1000px){.rb .layout-home{grid-template-columns:1fr}}
-@media (max-width:640px){.rb .barra-h{grid-template-columns:110px 1fr 30px}.rb .grade-painel{grid-template-columns:1fr}.rb .indicador-valor{font-size:24px}}
-.rb .lista-tipos{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:12px;padding:6px}
-.rb .item-tipo{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px}
-.rb .item-tipo:hover{background:var(--hover)}
-.rb .item-tipo .btn-icone{width:30px;height:30px;color:var(--muted);border-color:transparent;background:transparent}
-.rb .item-tipo .btn-icone:hover{color:var(--danger);border-color:#E7C3BF;background:var(--card)}
-.rb .secao-ordenavel{position:relative;border-radius:15px;transition:opacity .12s}
-.rb .secao-ordenavel.arrastando{opacity:.45}
-.rb .secao-ordenavel.alvo-antes::before,.rb .secao-ordenavel.alvo-depois::after{content:"";position:absolute;left:10px;right:10px;height:4px;border-radius:4px;background:var(--primary-3);z-index:2}
-.rb .secao-ordenavel.alvo-antes::before{top:-8px}
-.rb .secao-ordenavel.alvo-depois::after{bottom:-8px}
-.rb .alca{display:inline-flex;align-items:center;justify-content:center;width:26px;height:30px;border-radius:8px;color:var(--muted);cursor:grab}
-.rb .alca:hover{background:var(--pill);color:var(--primary)}
-.rb .secao-ordenavel.arrastando .alca{cursor:grabbing}
-.rb .ordem-secao{min-width:24px;height:24px;border-radius:999px;background:var(--pill);color:var(--primary);font-size:12.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
-.rb .login-pagina{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;position:relative;overflow:hidden;background:#F4F8F7}
-.rb .login-fundo{position:absolute;inset:0;pointer-events:none}
-.rb .login-chuva{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;z-index:0}
-.rb .login-dica{position:absolute;bottom:18px;left:0;right:0;text-align:center;font-size:12.5px;color:rgba(20,122,116,.7);z-index:1;pointer-events:none}
-.rb .login-letra{position:absolute;writing-mode:vertical-rl;font-size:9px;font-weight:600;letter-spacing:.18em;color:rgba(20,122,116,.4);white-space:nowrap;animation-name:derivar;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate}
-@keyframes derivar{from{transform:translateY(-14px)}to{transform:translateY(14px)}}
-.rb .login-cartao{position:relative;z-index:1;width:100%;max-width:360px;background:rgba(255,255,255,.94);border:1px solid rgba(20,122,116,.28);border-radius:24px;box-shadow:0 24px 70px rgba(15,95,91,.2);padding:24px 22px 26px}
-.rb .login-titulo{margin:8px 0 18px;text-align:center;font-size:31px;font-weight:700;color:#0F625D;letter-spacing:-.01em}
-.rb .login-rot{display:block;font-size:13px;font-weight:700;color:#6B7F7D;margin-bottom:5px}
-.rb .login-inp{width:100%;height:40px;border:1px solid #D9E6E4;border-radius:10px;padding:8px 11px;font:inherit;font-size:15px;background:var(--card);color:#102A2A;margin-bottom:12px}
-.rb .login-inp:focus{outline:none;border-color:#1A9A92;box-shadow:0 0 0 3px rgba(26,154,146,.12)}
-.rb .login-botao{width:100%;height:38px;border:none;border-radius:8px;background:#0F625D;color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer;margin-top:4px}
-.rb .login-botao:hover{background:#147A74}
-.rb .login-botao:focus-visible{outline:2px solid #1A9A92;outline-offset:2px}
-.rb .login-aviso{display:flex;gap:6px;align-items:flex-start;background:var(--warning-bg);color:var(--warning);font-size:13px;font-weight:600;border-radius:10px;padding:8px 10px;margin-bottom:12px}
-.rb .login-rodape{position:relative;z-index:1;margin-top:16px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12.5px;color:#6B7F7D;text-align:center}
-.rb .login-perfis{display:flex;flex-direction:column;gap:6px;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:12px;padding:10px}
-.rb .soltar-docs{border:2px dashed var(--primary-3);border-radius:14px;background:var(--soft);color:var(--primary);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:18px;cursor:pointer;text-align:center}
-.rb .soltar-docs:hover,.rb .soltar-docs:focus-visible{background:#E2F1EE;outline:none;border-color:var(--primary)}
-.rb .acoes-nucleo{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:16px}
-.rb .acao-grande{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:15px;padding:14px 16px;text-align:left;cursor:pointer;font:inherit;color:inherit;box-shadow:var(--sombra)}
-.rb .acao-grande:hover:not(:disabled){border-color:var(--primary-3)}
-.rb .acao-grande:disabled{opacity:.5;cursor:not-allowed}
-.rb .acao-grande strong{display:block;color:var(--titulo);font-size:15.5px}
-.rb .acao-grande span span{display:block;font-size:13px;color:var(--muted)}
-.rb .acao-icone{width:46px;height:46px;border-radius:12px;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
-.rb .contador{position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;border-radius:999px;background:var(--danger);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #fff}
-.rb .painel-notif{position:absolute;right:0;top:48px;width:min(380px,92vw);z-index:85;padding:0;overflow:hidden}
-.rb .item-notif{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:none;border-bottom:1px solid var(--line2);padding:11px 14px;cursor:pointer;font:inherit}
-.rb .item-notif:hover{background:var(--hover)!important}
-.rb .ponto{width:8px;height:8px;border-radius:999px;background:var(--primary-3);display:inline-block;flex:none}
-.rb .layout-campo{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
-.rb .lista-unidades{padding:6px;position:sticky;top:82px;max-height:calc(100vh - 110px);overflow-y:auto}
-.rb .unidade{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:none;background:none;padding:9px 10px;border-radius:10px;cursor:pointer;font:inherit;font-size:14px;text-align:left;color:var(--text)}
-.rb .unidade:hover{background:var(--hover)}
-.rb .unidade.ativa{background:var(--soft);box-shadow:inset 3px 0 0 var(--primary)}
-.rb .grade-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
-.rb .foto-vazia{width:100%;height:170px;border:2px dashed var(--primary-3);border-radius:12px;background:var(--soft);color:var(--primary);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:650;cursor:pointer;padding:10px;text-align:center}
-.rb .foto-vazia:disabled{opacity:.5;cursor:not-allowed}
-.rb .item-campo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line2)}
-.rb .item-campo .btn{min-height:44px}
-.rb .layout-prf{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);gap:16px;align-items:start}
-@media (max-width:1100px){.rb .layout-prf{grid-template-columns:1fr}}
-@media (max-width:800px){.rb .layout-campo{grid-template-columns:1fr}.rb .lista-unidades{display:none}}
-
-@media (max-width:1100px){.rb .layout-proc{grid-template-columns:minmax(0,1fr)}.rb .lateral{position:static}}
-@media (max-width:900px){.rb .app{grid-template-columns:minmax(0,1fr)}.rb .nav{position:fixed;left:0;top:0;bottom:0;width:265px;z-index:70;transform:translateX(-100%);transition:transform .2s}.rb .nav.aberta{transform:none}.rb .btn-menu{display:inline-flex}.rb .barra-salvar{left:0}.rb .toast{left:50%}
- .rb .trilha{grid-template-columns:1fr 1fr;gap:16px 8px}.rb .trilha .eixo,.rb .trilha .eixo-feito{display:none}}
-@media (max-width:640px){.rb .fg{grid-template-columns:1fr!important}.rb .fg>div{grid-column:auto!important}.rb .contem{padding:16px 14px 110px}.rb .topo{padding:12px 14px}
- .rb .trilha{grid-template-columns:1fr}.rb .estaca{flex-direction:row;gap:14px;text-align:left}.rb .estaca .nome{margin-top:0}}
-@media (prefers-reduced-motion: reduce){.rb *{transition:none!important;animation:none!important}}
-`;
 
 /* ---------------- identidade visual ---------------- */
 // Identidade Conexão: três braços fluidos conectam pessoas, território e informação.
@@ -2445,42 +1670,6 @@ function ModalConfirmar({ titulo, texto, rotuloBotao, onConfirmar, onFechar }) {
   );
 }
 
-function Campo({ form, rot, path, span = 1, dis, opcoes, tipo = "text", fmt, erro, ph, im, vazio = "Não informado", ajuda }) {
-  const v = getPath(form.rascunho, path) ?? "";
-  const ia = form.ia.includes(path);
-  const cls = `inp${erro ? " erro" : ""}${ia ? " ia" : ""}`;
-  const mudar = (e) => form.set(path, fmt ? fmt(e.target.value) : e.target.value);
-  return (
-    <div style={{ gridColumn: `span ${span}` }}>
-      <label className="rot" htmlFor={path}>{rot}{ia && <span style={{ color: "var(--primary-3)", marginLeft: 6 }}>sugerido pela IA</span>}</label>
-      {opcoes ? (
-        <select id={path} className={cls} value={v} onChange={mudar} disabled={dis}>
-          <option value="">{vazio}</option>
-          {opcoes.map((o) => (typeof o === "string" ? <option key={o} value={o}>{o}</option> : <option key={o.v} value={o.v}>{o.t}</option>))}
-        </select>
-      ) : (
-        <input id={path} className={cls} type={tipo} value={v} onChange={mudar} disabled={dis} placeholder={ph} inputMode={im} autoComplete="off" />
-      )}
-      {erro ? <div className="msg-erro">{erro}</div> : ajuda ? <div className="ajuda">{ajuda}</div> : null}
-    </div>
-  );
-}
-
-function CampoCPF({ form, rot, path, dis }) {
-  const v = getPath(form.rascunho, path) || "";
-  const erro = v && !cpfValido(v) ? "CPF inválido. Confira os dígitos." : campoFaltando(form, path, v);
-  const ia = form.ia.includes(path);
-  return (
-    <div>
-      <label className="rot" htmlFor={path}>{rot}{ia && <span style={{ color: "var(--primary-3)", marginLeft: 6 }}>sugerido pela IA</span>}</label>
-      <div className="flex gap-2">
-        <input id={path} className={`inp${erro ? " erro" : ""}${ia ? " ia" : ""}`} value={v} disabled={dis} inputMode="numeric" autoComplete="off" onChange={(e) => form.set(path, fmtCPF(e.target.value))} />
-      </div>
-      {erro && <div className="msg-erro">{erro}</div>}
-    </div>
-  );
-}
-
 function ListaHistorico({ itens, vazio }) {
   if (!itens.length) return <p style={{ color: "var(--muted)", margin: 0 }}>{vazio}</p>;
   return (
@@ -2523,7 +1712,7 @@ function Migalhas({ itens, ir }) {
   );
 }
 function BarraEtapas({ cont, ativos }) {
-  if (!ativos) return <span className="ajuda" style={{ margin: 0 }}>Sem moradores</span>;
+  if (!ativos) return <span className="ajuda" style={{ margin: 0 }}>Sem clientes</span>;
   return (
     <div className="barra-etapas" role="img" aria-label={cont.map((n, i) => (n ? `${i < TOTAL ? ETAPAS[i].nome : "Unidade pronta"}: ${n}` : null)).filter(Boolean).join(", ")} title={cont.map((n, i) => `${i < TOTAL ? ETAPAS[i].nome : "Unidade pronta"}: ${n}`).join("\n")}>
       {cont.map((n, i) => (n ? <span key={i} style={{ flex: `${n} 1 0`, background: COR_ETAPA[i] }} /> : null))}
@@ -2571,7 +1760,7 @@ function ModalMunicipio({ db, inicial, onSalvar, onFechar }) {
         <div>
           <label className="rot" htmlFor="mpref">Prefixo</label>
           <input id="mpref" className="inp" value={prefixo} maxLength={4} onChange={(e) => { setEditouPrefixo(true); setPrefixo(normalizar(e.target.value).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4)); }} />
-          <div className="ajuda">{editouPrefixo ? "Usado automaticamente nos códigos dos novos moradores." : "Sugerido pelo nome. Pode trocar."}</div>
+          <div className="ajuda">{editouPrefixo ? "Usado automaticamente nos códigos dos novos clientes." : "Sugerido pelo nome. Pode trocar."}</div>
         </div>
         <div>
           <label className="rot" htmlFor="mcomarca">Comarca</label>
@@ -2640,7 +1829,7 @@ function ModalNucleo({ db, municipio, inicial, remessaPadrao, perm, onSalvar, on
             <option value="">Sem remessa (fica direto no município)</option>
             {remessas.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
           </select>
-          {moradores > 0 && <div className="ajuda">Remessa travada: o núcleo tem {moradores} {moradores === 1 ? "morador" : "moradores"}.</div>}
+          {moradores > 0 && <div className="ajuda">Remessa travada: o núcleo tem {moradores} {moradores === 1 ? "cliente" : "clientes"}.</div>}
         </div>
         <div><label className="rot" htmlFor="ncod">Código</label><input id="ncod" className="inp" value={codigo} disabled={disEstr} onChange={(e) => setCodigo(e.target.value)} /></div>
         <div><label className="rot" htmlFor="nnome">Nome (opcional)</label><input id="nnome" className="inp" value={nome} disabled={disEstr} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Ponto Chic" /></div>
@@ -2658,339 +1847,6 @@ function ModalNucleo({ db, municipio, inicial, remessaPadrao, perm, onSalvar, on
       <p className="ajuda">Infraestrutura, situação e enquadramento estão na aba Dados NUI do núcleo.</p>
       {editando && <div className="ajuda" style={{ marginTop: 14 }}>Etapa do núcleo: {inicial.etapa >= TOTAL_NUCLEO ? "concluído" : NUCLEO_ETAPAS[inicial.etapa].nome}. A etapa muda pelo ok dado na página do núcleo.</div>}
       {erros.length > 0 && <div className="msg-erro" style={{ marginTop: 12 }}>{erros.join(". ")}.</div>}
-    </Modal>
-  );
-}
-
-function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFechar, onAdicionarUnidade }) {
-  const remessas = db.remessas.filter((r) => r.municipioId === municipio.id).sort((a, b) => a.numero - b.numero);
-  const [passo, setPasso] = useState(1);
-  const [remessaId, setRemessaId] = useState(remessaPadrao || remessas[0]?.id || "");
-  const [nome, setNome] = useState("");
-  const [telefone, setTelefone] = useState("");
-  const [cpf, setCpf] = useState("");
-  const [tocouCpf, setTocouCpf] = useState(false);
-  const [confirmaDup, setConfirmaDup] = useState(false);
-  const [qtdUnidades, setQtdUnidades] = useState(1);
-  const prefixoMunicipio = municipioDe(db, municipio.id)?.prefixo || "";
-  const codigoGerado = remessaId && prefixoMunicipio ? codigoCliente(db, remessaId, proximoNumeroCliente(db, remessaId)) : "—";
-  const [rascunho, setRascunho] = useState(null);
-  const rascunhoRef = useRef(null);
-  const [fila, setFila] = useState([]);
-  const filaRef = useRef([]);
-  const arquivosRef = useRef({});
-  const [processando, setProcessando] = useState(false);
-  const [erroArquivo, setErroArquivo] = useState("");
-  const [divergencias, setDivergencias] = useState([]);
-  const [selecaoIA, setSelecaoIA] = useState({});
-  const [preenchidos, setPreenchidos] = useState(0);
-  const [confirmarSaida, setConfirmarSaida] = useState(null);
-  const inputRef = useRef(null);
-  // One client id and one operation id per opening: a repeated "Concluir"
-  // (double click, slow render) never registers a second client.
-  const idMorador = useRef(null), idOperacaoMorador = useRef(null), concluido = useRef(false);
-  if (!idMorador.current) { idMorador.current = uid("p"); idOperacaoMorador.current = uid("a"); }
-  const perm = permissoes(usuario);
-
-  // COD-C4: o mesmo CPF em outra remessa ou município (índice completo, consulta pontual no servidor).
-  const [docRepetido, setDocRepetido] = useState({ cpf: "", outros: [], conferindo: false });
-  const [confirmaDocRepetido, setConfirmaDocRepetido] = useState(false);
-  useEffect(() => {
-    const d = so(cpf); setConfirmaDocRepetido(false);
-    if (!cpfValido(cpf)) { setDocRepetido({ cpf: d, outros: [], conferindo: false }); return undefined; }
-    let vivo = true; setDocRepetido({ cpf: d, outros: [], conferindo: true });
-    const t = setTimeout(() => { procurarDocumentoRepetido(db, { id: idMorador.current }, d).then((outros) => { if (vivo) setDocRepetido({ cpf: d, outros, conferindo: false }); }); }, 400);
-    return () => { vivo = false; clearTimeout(t); };
-  }, [cpf]); // eslint-disable-line react-hooks/exhaustive-deps
-  const docAtual = docRepetido.cpf === so(cpf) ? docRepetido : { outros: [], conferindo: cpfValido(cpf) };
-  const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup, documentoRepetido: docAtual.outros.length, confirmaDocumentoRepetido: confirmaDocRepetido, conferindoDocumento: docAtual.conferindo }, db.processos, (db._baseArquivo || db).processos);
-  const docFora = cpfOk && !cpfDup ? docAtual.outros : [];
-
-  if (!remessas.length) {
-    return (
-      <Modal titulo="Novo morador" onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Entendi</button>}>
-        <p style={{ margin: 0 }}>{municipio.nome} ainda não tem remessa. Todo morador precisa estar em uma remessa: crie a remessa primeiro.</p>
-      </Modal>
-    );
-  }
-
-  const atualizarItem = (id, mud) => { filaRef.current = filaRef.current.map((i) => (i.id === id ? { ...i, ...mud } : i)); setFila(filaRef.current); };
-  const definirRascunho = (np) => { rascunhoRef.current = np; setRascunho(np); };
-  const avancar = () => {
-    const semContato = alertaSemContatoMorador(telefone);
-    if (semContato && !window.confirm(semContato)) return;
-    const np = montarMorador(db, municipio.id, { remessaId, nome, telefone, cpf, qtdUnidades }); // nasce sem núcleo; ele é escolhido depois, na ficha
-    np.id = idMorador.current;
-    definirRascunho(np);
-    setPasso(2);
-  };
-  const escolherArquivos = (lista) => {
-    setErroArquivo("");
-    const novos = [];
-    Array.from(lista || []).forEach((f) => {
-      if (!TIPOS_ACEITOS.includes(f.type)) { setErroArquivo(`"${f.name}" não foi aceito. Envie PDF, JPG, PNG ou WEBP.`); return; }
-      if (f.size > LIMITE_DOCUMENTO_IA) { setErroArquivo(`"${f.name}" passa de 20 MB.`); return; }
-      const id = uid("arq");
-      arquivosRef.current[id] = f;
-      novos.push({ id, nome: f.name, tamanho: f.size, tipoEsperado: "auto", estado: "fila", erro: "", resumo: "" });
-    });
-    filaRef.current = [...filaRef.current, ...novos];
-    setFila(filaRef.current);
-    if (inputRef.current) inputRef.current.value = "";
-  };
-  const aplicarAnalise = (np, res, simulado, meta) => {
-    let tipo = DOC_TIPOS[res.tipo] ? res.tipo : "outro";
-    if (tipo === "identidade" && res.pessoa === "conjuge") tipo = "identidade_conjuge";
-    const r2 = { ...res, tipo };
-    const destino = destinoDocumento(r2, extrair(np));
-    const linhas = montarLinhas(r2, extrair(np));
-    const novo = clone(np);
-    // A IA não preenche a ficha sozinha: tudo o que ela leu vira sugestão para aceite campo a campo.
-    const avaliadas = regrasAplicaveis(regrasDoMunicipio(db, municipio?.id), tipo).map((r) => {
-      const got = tipo === "comp_residencia" && r.id === "rg_residencia_90" && r.instrucao === INSTRUCAO_RESIDENCIA_SEIS_MESES ? avaliarPrazoResidencia(res.campos) : (res.regras || []).find((x) => x.id === r.id);
-      return { id: r.id, nome: r.nome, gravidade: r.gravidade, resultado: got?.resultado || "nao_verificada", observacao: got?.observacao || "" };
-    }).filter((x) => x.resultado !== "nao_aplicavel");
-    novo.docs.push({ id: uid("d"), tipo, pessoaId: destino?.id || "nao_identificada", pessoaNome: destino?.pessoa.nome || "Pessoa não identificada", nomeArquivo: meta.nome, tamanho: meta.tamanho, impressao: meta.impressao, status: "recebido", data: new Date().toISOString(), por: usuario.nome, origem: simulado ? "simulação" : "análise por IA", confianca: res.confianca, legivel: res.legivel !== false, alertas: res.alertas || [], regras: avaliadas, arquivoDescartado: true });
-    const falhas = avaliadas.filter((x) => x.resultado === "nao_atende");
-    const div = linhas.map((l) => ({ ...l, doc: DOC_TIPOS[tipo] }));
-    const conferir = linhas.filter((l) => l.diverge || l.implausivel).length;
-    const partes = [`${linhas.length} ${linhas.length === 1 ? "campo sugerido" : "campos sugeridos"}`];
-    if (conferir) partes.push(`${conferir} para conferir`);
-    if (falhas.length) partes.push(`${falhas.length} ${falhas.length === 1 ? "regra não atendida" : "regras não atendidas"}`);
-    if (res.legivel === false) partes.push("documento ilegível");
-    return { novo, aplicados: 0, divergencias: div, resumo: `${DOC_TIPOS[tipo]}: ${partes.join(", ")}`, falhas };
-  };
-  const analisar = async ({ simular = false, soId = null } = {}) => {
-    setProcessando(true);
-    const alvos = filaRef.current.filter((i) => (soId ? i.id === soId : i.estado === "fila"));
-    for (const item of alvos) {
-      atualizarItem(item.id, { estado: "analisando", erro: "" });
-      const arq = arquivosRef.current[item.id];
-      try {
-        const meta = arq ? { nome: arq.name, tamanho: arq.size, impressao: await impressaoDigital(arq) } : { nome: item.nome, tamanho: item.tamanho, impressao: "" };
-        const np = rascunhoRef.current;
-        exigirAnaliseReal({ demo: AMBIENTE.DEMO, simular, temArquivo: !!arq });
-        const res = simular || !arq
-          ? simularAnalise(item.tipoEsperado, np, db.regrasIA)
-          : await analisarDocumentoIA(arq, item.tipoEsperado, regrasDocumentoCliente(regrasDoMunicipio(db, municipio?.id), item.tipoEsperado), { requerente: np.requerente.nome, conjuge: np.conjuge.nome }, { regrasObrigatorias: regrasDoMunicipio(db, municipio?.id) });
-        const out = aplicarAnalise(np, res, simular || !arq, meta);
-        definirRascunho(out.novo);
-        setPreenchidos((x) => x + out.aplicados);
-        setDivergencias((ds) => [...ds.filter((d) => !out.divergencias.some((o) => o.path === d.path)), ...out.divergencias]);
-        setSelecaoIA((sel) => ({ ...sel, ...selecaoInicialSugestoes(out.divergencias) }));
-        delete arquivosRef.current[item.id];
-        atualizarItem(item.id, { estado: "ok", resumo: out.resumo, simulado: simular || !arq });
-      } catch (e) {
-        atualizarItem(item.id, { estado: "erro", erro: e.message });
-      }
-    }
-    setProcessando(false);
-  };
-  const dispensarSugestoes = () => { setDivergencias([]); setSelecaoIA({}); };
-  const aplicarSugestoes = () => {
-    const escolhidas = sugestoesSelecionadas(divergencias, selecaoIA);
-    if (escolhidas.length) { const c = clone(rascunhoRef.current); escolhidas.forEach((l) => setPath(c, l.path, l.sugerido)); definirRascunho(c); setPreenchidos((x) => x + escolhidas.length); }
-    dispensarSugestoes();
-  };
-  const removerItem = (id) => { delete arquivosRef.current[id]; filaRef.current = filaRef.current.filter((i) => i.id !== id); setFila(filaRef.current); };
-  const descartarTudo = () => { arquivosRef.current = {}; };
-  const fechar = () => { const saida = confirmacaoSaidaNovoMorador({ passo, nome, telefone, cpf, documentosAnalisados: fila.filter((i) => i.estado === "ok").length }); if (saida) setConfirmarSaida(saida); else { descartarTudo(); onFechar(); } };
-  // USO-C9: "Concluir e cadastrar outro" grava pelo mesmo caminho e já reabre o Novo morador.
-  const concluir = (proximo) => { if (concluido.current) return; concluido.current = true; try { descartarTudo(); onSalvar(rascunhoRef.current, { idOperacao: idOperacaoMorador.current, docs: fila.filter((i) => i.estado === "ok").length, campos: preenchidos, simulados: fila.filter((i) => i.simulado).length, proximo: proximo === true }); } catch (e) { concluido.current = false; throw e; } };
-
-  const pendentesFila = fila.filter((i) => i.estado === "fila").length;
-  const cpfDivergente = divergencias.some((d) => d.cpf);
-  const qtdSugestoesIA = sugestoesSelecionadas(divergencias, selecaoIA).length;
-  const docsRecebidos = new Set((rascunho?.docs || []).map((d) => d.tipo));
-  const sugeridos = ["identidade", "comp_residencia", "estado_civil", "comp_renda", "comp_posse", ...(rascunho && COM_CONJUGE.includes(rascunho.requerente.estadoCivil) ? ["identidade_conjuge"] : [])];
-  const mostrarValor = (path, v) => (/cpf$/.test(path) ? fmtCPF(v) : /(nascimento|dataUniao)$/.test(path) ? dataBR(v) : v);
-  const resumoFicha = rascunho ? [
-    ["Requerente", "requerente", ["nome", "cpf", "rg", "rgOrgao", "nascimento", "mae", "pai", "estadoCivil", "regimeBens", "dataUniao", "profissao", "renda", "telefone"]],
-    ["Cônjuge", "conjuge", ["nome", "cpf", "rg", "nascimento", "mae", "profissao", "renda"]],
-    ["Endereço", "endereco", ["logradouro", "numero", "bairro", "municipio", "uf", "cep"]],
-    ["Imóvel", "imovel", ["area"]],
-  ].map(([titulo, sec, campos]) => ({ titulo, itens: campos.map((k) => [k, rascunho[sec][k]]).filter(([, v]) => preenchido(v)).map(([k, v]) => [ROTULOS[k] || k, mostrarValor(`${sec}.${k}`, v)]) })).filter((g) => g.itens.length) : [];
-
-  const etapas = (
-    <div className="flex items-center gap-2" style={{ marginBottom: 14, fontSize: 13.5 }} aria-label="Etapas do cadastro">
-      {[["1", "Dados básicos"], ["2", "Documentos"]].map(([n, t], i) => (
-        <span key={n} className="flex items-center gap-2" style={{ color: passo === i + 1 ? "var(--primary)" : "var(--muted)", fontWeight: passo === i + 1 ? 700 : 600 }}>
-          {i > 0 && <ChevronRight size={14} aria-hidden="true" />}
-          <span style={{ width: 22, height: 22, borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: passo > i + 1 ? "var(--ok)" : passo === i + 1 ? "var(--primary)" : "var(--pill)", color: passo >= i + 1 ? "#fff" : "var(--muted)", fontSize: 12 }}>{passo > i + 1 ? <Check size={12} strokeWidth={3} /> : n}</span>{t}
-        </span>
-      ))}
-    </div>
-  );
-
-  if (passo === 1) {
-    return (
-      <>
-      <Modal titulo="Novo morador" largura={560} onFechar={fechar}
-        rodape={<>{erros.length > 0 && <span id="mmotivos" className="ajuda" role="status" style={{ flex: "1 1 100%", margin: 0, textAlign: "right" }}>{motivosBotaoBloqueado(erros)}</span>}<button className="btn" onClick={fechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} aria-describedby={erros.length > 0 ? "mmotivos" : undefined} onClick={avancar}>Continuar para os documentos<ChevronRight size={15} /></button></>}>
-        {etapas}
-        <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <div>
-            <span className="rot">Município</span>
-            <div className="inp" style={{ background: "var(--hover)", color: "var(--muted)", display: "flex", alignItems: "center" }}>{municipio.nome}/{municipio.uf}</div>
-          </div>
-          <div>
-            <label className="rot" htmlFor="mrem">Remessa</label>
-            <select id="mrem" className="inp" value={remessaId} onChange={(e) => { setRemessaId(e.target.value); setConfirmaDup(false); }}>
-              {remessas.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
-            </select>
-          </div>
-          <div style={{ gridColumn: "1 / -1" }}>
-            <span className="rot">Núcleo</span>
-            <p className="ajuda" style={{ margin: 0 }}>O morador entra sem núcleo. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha.</p>
-          </div>
-          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mnomer">Nome do requerente</label><input id="mnomer" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" /></div>
-          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(formatarTelefone(e.target.value))} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>
-          <div>
-            <label className="rot" htmlFor="mcpf">CPF (obrigatório)</label>
-            <input id="mcpf" className={`inp${tocouCpf && cpf && !cpfOk ? " erro" : ""}`} inputMode="numeric" value={cpf} autoComplete="off" onBlur={() => setTocouCpf(true)} onChange={(e) => { setCpf(fmtCPF(e.target.value)); setConfirmaDup(false); }} aria-required="true" />
-            {tocouCpf && !cpf && <div className="msg-erro">O CPF é obrigatório.</div>}
-            {tocouCpf && cpf && !cpfOk && <div className="msg-erro">CPF inválido. Confira os dígitos.</div>}
-          </div>
-          <div>
-            <label className="rot" htmlFor="mqtd">Unidades a regularizar</label>
-            <select id="mqtd" className="inp" value={qtdUnidades} onChange={(e) => setQtdUnidades(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6].map((q) => <option key={q} value={q}>{q}</option>)}</select>
-          </div>
-          <div>
-            <span className="rot">Prefixo do município</span>
-            <div className="inp" style={{ background: "var(--hover)" }}>{prefixoMunicipio || "Não cadastrado"}</div>
-            <div className="ajuda">O prefixo pode ser cadastrado ou alterado em Editar município.</div>
-            {!prefixoMunicipio && <div className="msg-erro">Cadastre o prefixo no município antes de continuar.</div>}
-            {codigoDuplicado && <div className="msg-erro">Este código já existe. Confira o prefixo no cadastro do município.</div>}
-            <span className="rot" style={{ marginTop: 8 }}>Código gerado</span>
-            <div className="inp" style={{ background: "var(--hover)", display: "flex", alignItems: "center", fontWeight: 700, color: "var(--primary)", letterSpacing: ".02em" }}>{codigoGerado}</div>
-            {qtdUnidades > 1 && remessaId && <div className="ajuda">Unidades: {Array.from({ length: qtdUnidades }, (_, i) => `${codigoGerado}${String.fromCharCode(65 + i)}`).join(", ")}</div>}
-          </div>
-        </div>
-        {cpfDup && (
-          <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "10px 12px", whiteSpace: "normal", display: "block" }}>
-            <div style={{ marginBottom: 8 }}>Este CPF já é do cliente {cpfDup.codigo} ({cpfDup.requerente.nome}) nesta remessa. Se for outra unidade da mesma pessoa, adicione a unidade ao cliente: ela recebe a próxima letra no código.</div>
-            <div className="flex flex-wrap items-center gap-3">
-              {onAdicionarUnidade && perm.criarMoradores && <button className="btn btn-sm btn-primario" onClick={() => onAdicionarUnidade(cpfDup)}><Plus size={14} />Adicionar unidade {cpfDup.codigo}{String.fromCharCode(65 + unidadesDe(cpfDup).length)}</button>}
-              <label className="flex items-center gap-2" style={{ fontWeight: 500, color: "var(--text)" }}><input type="checkbox" checked={confirmaDup} onChange={(e) => setConfirmaDup(e.target.checked)} style={{ accentColor: "#0F5F5B" }} />Cadastrar como outro cliente mesmo assim</label>
-            </div>
-          </div>
-        )}
-        {docFora.length > 0 && (
-          <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "10px 12px", whiteSpace: "normal", display: "block" }}>
-            <div style={{ marginBottom: 8 }}>Este CPF já está em {descreverCadastros(docFora, (o) => ondeCadastro(db, o))}. Se for outra unidade da mesma pessoa, abra o cadastro existente e adicione a unidade por lá.</div>
-            <label className="flex items-center gap-2" style={{ fontWeight: 500, color: "var(--text)" }}><input type="checkbox" checked={confirmaDocRepetido} onChange={(e) => setConfirmaDocRepetido(e.target.checked)} style={{ accentColor: "#0F5F5B" }} />Cadastrar como outro cliente mesmo assim</label>
-          </div>
-        )}
-        {nomeDup && <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px", whiteSpace: "normal" }}><AlertTriangle size={14} />Já existe {nomeDup.codigo} com o mesmo nome nesta remessa. Confira antes de continuar.</div>}
-        <div className="ajuda" style={{ marginTop: 10 }}>Na próxima etapa você adiciona os documentos e a IA sugere o restante da ficha, para você aceitar campo a campo.</div>
-      </Modal>
-      {confirmarSaida && <ModalConfirmar {...confirmarSaida} onFechar={() => setConfirmarSaida(null)} onConfirmar={() => { setConfirmarSaida(null); descartarTudo(); onFechar(); }} />}
-      </>
-    );
-  }
-
-  return (
-    <Modal titulo={`Documentos de ${rascunho.requerente.nome}`} largura={860} onFechar={fechar}
-      rodape={<>
-        <button className="btn" disabled={processando || fila.some((i) => i.estado === "ok")} onClick={() => { descartarTudo(); filaRef.current = []; setFila([]); setPasso(1); }} title="Só é possível voltar antes de analisar documentos"><ChevronLeft size={15} />Dados básicos</button>
-        <button className="btn" disabled={processando || pendentesFila > 0 || divergencias.length > 0} onClick={() => concluir(true)} title="Grava este cliente e abre o próximo cadastro na mesma remessa">Concluir e cadastrar outro</button>
-        <button className="btn btn-primario" disabled={processando || pendentesFila > 0 || divergencias.length > 0} onClick={concluir}><UserPlus size={15} />{fila.some((i) => i.estado === "ok") ? "Concluir cadastro" : "Concluir sem documentos"}</button>
-      </>}>
-      {etapas}
-      <p style={{ margin: "0 0 12px", color: "var(--muted)" }}>Adicione os documentos do morador. A IA lê cada um, sugere os campos da ficha para você aceitar e confere as regras da Integral. Depois da análise os arquivos são descartados; fica só o resultado.</p>
-
-      <div className="flex flex-wrap gap-1" style={{ marginBottom: 12 }}>
-        {sugeridos.map((t) => <Tag key={t} tipo={docsRecebidos.has(t) ? "ok" : undefined}>{docsRecebidos.has(t) ? <Check size={12} /> : null}{DOC_TIPOS[t]}</Tag>)}
-      </div>
-
-      <input ref={inputRef} type="file" multiple accept=".pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={(e) => escolherArquivos(e.target.files)} />
-      <div className="soltar-docs" role="button" tabIndex={0} onClick={() => !processando && inputRef.current?.click()} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !processando) { e.preventDefault(); inputRef.current?.click(); } }}
-        onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!processando) escolherArquivos(e.dataTransfer.files); }}>
-        <Upload size={24} />
-        <strong>Adicionar documentos</strong>
-        <span className="ajuda" style={{ margin: 0 }}>Clique ou arraste. RG, CNH, certidões, comprovantes e contrato de posse. PDF ou foto, até 20 MB cada.</span>
-      </div>
-      {erroArquivo && <div className="msg-erro" role="alert">{erroArquivo}</div>}
-
-      {fila.length > 0 && (
-        <div className="rolagem" style={{ marginTop: 12 }}>
-          <table className="tab">
-            <thead><tr><th>Arquivo</th><th>Tipo</th><th>Situação</th><th><span className="sr-only">Ações</span></th></tr></thead>
-            <tbody>
-              {fila.map((i) => (
-                <tr key={i.id}>
-                  <td style={{ maxWidth: 220, wordBreak: "break-word" }}>{i.nome}{i.resumo && <div className="ajuda" style={{ margin: 0 }}>{i.resumo}</div>}{i.erro && <div className="msg-erro" style={{ margin: 0 }}>A análise não terminou: {i.erro}</div>}</td>
-                  <td style={{ minWidth: 190 }}>
-                    <select className="inp" value={i.tipoEsperado} disabled={i.estado === "ok" || i.estado === "analisando"} onChange={(e) => atualizarItem(i.id, { tipoEsperado: e.target.value })} aria-label={`Tipo de ${i.nome}`}>
-                      <option value="auto">IA identifica</option>
-                      {Object.entries(DOC_TIPOS).filter(([k]) => k !== "outro").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                  </td>
-                  <td>{i.estado === "fila" ? <Tag>Na fila</Tag> : i.estado === "analisando" ? <Tag tipo="neutra"><Loader2 size={12} className="girando" />Analisando</Tag> : i.estado === "ok" ? <Tag tipo="ok"><Check size={12} />{i.simulado ? "Simulado" : "Analisado"}</Tag> : <Tag tipo="bloq">Erro</Tag>}</td>
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    {i.estado === "erro" && <span className="flex gap-1"><button className="btn btn-sm" disabled={processando} onClick={() => analisar({ soId: i.id })}>Tentar de novo</button>{podeSimularAnalise(AMBIENTE.DEMO) && <button className="btn btn-sm" disabled={processando} onClick={() => analisar({ soId: i.id, simular: true })}>Simular</button>}</span>}
-                    {(i.estado === "fila" || i.estado === "erro") && <button className="btn-icone" disabled={processando} onClick={() => removerItem(i.id)} aria-label={`Remover ${i.nome}`} style={{ marginLeft: 4 }}><Trash2 size={14} /></button>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {pendentesFila > 0 && (
-        <div className="flex flex-wrap gap-2" style={{ marginTop: 12 }}>
-          <button className="btn btn-primario" disabled={processando} onClick={() => analisar()}>{processando ? <Loader2 size={16} className="girando" /> : <Sparkles size={16} />}Analisar {pendentesFila} {pendentesFila === 1 ? "documento" : "documentos"} com IA</button>
-          {podeSimularAnalise(AMBIENTE.DEMO) && <button className="btn" disabled={processando} onClick={() => analisar({ simular: true })} title="Mostra o fluxo sem enviar arquivos à IA">Simular análise</button>}
-        </div>
-      )}
-
-      {divergencias.length > 0 && (
-        <div style={{ marginTop: 16 }}>
-          <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>Sugestões da IA para a ficha</h3>
-          <p className="ajuda" style={{ margin: "0 0 8px" }}>Nada disto foi preenchido ainda. Marque os campos que quer aceitar e confirme; os desmarcados ficam como estão.</p>
-          <div className="rolagem">
-            <table className="tab">
-              <thead><tr><th style={{ width: 36 }}><span className="sr-only">Aplicar</span></th><th>Campo</th><th>Na ficha</th><th>No documento</th></tr></thead>
-              <tbody>
-                {divergencias.map((d) => (
-                  <tr key={d.path} style={d.implausivel || d.cpf ? { background: "var(--danger-bg)" } : d.diverge ? { background: "var(--warning-bg)" } : undefined}>
-                    <td><input type="checkbox" aria-label={`Aplicar ${d.rot}`} checked={!!selecaoIA[d.path] && !d.implausivel} disabled={processando || !!d.implausivel} onChange={() => setSelecaoIA((sel) => ({ ...sel, [d.path]: !sel[d.path] }))} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>
-                    <td>{d.rot}<div className="ajuda" style={{ margin: 0 }}>{d.doc}</div></td>
-                    <td style={{ color: d.atual ? "var(--text)" : "var(--muted)" }}>{d.atual ? mostrarValor(d.path, d.atual) : "vazio"}</td>
-                    <td><strong style={{ fontWeight: 650 }}>{mostrarValor(d.path, d.sugerido)}</strong>
-                      {d.implausivel && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger)", fontWeight: 650 }}>{d.implausivel} Não pode ser aplicado; confira o documento.</div>}
-                      {d.cpf && !d.implausivel && <div style={{ fontSize: 12.5, color: "var(--danger)" }}>O CPF do documento é diferente do digitado.</div>}
-                      {d.diverge && !d.cpf && <div style={{ fontSize: 12.5, color: "var(--warning)" }}>Diferente do digitado. Confira antes de trocar.</div>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 10 }}>
-            <button className="btn btn-primario" disabled={processando || !qtdSugestoesIA} onClick={aplicarSugestoes}><Sparkles size={16} />Preencher {qtdSugestoesIA} {qtdSugestoesIA === 1 ? "campo" : "campos"} na ficha</button>
-            <button className="btn" disabled={processando} onClick={dispensarSugestoes}>Dispensar sugestões</button>
-          </div>
-        </div>
-      )}
-
-      {resumoFicha.length > 0 && (
-        <div style={{ marginTop: 16 }}>
-          <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>Ficha preenchida até agora{preenchidos ? `, ${preenchidos} ${preenchidos === 1 ? "campo" : "campos"} pela IA` : ""}</h3>
-          <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}>
-            {resumoFicha.map((g) => (
-              <div key={g.titulo} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px" }}>
-                <strong style={{ color: "var(--titulo)", fontSize: 14 }}>{g.titulo}</strong>
-                {g.itens.map(([rot, v]) => <div key={rot} className="flex justify-between gap-2" style={{ fontSize: 13, padding: "2px 0" }}><span style={{ color: "var(--muted)" }}>{rot}</span><span style={{ textAlign: "right", fontWeight: 600 }}>{v}</span></div>)}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      <div className="ajuda" style={{ marginTop: 12 }}>
-        {cpfDivergente ? "Resolva a diferença de CPF para concluir." : divergencias.length > 0 ? "Preencha os campos escolhidos ou dispense as sugestões da IA para concluir." : pendentesFila > 0 ? "Analise os documentos da fila ou remova-os para concluir." : "Documentos que faltarem podem ser adicionados depois, na aba Documentos e IA da ficha."}
-      </div>
-      {confirmarSaida && <ModalConfirmar {...confirmarSaida} onFechar={() => setConfirmarSaida(null)} onConfirmar={() => { setConfirmarSaida(null); descartarTudo(); onFechar(); }} />}
     </Modal>
   );
 }
@@ -3061,7 +1917,7 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
     mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoDocs}` });
-    const aviso = renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "";
+    const aviso = renumerado ? `O código ${codigoPrevisto} já estava em uso; o cliente recebeu ${np.codigo}. ` : "";
     // The record is queued on this device; the sync bar reports the server confirmation (SYNC-C5).
     if (info.proximo) { setModal({ tipo: "morador", municipio, remessaId: np.remessaId, chave: uid("cad") }); setToast(`${aviso}${np.codigo} guardado neste aparelho; enviando ao servidor. Digite o próximo cliente.`); return; }
     fechar(); ir({ pag: "processo", id: np.id, continuar: true });
@@ -3097,15 +1953,25 @@ function LegendaEtapas() { return (
       </div>
 ); }
 
-function PendenciasMunicipio({municipio,carregarMunicipio,db,carregado}) {
+// VIZ-C7 (onda 4): para o recorte que não está no aparelho, o servidor devolve só contagens
+// (pendências e etapas por município/remessa/núcleo), sem baixar os moradores. Sem internet,
+// em demonstração ou se a leitura falhar, nada muda: a coluna mostra o botão ou o aviso de antes.
+function useResumoDetalhes(db, usuario, faltaNoAparelho) {
+  const base = db._baseArquivo || db;
+  const grupos = useResumoServidor({ chave: usuario?.erpRef || usuario?.id, ativo: !AMBIENTE.DEMO && faltaNoAparelho && temConexao() && temSessao(), ler: () => lerResumoMoradores(base, { agrupado: true }) });
+  const arquivados = grupos ? mapaArquivamento(base) : null;
+  return (recorte) => grupos ? resumoDoRecorte(grupos, recorte, arquivados) : null;
+}
+
+function PendenciasMunicipio({municipio,carregarMunicipio,db,carregado,servidor}) {
   const [resumo,setResumo]=useState(null),[carregando,setCarregando]=useState(false),[erro,setErro]=useState('');
   // Moradores do município já estão todos neste aparelho: resume sem nova carga.
   useEffect(()=>{if(carregado&&db&&!resumo&&!carregando)setResumo(resumoMoradores(db,db.processos.filter(p=>p.municipioId===municipio.id)));},[carregado]);
   const carregar=async()=>{if(carregando)return;setCarregando(true);setErro('');try{const dados=dadosVisiveis(await carregarMunicipio(municipio.id));setResumo(resumoMoradores(dados,dados.processos.filter(p=>p.municipioId===municipio.id)));}catch(e){setErro(e.message);}finally{setCarregando(false);}};
   return <div className="municipio-pendencias" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
-    <button className="btn btn-sm" disabled={carregando} onClick={carregar}>{carregando?'Carregando pendências…':resumo?'Atualizar pendências do município':'Carregar pendências do município'}</button>
+    <button className="btn btn-sm" disabled={carregando} onClick={carregar}>{carregando?'Carregando pendências…':resumo||servidor?'Atualizar pendências do município':'Carregar pendências do município'}</button>
     {erro&&<p role="alert" className="msg-erro">{erro}</p>}
-    {resumo&&<div role="status"><p>{resumo.comPend} de {resumo.ativos} moradores com pendências</p><BarraEtapas cont={resumo.cont} ativos={resumo.ativos}/></div>}
+    {(resumo||servidor)&&(()=>{const r=resumo||servidor;return <div role="status"><p>{r.comPend} de {r.ativos} clientes com pendências</p><BarraEtapas cont={r.cont} ativos={r.ativos}/></div>;})()}
   </div>;
 }
 
@@ -3124,10 +1990,11 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
   const sugestoes = busca ? linhas.slice(0, 8) : [];
   const tot = { nucleos: db.nucleos.length, moradores: contagemClientes(db).ativos };
   const ativosLocais = ativosPorChave(db.processos, (p) => p.municipioId);
+  const resumoServidor = useResumoDetalhes(db, usuario, linhas.some((x) => x.ativos > 0 && !recorteCarregado(ativosLocais.get(x.m.id), x.ativos)));
   return (
     <div className="contem">
       <div className="cabeca">
-        <div><h1>Clientes</h1><p>{db.municipios.length} municípios, {tot.nucleos} núcleos e {tot.moradores} moradores ativos. Abra um município para ver remessas, núcleos e moradores.</p></div>
+        <div><h1>Clientes</h1><p>{db.municipios.length} municípios, {tot.nucleos} núcleos e {tot.moradores} clientes ativos. Abra um município para ver remessas, núcleos e clientes.</p></div>
         <div className="flex flex-wrap gap-2">
           <BotaoArquivo colecao="municipios" />
           {cad.perm.estrutura && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "municipio" })}><Plus size={16} />Novo município</button>}
@@ -3171,7 +2038,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
       </div>
       <div className="card rolagem">
         <table className="tab">
-          <thead><tr>{ordem.cabecalho("nome", "Município")}{ordem.cabecalho("remessas", "Remessas")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Moradores")}<th>Detalhes</th>{ordem.cabecalho("ultima", "Última movimentação")}<th>PRF</th><th><span className="sr-only">Ações</span></th></tr></thead>
+          <thead><tr>{ordem.cabecalho("nome", "Município")}{ordem.cabecalho("remessas", "Remessas")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Clientes")}<th>Detalhes</th>{ordem.cabecalho("ultima", "Última movimentação")}<th>PRF</th><th><span className="sr-only">Ações</span></th></tr></thead>
 
           <tbody>
             {ordem.ordenar(linhas, { nome:x=>x.m.nome, remessas:x=>x.remessas, nucleos:x=>x.nucleos, moradores:x=>x.ativos, pendencias:x=>x.ativos ? x.comPend : null, andamento:x=>x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null, ultima:x=>x.ultima?.data }).map(({ m, remessas, nucleos, ativos, comPend, cont, ultima }) => (
@@ -3180,7 +2047,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
                 <td>{remessas || <span style={{ color: "var(--muted)" }}>nenhuma</span>}</td>
                 <td>{nucleos}</td>
                 <td><strong style={{ fontWeight: 650 }}>{ativos}</strong></td>
-                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio} db={db} carregado={recorteCarregado(ativosLocais.get(m.id), ativos)}/></td>
+                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio} db={db} carregado={recorteCarregado(ativosLocais.get(m.id), ativos)} servidor={resumoServidor({ municipioId: m.id })}/></td>
                 <td style={{ whiteSpace: "nowrap" }}>{ultima ? <><span style={{ fontWeight: 600 }}>{tempoRelativo(ultima.data)}</span><div className="ajuda" style={{ margin: 0 }}>{ultima.acao}</div></> : <span style={{ color: "var(--muted)" }}>sem movimentação</span>}</td>
                 <td><button className="btn btn-sm" onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setMunicipioPRF(m.id); }}><FileText size={14} />Dados do PRF ({pendenciasMunicipioPRF(m.prf || {}).length} pendentes)</button></td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><BotaoArquivar colecao="municipios" registro={m} /></td>
@@ -3205,6 +2072,8 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
   const ordem = useOrdenacao("nome");
   const [aba, setAba] = useState("conteudo");
   const cad = useCadastros({ db, usuario, ir, mutar, setToast });
+  const esperadosMunicipio = contagemClientes(db, municipioId).ativos;
+  const resumoServidor = useResumoDetalhes(db, usuario, esperadosMunicipio > 0 && !recorteCarregado(soAtivos(db.processos.filter((p) => p.municipioId === municipioId)).length, esperadosMunicipio));
   const m = municipioDe(db, municipioId);
   if (!m) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Município não encontrado.</p></div>;
   const perm = cad.perm;
@@ -3222,14 +2091,14 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
       <div className="cabeca">
         <div>
           <h1>{m.nome}<span style={{ color: "var(--muted)", fontWeight: 600 }}>/{m.uf}</span></h1>
-          <p>{remessas.length} {remessas.length === 1 ? "remessa" : "remessas"}, {qtdNucleos} {qtdNucleos === 1 ? "núcleo" : "núcleos"}, {rs.ativos} {rs.ativos === 1 ? "morador ativo" : "moradores ativos"}{m.prefixo ? `. Prefixo ${m.prefixo}` : ""}</p>
+          <p>{remessas.length} {remessas.length === 1 ? "remessa" : "remessas"}, {qtdNucleos} {qtdNucleos === 1 ? "núcleo" : "núcleos"}, {rs.ativos} {rs.ativos === 1 ? "cliente ativo" : "clientes ativos"}{m.prefixo ? `. Prefixo ${m.prefixo}` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={`btn btn-sm${aba === "regras" ? " btn-primario" : ""}`} onClick={() => setAba(aba === "regras" ? "conteudo" : "regras")}><ClipboardList size={14} />Regras{temAjusteAlgum ? " (específicas)" : ""}</button>
           {acessoCRM(usuario).pos && <button className="btn" onClick={()=>ir({pag:"prefeitura",id:m.id})}><History size={17} aria-hidden="true"/>Andamentos</button>}
           {perm.editarEstrutura && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "municipio", inicial: m })}><Pencil size={14} />Editar</button>}
           {perm.criarNucleosRemessas && <button className="btn" onClick={() => cad.abrir({ tipo: "nucleo", municipio: m, remessaId: remessas.length === 1 ? remessas[0].id : "" })}><Plus size={15} />Novo núcleo</button>}
-          {perm.criarMoradores && <button className="btn" onClick={() => cad.abrir({ tipo: "morador", municipio: m })} disabled={!remessas.length} title={remessas.length ? "" : "Crie uma remessa antes"}><UserPlus size={15} />Novo morador</button>}
+          {perm.criarMoradores && <button className="btn" onClick={() => cad.abrir({ tipo: "morador", municipio: m })} disabled={!remessas.length} title={remessas.length ? "" : "Crie uma remessa antes"}><UserPlus size={15} />Novo cliente</button>}
           {perm.criarNucleosRemessas && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "remessa", municipio: m })}><Plus size={15} />Nova remessa</button>}
           <BotaoArquivar colecao="municipios" registro={m} />
         </div>
@@ -3238,12 +2107,12 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
       {aba === "regras" && <AbaRegrasMunicipio db={db} municipio={m} usuario={usuario} mutar={mutar} setToast={setToast} />}
       <div className="flex flex-col gap-3" style={{ display: aba === "regras" ? "none" : undefined }}>
         <BuscaClientes key={m.id} db={db} municipioId={m.id} abrirCliente={abrirCliente} demo={AMBIENTE.DEMO} />
-        {!remessas.length && <Aviso tipo="info">{m.nome} ainda não tem remessa. Os núcleos aparecem direto aqui. Crie uma remessa para cadastrar moradores.</Aviso>}
+        {!remessas.length && <Aviso tipo="info">{m.nome} ainda não tem remessa. Os núcleos aparecem direto aqui. Crie uma remessa para cadastrar clientes.</Aviso>}
         {remessas.length > 0 && (
           <Secao titulo="Remessas" acao={<BotaoArquivo municipioId={m.id} />}>
             <div className="rolagem" style={{ margin: "-4px -18px -18px" }}>
               <table className="tab">
-                <thead><tr>{ordem.cabecalho("nome", "Remessa")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Moradores")}<th>Detalhes</th>{ordem.cabecalho("criada", "Criada em")}<th><span className="sr-only">Ações</span></th></tr></thead>
+                <thead><tr>{ordem.cabecalho("nome", "Remessa")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Clientes")}<th>Detalhes</th>{ordem.cabecalho("criada", "Criada em")}<th><span className="sr-only">Ações</span></th></tr></thead>
                 <tbody>
                   {ordem.ordenar(remessas, { nome:r=>nomeRemessa(db,r), nucleos:r=>db.nucleos.filter(n=>n.remessaId === r.id).length, moradores:r=>resumoRemessas.get(r.id).ativos, semNucleo:r=>db.processos.filter(p=>p.remessaId === r.id && ativo(p) && !p.nucleoId).length, pendencias:r=>resumoRemessas.get(r.id).ativos ? resumoRemessas.get(r.id).comPend : null, andamento:r=>{ const x=resumoRemessas.get(r.id);return x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null; }, criada:r=>r.criada }).map((r) => {
                     const ps = db.processos.filter((p) => p.remessaId === r.id);
@@ -3255,7 +2124,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
                         <td>{db.nucleos.filter((n) => n.remessaId === r.id).length}</td>
                         <td><strong style={{ fontWeight: 650 }}>{x.ativos}</strong></td>
 
-                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : "Abra Núcleos para ver pendências e etapas"}</td>
+                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} clientes com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : (() => { const rs = resumoServidor({ municipioId: m.id, remessaId: r.id }); return rs ? <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} clientes com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div> : "Abra Núcleos para ver pendências e etapas"; })()}</td>
                         <td>{dataBR(r.criada)}</td>
                         <td onClick={(e) => e.stopPropagation()} style={{ textAlign: "right", whiteSpace: "nowrap" }}>{perm.editarEstrutura && <button className="btn-icone" onClick={() => cad.abrir({ tipo: "remessa", municipio: m, inicial: r })} aria-label={`Editar ${nomeRemessa(db, r)}`}><Pencil size={14} /></button>}<BotaoArquivar colecao="remessas" registro={r} /></td>
                       </tr>
@@ -3270,8 +2139,8 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
         {semRemessa.length > 0 && (
           <div>
             <h3 style={{ margin: "8px 0 4px", fontSize: 17 }}>{remessas.length ? "Núcleos sem remessa" : "Núcleos"}</h3>
-            <p className="ajuda" style={{ margin: "0 0 10px" }}>{remessas.length ? "Núcleos importados ou criados sem remessa. Coloque-os em uma remessa para cadastrar moradores." : "Núcleos importados ou criados direto no município."}</p>
-            <div className="flex flex-col gap-2">{semRemessa.map(n=><div className="card flex flex-wrap items-center gap-2" style={{padding:12}} key={n.id}><button className="btn" onClick={()=>ir({pag:"nucleo",id:n.id})}>{nomeNucleo(n)}<ChevronRight size={15}/></button><span className="ajuda">Abra o núcleo para consultar moradores e pendências.</span>{perm.editarEstrutura&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"nucleo",municipio:m,inicial:n})}><Pencil size={14}/>Editar</button>}{perm.estrutura&&remessas.length>0&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"vincular",nucleo:n})}>Vincular remessa</button>}<BotaoArquivar colecao="nucleos" registro={n}/></div>)}</div>
+            <p className="ajuda" style={{ margin: "0 0 10px" }}>{remessas.length ? "Núcleos importados ou criados sem remessa. Coloque-os em uma remessa para cadastrar clientes." : "Núcleos importados ou criados direto no município."}</p>
+            <div className="flex flex-col gap-2">{semRemessa.map(n=><div className="card flex flex-wrap items-center gap-2" style={{padding:12}} key={n.id}><button className="btn" onClick={()=>ir({pag:"nucleo",id:n.id})}>{nomeNucleo(n)}<ChevronRight size={15}/></button><span className="ajuda">Abra o núcleo para consultar clientes e pendências.</span>{perm.editarEstrutura&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"nucleo",municipio:m,inicial:n})}><Pencil size={14}/>Editar</button>}{perm.estrutura&&remessas.length>0&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"vincular",nucleo:n})}>Vincular remessa</button>}<BotaoArquivar colecao="nucleos" registro={n}/></div>)}</div>
           </div>
         )}
         {!remessas.length && !semRemessa.length && <p style={{ color: "var(--muted)" }}>Nada cadastrado ainda neste município.</p>}
@@ -3293,7 +2162,7 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
   const semNuc = at.filter((p) => !p.nucleoId).length;
   const x = resumoMoradores(db, ps);
   const livres = db.nucleos.filter((n) => n.municipioId === m.id && !n.remessaId);
-  const ABAS = [["nucleos", "Núcleos"], ["moradores", "Todos os moradores"], ["quadro", "Quadro de etapas"], ["pendencias", "Pendências"], ["historico", "Histórico"]];
+  const ABAS = [["nucleos", "Núcleos"], ["moradores", "Todos os clientes"], ["quadro", "Quadro de etapas"], ["pendencias", "Pendências"], ["historico", "Histórico"]];
   const setAba = (a) => ir({ pag: "remessa", id: r.id, aba: a });
   return (
     <div className="contem">
@@ -3301,14 +2170,14 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
       <div className="cabeca">
         <div>
           <h1>{nomeRemessa(db, r)}{r.titulo ? <span style={{ color: "var(--muted)", fontWeight: 600 }}>, {r.titulo}</span> : null}</h1>
-          <p>{nucleos.length} {nucleos.length === 1 ? "núcleo" : "núcleos"}, {x.ativos} moradores ativos, {x.comPend} com pendência{semNuc ? `, ${semNuc} sem núcleo` : ""}</p>
+          <p>{nucleos.length} {nucleos.length === 1 ? "núcleo" : "núcleos"}, {x.ativos} clientes ativos, {x.comPend} com pendência{semNuc ? `, ${semNuc} sem núcleo` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <BotaoArquivo remessaId={r.id} />
           {perm.editarEstrutura && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "remessa", municipio: m, inicial: r })}><Pencil size={14} />Editar</button>}
           {perm.estrutura && livres.length > 0 && <button className="btn" onClick={() => cad.abrir({ tipo: "trazer", remessa: r })} title="Trazer um núcleo que está sem remessa"><Link2 size={15} />Trazer núcleo sem remessa</button>}
           {perm.criarNucleosRemessas && <button className="btn" onClick={() => cad.abrir({ tipo: "nucleo", municipio: m, remessaId: r.id })}><Plus size={15} />Novo núcleo</button>}
-          {perm.criarMoradores && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "morador", municipio: m, remessaId: r.id })}><UserPlus size={15} />Novo morador</button>}
+          {perm.criarMoradores && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "morador", municipio: m, remessaId: r.id })}><UserPlus size={15} />Novo cliente</button>}
           <BotaoArquivar colecao="remessas" registro={r} />
         </div>
       </div>
@@ -3334,25 +2203,25 @@ function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
   const listados = filtrarPendenciasPorTipo(grupos, tipoAtivo);
   const exportar = async () => {
     try { await exigirAcao("clientes","exportar"); if(log?.nucleoId)await exigirAcao("nucleos","exportar"); if(log?.remessaId)await exigirAcao("remessas","exportar"); }catch(e){setToast(e.message);return;}
-    const linhas = [["Código", "Morador", "Núcleo", "Etapa", "Tipo", "Pendência", "Detalhe"]];
+    const linhas = [CABECALHO_CSV_PENDENCIAS];
     grupos.forEach(({ p, pend, alertas }) => {
       const et = ETAPAS[p.etapa]?.nome || "Concluído";
       const nuc = nucleoDe(db, p.nucleoId)?.codigo || "Sem núcleo";
       pend.forEach((x) => linhas.push([p.codigo, p.requerente.nome, nuc, et, "Requisito", x.label, x.detalhe || ""]));
-      alertas.forEach((x) => linhas.push([p.codigo, p.requerente.nome, nuc, et, "Alerta de dados", x, ""]));
+      alertas.forEach((x) => linhas.push([p.codigo, p.requerente.nome, nuc, et, "Alerta de dados", alertaParaCsv(x), ""]));
     });
     baixarCSV(`pendencias-${normalizar(arquivo).replace(/[^a-z0-9]+/g, "-")}.csv`, linhas);
     mutar((d) => d, "Pendências exportadas", { ...log, detalhe: `${arquivo}: ${linhas.length - 1} linhas, sem CPF` });
     setToast("Planilha de pendências gerada.");
   };
   return (
-    <Secao titulo="O que falta para cada morador" nota="Lista gerada pelas regras de cada etapa. Some sozinha quando o requisito é cumprido." acao={<button className="btn btn-sm" onClick={exportar} disabled={!grupos.length || !acaoPermitida(usuario,"clientes","exportar") || (log?.nucleoId && !acaoPermitida(usuario,"nucleos","exportar")) || (log?.remessaId && !acaoPermitida(usuario,"remessas","exportar"))}><Download size={14} />Exportar planilha</button>}>
+    <Secao titulo="O que falta para cada cliente" nota="Lista gerada pelas regras de cada etapa. Some sozinha quando o requisito é cumprido." acao={<button className="btn btn-sm" onClick={exportar} disabled={!grupos.length || !acaoPermitida(usuario,"clientes","exportar") || (log?.nucleoId && !acaoPermitida(usuario,"nucleos","exportar")) || (log?.remessaId && !acaoPermitida(usuario,"remessas","exportar"))}><Download size={14} />Exportar planilha</button>}>
       {!grupos.length && <p style={{ margin: 0, color: "var(--muted)" }}>Nenhuma pendência aqui.</p>}
       {grupos.length > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label="Resumo das pendências por tipo" style={{ marginBottom: 10 }}>
-        <button type="button" className={`btn btn-sm${!tipoAtivo ? " btn-primario" : ""}`} aria-pressed={!tipoAtivo} onClick={() => setTipoPend("")}>Todos os moradores ({grupos.length})</button>
+        <button type="button" className={`btn btn-sm${!tipoAtivo ? " btn-primario" : ""}`} aria-pressed={!tipoAtivo} onClick={() => setTipoPend("")}>Todos os clientes ({grupos.length})</button>
         {tipos.map((t) => <button key={t.chave} type="button" className={`btn btn-sm${tipoAtivo === t.chave ? " btn-primario" : ""}`} aria-pressed={tipoAtivo === t.chave} onClick={() => setTipoPend(tipoAtivo === t.chave ? "" : t.chave)}>{t.rotulo} ({t.qtd})</button>)}
       </div>}
-      {tipoAtivo && <p className="ajuda" role="status" style={{ margin: "0 0 6px" }}>{listados.length} morador(es) com esta pendência. A planilha exportada continua com todas as pendências.</p>}
+      {tipoAtivo && <p className="ajuda" role="status" style={{ margin: "0 0 6px" }}>{listados.length} cliente(s) com esta pendência. A planilha exportada continua com todas as pendências.</p>}
       {listados.map(({ p, pend, alertas }) => (
         <div key={p.id} style={{ padding: "12px 0", borderTop: "1px solid var(--line2)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3366,118 +2235,6 @@ function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
         </div>
       ))}
     </Secao>
-  );
-}
-
-/* ---------------- importação ---------------- */
-function PaginaImportar({ db, ir, mutar, setToast, embutido = false }) {
-  const [criarRemessas, setCriarRemessas] = useState(true);
-  const plano = montarPlano(db, LEITURA_ERP, criarRemessas);
-  const [selMun, setSelMun] = useState(() => Object.fromEntries(plano.map((pm) => [pm.chave, !pm.existente])));
-  const [selNuc, setSelNuc] = useState(() => Object.fromEntries(plano.flatMap((pm) => pm.nucleos.map((n) => [n.chave, marcadoPorPadrao(n)]))));
-  const [abertos, setAbertos] = useState({});
-  const [confirmar, setConfirmar] = useState(false);
-  const cont = contarImportacao(plano, selMun, selNuc);
-  const nadaMarcado = !cont.municipios && !cont.nucleos && !cont.remessas;
-  const trocarOpcao = (v) => {
-    setCriarRemessas(v);
-    const novo = montarPlano(db, LEITURA_ERP, v);
-    setSelNuc(Object.fromEntries(novo.flatMap((pm) => pm.nucleos.map((n) => [n.chave, marcadoPorPadrao(n)]))));
-  };
-  const importar = () => {
-    const detalhe = `${cont.municipios} municípios, ${cont.remessas} remessas e ${cont.nucleos} núcleos`;
-    mutar((d) => aplicarImportacao(d, plano, selMun, selNuc), "Importação do ERP", { detalhe: `${detalhe} (leitura de ${dataBR(LEITURA_ERP.data)})` });
-    setConfirmar(false);
-    setToast(`Importado: ${detalhe}.`);
-    ir({ pag: "municipios" });
-  };
-  const situacaoTag = (n) => ({ novo: <Tag tipo="ok">Novo núcleo</Tag>, remessa: <Tag tipo="neutra">Só remessa</Tag>, existe: <Tag>Já cadastrado</Tag>, ignorar: <Tag tipo="bloq">Não importar</Tag> })[n.status];
-  return (
-    <div className={embutido ? "" : "contem"} style={{ paddingBottom: 130 }}>
-      {!embutido && <Migalhas itens={[{ rotulo: "Municípios", rota: { pag: "municipios" } }, { rotulo: "Importar do ERP" }]} ir={ir} />}
-      <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: "16px 18px", marginBottom: 14 }}>
-        <div style={{ maxWidth: "70ch" }}>
-          <div className="flex items-center gap-2" style={{ fontWeight: 700, color: "var(--titulo)", fontSize: 16 }}><Database size={17} />Importar do ERP Integral</div>
-          <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>Traz os municípios e núcleos que já existem no ERP. É só leitura: nada muda no ERP. Itens já cadastrados aqui são reconhecidos e não duplicam.</p>
-        </div>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 24, fontWeight: 800, color: "var(--primary)" }}>{LEITURA_ERP.resumo.nucleos} núcleos</div>
-          <div className="ajuda" style={{ margin: 0 }}>em {LEITURA_ERP.resumo.municipios} municípios no kanban de processos; {LEITURA_ERP.resumo.municipiosComPrefixo} com prefixo no financeiro</div>
-        </div>
-      </div>
-      <Aviso tipo="info">Protótipo: amostra de {LEITURA_ERP.municipios.length} municípios lida em {dataBR(LEITURA_ERP.data)}. Na versão final a leitura é feita na hora, com todos os registros.</Aviso>
-
-      <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: "14px 18px", margin: "14px 0" }}>
-        <label className="flex items-center gap-3" style={{ maxWidth: "75ch" }}>
-          <span className="chave"><input type="checkbox" checked={criarRemessas} onChange={(e) => trocarOpcao(e.target.checked)} /><span /></span>
-          <span><strong style={{ color: "var(--titulo)" }}>Criar remessas a partir do nome do núcleo</strong><span className="ajuda" style={{ display: "block", margin: 0 }}>"Ibirama 2 (Dalbérgia) - NUI03" vira o núcleo NUI03 dentro de Ibirama 02, Dalbérgia. Desligado, todos os núcleos entram direto no município, sem remessa.</span></span>
-        </label>
-        <span className="flex gap-2">
-          <button className="btn btn-sm" onClick={() => setAbertos(Object.fromEntries(plano.map((pm) => [pm.chave, true])))}><ChevronDown size={14} />Abrir todos</button>
-          <button className="btn btn-sm" onClick={() => setAbertos({})}>Fechar todos</button>
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        {plano.map((pm) => {
-          const novos = pm.nucleos.filter((n) => n.status === "novo").length;
-          const existentes = pm.nucleos.filter((n) => n.status === "existe").length;
-          const graves = pm.nucleos.filter((n) => n.avisos.some((a) => a.grave)).length;
-          const remNovas = new Set(pm.nucleos.filter((n) => selecionavel(n) && n.remessaNumero !== null && !n.remessaExistente).map((n) => n.remessaNumero)).size;
-          const munAtivo = pm.existente || selMun[pm.chave];
-          const aberto = !!abertos[pm.chave];
-          return (
-            <div key={pm.chave} className="card" style={{ padding: 0, overflow: "hidden" }}>
-              <div className="flex flex-wrap items-center gap-3" style={{ padding: "12px 16px" }}>
-                {pm.existente ? <Tag>Já cadastrado</Tag> : (
-                  <label className="flex items-center gap-2"><input type="checkbox" checked={!!selMun[pm.chave]} onChange={() => setSelMun((s) => ({ ...s, [pm.chave]: !s[pm.chave] }))} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /><span className="sr-only">Importar {pm.nome}</span><Tag tipo="ok">Novo município</Tag></label>
-                )}
-                <div style={{ flex: "1 1 200px" }}>
-                  <strong style={{ color: "var(--titulo)", fontSize: 15.5 }}>{pm.nome}/{pm.uf}</strong>
-                  {pm.existente && normalizar(pm.existente.nome) === normalizar(pm.nome) && pm.existente.nome !== pm.nome && <span className="ajuda" style={{ margin: "0 0 0 8px" }}>reconhecido como {pm.existente.nome}</span>}
-                  <div className="ajuda" style={{ margin: 0 }}>{novos} núcleos novos, {existentes} já cadastrados{criarRemessas ? `, ${remNovas} remessas novas` : ""}{pm.prefixo ? `. Prefixo ${pm.prefixo} (ERP)` : ""}</div>
-                </div>
-                {graves > 0 && <Tag tipo="pend"><AlertTriangle size={12} />{graves} para revisar</Tag>}
-                <OrigemTags origem={pm.fontes} />
-                <button className="btn-icone" onClick={() => setAbertos((a) => ({ ...a, [pm.chave]: !a[pm.chave] }))} aria-expanded={aberto} aria-label={`${aberto ? "Fechar" : "Abrir"} núcleos de ${pm.nome}`}>{aberto ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
-              </div>
-              {aberto && (
-                <div className="rolagem" style={{ borderTop: "1px solid var(--line)" }}>
-                  <table className="tab">
-                    <thead><tr><th style={{ width: 36 }}><span className="sr-only">Importar</span></th><th>Nome no ERP</th><th>Vai para</th><th>Código</th><th>Situação</th><th>Avisos</th></tr></thead>
-                    <tbody>
-                      {pm.nucleos.map((n) => (
-                        <tr key={n.chave} style={n.avisos.some((a) => a.grave) && selecionavel(n) ? { background: "var(--warning-bg)" } : undefined}>
-                          <td><input type="checkbox" checked={selecionavel(n) && !!selNuc[n.chave]} disabled={!selecionavel(n) || !munAtivo} onChange={() => setSelNuc((s) => ({ ...s, [n.chave]: !s[n.chave] }))} aria-label={`Importar ${n.nomeOriginal}`} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>
-                          <td>{n.nomeOriginal}</td>
-                          <td style={{ whiteSpace: "nowrap" }}>{n.naoNucleo ? "—" : n.remessaNumero !== null ? <>{pm.nome} {pad2(n.remessaNumero)}{n.titulo ? `, ${n.titulo}` : ""}{!n.remessaExistente && selecionavel(n) && <span className="ajuda" style={{ margin: "0 0 0 6px" }}>(nova)</span>}</> : <span style={{ color: "var(--muted)" }}>Direto no município</span>}</td>
-                          <td>{n.codigo || "—"}</td>
-                          <td>{situacaoTag(n)}</td>
-                          <td>{n.avisos.map((a) => <div key={a.texto} style={{ fontSize: 13, color: a.grave ? "var(--warning)" : "var(--muted)" }}>{a.texto}</div>)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="barra-salvar">
-        <div className="flex flex-wrap items-center justify-between gap-2" style={{ maxWidth: 1320, margin: "0 auto", padding: "12px 26px" }}>
-          <span>{nadaMarcado ? "Nada marcado para importar." : `Marcado: ${cont.municipios} municípios, ${cont.remessas} remessas e ${cont.nucleos} núcleos.`} Itens com aviso ficam desmarcados até você revisar.</span>
-          <button className="btn btn-primario" style={{ background: "var(--primary-3)", borderColor: "var(--primary-3)" }} disabled={nadaMarcado} onClick={() => setConfirmar(true)}><DatabaseZap size={16} />Importar</button>
-        </div>
-      </div>
-      {confirmar && (
-        <Modal titulo="Confirmar importação" onFechar={() => setConfirmar(false)} rodape={<><button className="btn" onClick={() => setConfirmar(false)}>Voltar</button><button className="btn btn-primario" onClick={importar}>Importar agora</button></>}>
-          <p style={{ margin: "0 0 8px" }}>Serão criados {cont.municipios} municípios, {cont.remessas} remessas e {cont.nucleos} núcleos.</p>
-          <p className="ajuda" style={{ margin: 0 }}>Moradores não são importados nesta etapa. Núcleos importados entram na etapa Documental, sem teto de renda; complete depois em cada núcleo. A importação fica no histórico.</p>
-        </Modal>
-      )}
-    </div>
   );
 }
 
@@ -3570,122 +2327,6 @@ function ReqCampo({ req, podeEditar, salvar }) {
   );
 }
 
-function PainelEtapa({ db, p, ctx, usuario, mutar, setToast, setModal, onAbrirAba }) {
-  const perm = permissoes(usuario);
-  const log = { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined };
-  if (!ativo(p)) {
-    return (
-      <Secao titulo={`Morador ${p.situacao.toLowerCase()}`}>
-        <p style={{ margin: "0 0 8px" }}>{p.motivoSituacao || "Sem motivo registrado."}</p>
-        <p className="ajuda" style={{ margin: "0 0 12px" }}>Não conta para as etapas do núcleo. Os dados continuam guardados.</p>
-        {perm.situacao && <button className="btn" onClick={() => setModal({ tipo: "situacao" })}><Undo2 size={16} />Alterar situação</button>}
-      </Secao>
-    );
-  }
-  if (p.etapa >= TOTAL) {
-    const n = ctx.nucleo;
-    return <Secao titulo="Unidade pronta"><p style={{ margin: 0 }}>Todas as etapas da unidade foram cumpridas. {n ? (n.etapa >= TOTAL_NUCLEO ? "O núcleo já concluiu CRF e matrícula." : `CRF e matrícula são feitas no ${n.codigo}, que está em ${NUCLEO_ETAPAS[n.etapa].nome}.`) : ""}</p></Secao>;
-  }
-  const et = ETAPAS[p.etapa];
-  const reqs = requisitosEtapa(et.id, p, ctx);
-  const contados = reqs.filter(contaNoTotal);
-  const ok = contados.filter((x) => x.ok).length;
-  const tudoOk = ok === contados.length;
-  const podeEtapa = perm.etapa(et.id);
-  const bloqueio = bloqueioPeloNucleo(p, ctx.nucleo);
-  const setorNome = SETORES[SETOR_DA_ETAPA[et.id]].nome;
-  const alternar = (req) => {
-    if (req.bloqueado) return;
-    const marcado = req.tipo === "marcador" ? req.marcado : req.ok;
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.checks[req.id] = !q.checks[req.id]; return d; }, marcado ? "Requisito desmarcado" : "Requisito marcado", { ...log, detalhe: `${p.codigo}: ${req.label}` });
-  };
-  const salvarCampo = (req, valor) => { mutar((d) => { d.processos.find((x) => x.id === p.id).campos[req.id] = valor; return d; }, "Informação da etapa registrada", { ...log, detalhe: `${p.codigo}: ${req.label}: ${valor}` }); setToast(`${req.label} salvo.`); };
-  const concluir = () => {
-    const prox = p.etapa + 1;
-    mutar((d) => { d.processos.find((x) => x.id === p.id).etapa = prox; return d; }, `Etapa concluída: ${et.nome}`, { ...log, detalhe: `${p.codigo} seguiu para ${prox < TOTAL ? ETAPAS[prox].nome : "unidade pronta"}` });
-    setToast(prox < TOTAL ? `Etapa concluída. ${p.codigo} seguiu para ${ETAPAS[prox].nome}.` : "Unidade pronta. Falta o núcleo concluir as etapas dele.");
-  };
-  const retroceder = () => setModal({
-    tipo: "motivo", titulo: `Voltar para ${ETAPAS[p.etapa - 1].nome}`, texto: "Use quando algo da etapa anterior precisa ser refeito. Os requisitos cumpridos continuam marcados.", rotuloBotao: "Voltar etapa",
-    onConfirmar: (motivo) => { mutar((d) => { { const q=d.processos.find((x) => x.id === p.id);q.etapa=p.etapa-1;q.reaberturaFluxo={de:p.etapa,para:p.etapa-1,motivo:motivo.trim()}; } return d; }, `Etapa reaberta: ${ETAPAS[p.etapa - 1].nome}`, { ...log, detalhe: `${p.codigo}: ${motivo}` }); setModal(null); setToast("Etapa anterior reaberta."); },
-  });
-  return (
-    <section className="card" style={{ padding: 18 }}>
-      <div className="flex items-center gap-3">
-        <span style={{ width: 48, height: 48, borderRadius: 999, background: "var(--primary)", color: "var(--on-primary, #fff)", display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none" }}><IconeEtapa id={et.id} tamanho={30} corCheck="#0F5F5B" /></span>
-        <div>
-          <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 600 }}>{et.grupo === 0 ? `Documental, parte ${p.etapa + 1} de 3` : `Etapa ${p.etapa + 1} de ${TOTAL} da unidade`}. Setor {setorNome}</div>
-          <h3 style={{ margin: 0, fontSize: 18, lineHeight: 1.2 }}>{et.completo}</h3>
-        </div>
-      </div>
-      <div style={{ fontSize: 13.5, color: tudoOk ? "var(--ok)" : "var(--warning)", fontWeight: 700, marginTop: 10 }}>{ok} de {contados.length} requisitos cumpridos</div>
-      <ListaRequisitos reqs={reqs} podeMarcar={podeEtapa} onAlternar={alternar} onCampo={salvarCampo} onEscolha={() => {}} onAbrirAba={onAbrirAba} />
-      <div style={{ borderTop: "1px solid var(--line)", paddingTop: 14, marginTop: 4 }}>
-        <button className="btn btn-primario" style={{ width: "100%", justifyContent: "center" }} disabled={!tudoOk || !podeEtapa || !!bloqueio} onClick={concluir}>
-          <Check size={16} />{p.etapa === TOTAL - 1 ? "Concluir a unidade" : `Concluir e seguir para ${ETAPAS[p.etapa + 1].nome}`}
-        </button>
-        <div className="ajuda" style={{ marginTop: 6, color: bloqueio && tudoOk && podeEtapa ? "var(--warning)" : undefined }}>
-          {!podeEtapa ? `Somente o setor ${setorNome} ou a Diretoria conclui esta etapa.` : bloqueio || (!tudoOk ? "O botão libera quando todos os requisitos estiverem cumpridos." : "Tudo certo para concluir.")}
-        </div>
-        {p.etapa > 0 && (podeEtapa || perm.diretor) && <button className="btn-link" style={{ marginTop: 8 }} onClick={retroceder}><Undo2 size={14} />Voltar para a etapa anterior</button>}
-      </div>
-    </section>
-  );
-}
-
-function PainelEtapaNucleo({ db, n, usuario, mutar, setToast, setModal }) {
-  const perm = permissoes(usuario);
-  const log = { nucleoId: n.id, remessaId: n.remessaId || undefined, municipioId: n.municipioId };
-  if (n.etapa >= TOTAL_NUCLEO) return <Secao titulo="Núcleo concluído"><p style={{ margin: 0 }}>CRF registrada, matrículas abertas e títulos entregues. Todas as etapas do {n.codigo} foram cumpridas.</p></Secao>;
-  const et = NUCLEO_ETAPAS[n.etapa];
-  const reqs = requisitosNucleo(db, n, et.id);
-  const ok = reqs.filter((x) => x.ok).length;
-  const tudoOk = ok === reqs.length;
-  const podeEtapa = perm.etapa(et.id);
-  const setorNome = SETORES[SETOR_DA_ETAPA[et.id]].nome;
-  const mudarNucleo = (fn, acao, detalhe) => mutar((d) => { const q = d.nucleos.find((x) => x.id === n.id); q.campos = q.campos || {}; q.checks = q.checks || {}; fn(q); return d; }, acao, { ...log, detalhe: `${n.codigo}: ${detalhe}` });
-  const alternar = (req) => mudarNucleo((q) => { q.checks[req.id] = !q.checks[req.id]; }, req.ok ? "Requisito do núcleo desmarcado" : "Requisito do núcleo marcado", req.label);
-  const salvarCampo = (req, v) => { mudarNucleo((q) => { q.campos[req.id] = v; }, "Informação do núcleo registrada", `${req.label}: ${v}`); setToast(`${req.label} salvo.`); };
-  const escolher = (req, v) => mudarNucleo((q) => { q.campos[req.id] = v; if (req.id === "estudoAmbiental" && v === "nao") q.campos.artAmbiental = ""; }, "Informação do núcleo registrada", `${req.label} ${v === "sim" ? "Sim" : "Não"}`);
-  const concluir = () => {
-    const prox = n.etapa + 1;
-    const r = remessaDe(db, n.remessaId);
-    const nomeN = `${nomeRemessa(db, r)} ${n.codigo}`.trim();
-    const proxNome = prox < TOTAL_NUCLEO ? NUCLEO_ETAPAS[prox].nome : "concluído";
-    const setoresDestino = Array.from(new Set([SETOR_DA_ETAPA[et.id], prox < TOTAL_NUCLEO ? SETOR_DA_ETAPA[NUCLEO_ETAPAS[prox].id] : "posprotocolo", "diretoria"]));
-    mutar((d) => {
-      d.nucleos.find((x) => x.id === n.id).etapa = prox;
-      novaNotificacao(d, { titulo: `${nomeN} concluiu ${et.nome}`, texto: prox < TOTAL_NUCLEO ? `Agora está em ${proxNome}. Setor responsável: ${SETORES[SETOR_DA_ETAPA[NUCLEO_ETAPAS[prox].id]].nome}.` : "O núcleo concluiu todas as etapas.", rota: { pag: "nucleo", id: n.id }, setores: setoresDestino, autor: usuario.nome });
-      return d;
-    }, `Etapa do núcleo concluída: ${et.nome}`, { ...log, detalhe: `${nomeN} seguiu para ${proxNome}. Notificados: ${setoresDestino.map((s) => SETORES[s].nome).join(", ")}` });
-    setToast(prox < TOTAL_NUCLEO ? `${n.codigo} seguiu para ${proxNome}. Os setores foram notificados.` : `${n.codigo} concluído.`);
-  };
-  const retroceder = () => setModal({
-    tipo: "motivo", titulo: `Voltar o núcleo para ${NUCLEO_ETAPAS[n.etapa - 1].nome}`, texto: "Os moradores não mudam de etapa. Use quando algo do núcleo precisa ser refeito.", rotuloBotao: "Voltar etapa do núcleo",
-    onConfirmar: (motivo) => { mutar((d) => { {const q=d.nucleos.find((x) => x.id === n.id);q.etapa=n.etapa-1;q.reaberturaFluxo={de:n.etapa,para:n.etapa-1,motivo:motivo.trim()};} return d; }, `Etapa do núcleo reaberta: ${NUCLEO_ETAPAS[n.etapa - 1].nome}`, { ...log, detalhe: `${n.codigo}: ${motivo}` }); setModal(null); setToast("Etapa do núcleo reaberta."); },
-  });
-  return (
-    <section className="card" style={{ padding: 18 }}>
-      <div className="flex items-center gap-3">
-        <span style={{ width: 48, height: 48, borderRadius: 999, background: "var(--primary)", color: "var(--on-primary, #fff)", display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none" }}><IconeEtapa id={et.icone} tamanho={30} corCheck="#0F5F5B" /></span>
-        <div>
-          <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 600 }}>Etapa {n.etapa + 1} de {TOTAL_NUCLEO} do núcleo. Setor {setorNome}</div>
-          <h3 style={{ margin: 0, fontSize: 18, lineHeight: 1.2 }}>{et.completo}</h3>
-        </div>
-      </div>
-      <div style={{ fontSize: 13.5, color: tudoOk ? "var(--ok)" : "var(--warning)", fontWeight: 700, marginTop: 10 }}>{ok} de {reqs.length} requisitos cumpridos</div>
-      <ListaRequisitos reqs={reqs} podeMarcar={podeEtapa} onAlternar={alternar} onCampo={salvarCampo} onEscolha={escolher} />
-      <div style={{ borderTop: "1px solid var(--line)", paddingTop: 14, marginTop: 4 }}>
-        <button className="btn btn-primario" style={{ width: "100%", justifyContent: "center" }} disabled={!tudoOk || !podeEtapa} onClick={concluir}>
-          <Check size={16} />{n.etapa === TOTAL_NUCLEO - 1 ? "Concluir o núcleo" : `Dar o ok e seguir para ${NUCLEO_ETAPAS[n.etapa + 1].nome}`}
-        </button>
-        <div className="ajuda" style={{ marginTop: 6 }}>{!podeEtapa ? `Somente o setor ${setorNome} ou a Diretoria dá o ok desta etapa.` : !tudoOk ? "O ok libera quando todos os requisitos estiverem cumpridos." : "Ao dar o ok, os setores envolvidos recebem notificação."}</div>
-        {n.etapa > 0 && (podeEtapa || perm.diretor) && <button className="btn-link" style={{ marginTop: 8 }} onClick={retroceder}><Undo2 size={14} />Voltar o núcleo para a etapa anterior</button>}
-      </div>
-    </section>
-  );
-}
-
 /* ---------------- listas ---------------- */
 function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo }) {
   const ordem = useOrdenacao("codigo");
@@ -3693,7 +2334,7 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
   return (
     <div className="card rolagem">
       <table className="tab">
-        <thead><tr>{ordem.cabecalho("codigo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa do núcleo")}{ordem.cabecalho("moradores", "Moradores")}{ordem.cabecalho("pendencias", "Com pendência")}{ordem.cabecalho("teto", "Teto REURB-S")}{ordem.cabecalho("andamento", "Andamento das unidades")}{ordem.cabecalho("origem", "Origem")}<th><span className="sr-only">Ações</span></th></tr></thead>
+        <thead><tr>{ordem.cabecalho("codigo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa do núcleo")}{ordem.cabecalho("moradores", "Clientes")}{ordem.cabecalho("pendencias", "Com pendência")}{ordem.cabecalho("teto", "Teto REURB-S")}{ordem.cabecalho("andamento", "Andamento das unidades")}{ordem.cabecalho("origem", "Origem")}<th><span className="sr-only">Ações</span></th></tr></thead>
         <tbody>
           {ordem.ordenar(nucleos, { codigo:n=>n.codigo, etapa:n=>n.etapa, moradores:n=>resumos.get(n.id).ativos, pendencias:n=>resumos.get(n.id).ativos ? resumos.get(n.id).comPend : null, teto:n=>criterioNucleo(n, db).teto, andamento:n=>{const x=resumos.get(n.id);return x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null;}, origem:n=>(n.origem || []).join(", ") }).map((n) => {
             const rs = resumos.get(n.id);
@@ -3719,7 +2360,7 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
           })}
           {semNucleo && semNucleo.qtd > 0 && (
             <tr className="clic" tabIndex={0} onClick={semNucleo.abrir} onKeyDown={(e) => { if (e.key === "Enter") semNucleo.abrir(); }} style={{ background: "var(--warning-bg)" }}>
-              <td><strong style={{ color: "var(--warning)" }}>Sem núcleo</strong><div className="ajuda" style={{ margin: 0 }}>Moradores ainda não vinculados</div></td>
+              <td><strong style={{ color: "var(--warning)" }}>Sem núcleo</strong><div className="ajuda" style={{ margin: 0 }}>Clientes ainda não vinculados</div></td>
               <td>—</td>
               <td><strong style={{ fontWeight: 650 }}>{semNucleo.qtd}</strong></td>
               <td colSpan={5} className="ajuda">Não passam do Documental até terem núcleo.</td>
@@ -3826,7 +2467,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
   return (
     <>
       <div className="flex flex-wrap gap-2" style={{ marginBottom: 12 }}>
-        <input className="inp" style={{ maxWidth: 300 }} placeholder="Buscar por código, nome ou CPF" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar morador" />
+        <input className="inp" style={{ maxWidth: 300 }} placeholder="Buscar por código, nome ou CPF" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar cliente" />
         <select className="inp" style={{ maxWidth: 220 }} value={etapa} onChange={(e) => setEtapa(e.target.value)} aria-label="Filtrar por etapa">
           <option value="">Todas as etapas</option>
           {ETAPAS.map((e, i) => <option key={e.id} value={String(i)}>{e.nome}</option>)}
@@ -3843,7 +2484,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
       </div>}
       <div className="card rolagem">
         <table className="tab">
-          <thead><tr>{podeMover && <th style={{ width: 36 }}><input type="checkbox" aria-label="Selecionar os moradores desta página" checked={paginaToda} onChange={(e) => alternarSelecao(ordenada.map((p) => p.id), e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></th>}{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Morador")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
+          <thead><tr>{podeMover && <th style={{ width: 36 }}><input type="checkbox" aria-label="Selecionar os clientes desta página" checked={paginaToda} onChange={(e) => alternarSelecao(ordenada.map((p) => p.id), e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></th>}{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Cliente")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>
             {ordenada.map((p) => {
               const pend = pendencias(db, p);
@@ -3853,7 +2494,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
               const n = nucleoDe(db, p.nucleoId);
               return (
                 <tr key={p.id} className="clic" tabIndex={0} onClick={() => abrir(p)} onKeyDown={(e) => { if (e.key === "Enter") abrir(p); }} style={!ativo(p) ? { opacity: 0.7 } : undefined}>
-                  {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "morador sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
+                  {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "cliente sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
                   <td style={{ whiteSpace: "nowrap" }}><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong>{unidadesDe(p).length > 1 && <div className="ajuda" style={{ margin: 0 }}>{unidadesDe(p).length} unidades</div>}</td>
                   <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente?.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge?.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
                     <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
@@ -3870,11 +2511,11 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
                 </tr>
               );
             })}
-            {!lista.length && <tr><td colSpan={(mostrarNucleo ? 7 : 6) + (podeMover ? 1 : 0)} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum morador com esses filtros." : "Nenhum morador cadastrado aqui ainda."}</td></tr>}
+            {!lista.length && <tr><td colSpan={(mostrarNucleo ? 7 : 6) + (podeMover ? 1 : 0)} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum cliente com esses filtros." : "Nenhum cliente cadastrado aqui ainda."}</td></tr>}
           </tbody>
         </table>
       </div>
-      {faixa.paginas > 1 && <nav className="metas-paginacao" aria-label="Páginas de moradores">
+      {faixa.paginas > 1 && <nav className="metas-paginacao" aria-label="Páginas de clientes">
         <span className="ajuda" aria-live="polite">{textoDaFaixa(faixa)}</span>
         <button className="btn btn-sm" disabled={faixa.atual === 0} onClick={() => setPagina(faixa.atual - 1)}><ChevronLeft size={16} />Anterior</button>
         <button className="btn btn-sm" disabled={faixa.atual === faixa.paginas - 1} onClick={() => setPagina(faixa.atual + 1)}>Próxima<ChevronRight size={16} /></button>
@@ -3911,7 +2552,7 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
               );
             })}
             {restantes > 0 && <button type="button" className="btn btn-sm" style={{ marginTop: 8, width: "100%" }} onClick={() => setMostrados((x) => ({ ...x, [c.i]: proximoLoteQuadro(x[c.i]) }))}>Ver mais {Math.min(restantes, LOTE_QUADRO_ETAPAS)} (faltam {restantes})</button>}
-            {!itens.length && <div style={{ fontSize: 13, color: "var(--muted)", padding: "12px 2px 4px" }}>Nenhum morador</div>}
+            {!itens.length && <div style={{ fontSize: 13, color: "var(--muted)", padding: "12px 2px 4px" }}>Nenhum cliente</div>}
                     <div style={{ marginTop: "auto", paddingTop: 12 }}><BotaoArquivo colecao="processos" remessaId={remessaId} nucleoId={nucleoId} etapaCliente={c.i} /></div>
           </div>
         );
@@ -3924,772 +2565,6 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
 const setorMetaPadrao = (setor) => Object.entries(SETORES_METAS_ERP).find(([, s]) => s === setor)?.[0] || "Projetos";
 function inicioDaSemana(d = new Date()) { const x = new Date(d); const dia = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dia); return x.toISOString().slice(0, 10); }
 function somarDias(iso, dias) { const x = new Date(`${iso}T12:00:00`); x.setDate(x.getDate() + dias); return x.toISOString().slice(0, 10); }
-
-/* ---------------- processo ---------------- */
-function CelulaExtra({ form, path, sub, dis }) {
-  const v = getPath(form.rascunho, path) ?? "";
-  const mudar = (e) => form.set(path, e.target.value);
-  if (sub.tipo === "selecao" || sub.tipo === "simnao") {
-    const ops = sub.tipo === "simnao" ? [{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }] : sub.opcoes.map((o) => ({ v: o, t: o }));
-    return <select className="inp" value={v} onChange={mudar} disabled={dis} aria-label={sub.rotulo}><option value="">Selecione</option>{ops.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}</select>;
-  }
-  return <input className="inp" type={sub.tipo === "data" ? "date" : "text"} inputMode={sub.tipo === "numero" ? "decimal" : undefined} value={v} onChange={mudar} disabled={dis} aria-label={sub.rotulo} />;
-}
-
-function CampoExtra({ def, form, dis }) {
-  const base = `extras.${def.id}`;
-  const opcoesDe = (d) => (d.tipo === "selecao" ? d.opcoes : d.tipo === "simnao" ? [{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }] : null);
-  if (def.tipo !== "grupo") {
-    return <Campo form={form} rot={def.rotulo} path={base} span={def.tipo === "texto" ? 2 : 1} dis={dis} opcoes={opcoesDe(def)} tipo={def.tipo === "data" ? "date" : "text"} im={def.tipo === "numero" ? "decimal" : undefined} ajuda={def.ajuda} vazio="Selecione" />;
-  }
-  if (!def.repetir) {
-    return (
-      <fieldset className="grupo-campo" style={{ gridColumn: "1 / -1" }}>
-        <legend>{def.rotulo}</legend>
-        {def.ajuda && <div className="ajuda" style={{ marginBottom: 8 }}>{def.ajuda}</div>}
-        <div className="fg">{def.subcampos.map((s) => <Campo key={s.id} form={form} rot={s.rotulo} path={`${base}.${s.id}`} dis={dis} opcoes={opcoesDe(s)} tipo={s.tipo === "data" ? "date" : "text"} im={s.tipo === "numero" ? "decimal" : undefined} vazio="Selecione" />)}</div>
-      </fieldset>
-    );
-  }
-  const valor = getPath(form.rascunho, base);
-  const linhas = Array.isArray(valor) ? valor : [];
-  return (
-    <fieldset className="grupo-campo" style={{ gridColumn: "1 / -1" }}>
-      <legend>{def.rotulo}</legend>
-      {def.ajuda && <div className="ajuda" style={{ marginBottom: 8 }}>{def.ajuda}</div>}
-      {linhas.length === 0 ? <p className="ajuda" style={{ margin: "0 0 4px" }}>Nenhuma linha preenchida.</p> : (
-        <div className="rolagem">
-          <table className="tab tab-form">
-            <thead><tr>{def.subcampos.map((s) => <th key={s.id}>{s.rotulo}</th>)}<th><span className="sr-only">Ações</span></th></tr></thead>
-            <tbody>
-              {linhas.map((_, i) => (
-                <tr key={i}>
-                  {def.subcampos.map((s) => <td key={s.id} style={{ minWidth: 140 }}><CelulaExtra form={form} path={`${base}.${i}.${s.id}`} sub={s} dis={dis} /></td>)}
-                  <td style={{ width: 44 }}>{!dis && <button className="btn-icone" aria-label={`Remover linha ${i + 1}`} onClick={() => form.set(base, linhas.filter((__, j) => j !== i))}><Trash2 size={14} /></button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {!dis && <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => form.set(base, [...linhas, {}])}><Plus size={14} />Adicionar linha</button>}
-    </fieldset>
-  );
-}
-
-function ExtrasSecao({ defs, secaoId, form, dis }) {
-  const lista = defs.filter((d) => d.ativo && d.secao === secaoId);
-  if (!lista.length) return null;
-  return <div className="fg" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px dashed var(--line)" }}>{lista.map((d) => <CampoExtra key={d.id} def={d} form={form} dis={dis} />)}</div>;
-}
-
-/* ---------------- blocos de pessoa e endereço (campos do Integrado) ---------------- */
-// Ficha de uma pessoa. base = caminho no rascunho ("requerente", "conjuge", "corequerentes.0.pessoa", "ocupantes.2.pessoa").
-// papel: "requerente" (todos os campos), "conjuge" (sem PJ e sem status) ou "ocupante" (tudo opcional, só a qualificação conta).
-function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ = false, representantes = [], campoCodigoMorador = null }) {
-  const x = getPath(form.rascunho, base) || pessoaVazia();
-  const pj = permitirPJ && ehPJ(x);
-  const hojeISO = new Date().toISOString().slice(0, 10);
-  const i = idade(x.nascimento);
-  const casado = x.estadoCivil === "Casado(a)";
-  const P = (k) => `${base}.${k}`;
-  return (
-    <div className="fg">
-      {permitirPJ && <Campo form={form} rot="Tipo de pessoa" path={P("tipoPessoa")} opcoes={[{ v: "fisica", t: "Pessoa física" }, { v: "juridica", t: "Pessoa jurídica" }]} vazio="Pessoa física" dis={dis} />}
-      {pj ? (
-        <>
-          <Campo form={form} rot="Razão social" path={P("nome")} span={2} dis={dis} erro={papel === "requerente" ? campoFaltando(form, P("nome"), x.nome, MENSAGEM_NOME_FALTANDO) : ""} />
-          <Campo form={form} rot="CNPJ" path={P("cnpj")} fmt={fmtCNPJ} im="numeric" dis={dis} erro={x.cnpj && !cnpjValido(x.cnpj) ? "CNPJ inválido. Confira os dígitos." : campoFaltando(form, P("cnpj"), x.cnpj)} />
-          {campoCodigoMorador}
-          <Campo form={form} rot="Representante legal" path={P("representante")} opcoes={representantes.length ? representantes : undefined} vazio="Escolha ou informe abaixo" span={representantes.length ? 1 : 2} dis={dis} ajuda={representantes.length ? "Um dos requerentes cadastrados nesta ficha." : "Nome de quem assina pela empresa. Cadastre a pessoa em Outros requerentes para ter a qualificação completa."} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
-          <Campo form={form} rot="E-mail" path={P("email")} tipo="email" dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
-          {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} />}
-          {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} />}
-        </>
-      ) : (
-        <>
-          <Campo form={form} rot="Nome completo" path={P("nome")} span={2} dis={dis} erro={papel === "requerente" ? campoFaltando(form, P("nome"), x.nome, MENSAGEM_NOME_FALTANDO) : ""} />
-          {papel === "conjuge" && <Campo form={form} rot="Cônjuge é beneficiário?" path={P("beneficiario")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} vazio="Sim (padrão do cadastro)" dis={dis} ajuda="Ao marcar Não, o cônjuge permanece cadastrado, mas sai da qualificação automática de beneficiários e das assinaturas de contrato e procuração. Confira anuência com o Jurídico e revise textos manuais ou modelos personalizados. Documentos já emitidos não são alterados." />}
-          <Campo form={form} rot="Sexo" path={P("sexo")} opcoes={["Feminino", "Masculino"]} dis={dis} />
-          <Campo form={form} rot="Nacionalidade" path={P("nacionalidade")} dis={dis} />
-          <Campo form={form} rot="Naturalidade" path={P("naturalidade")} dis={dis} ph="Cidade/UF" />
-          <CampoCPF form={form} rot={menorDeIdade(x) ? "CPF (opcional para menor de idade)" : papel === "requerente" ? (exigeDocumentoCRM(x.statusCRM) ? "CPF (obrigatório)" : "CPF (obrigatório a partir do Contrato)") : "CPF"} path={P("cpf")} dis={dis} />
-          <Campo form={form} rot="RG" path={P("rg")} dis={dis} />
-          <Campo form={form} rot="Órgão emissor" path={P("rgOrgao")} dis={dis} />
-          <Campo form={form} rot="UF do emissor" path={P("rgUf")} fmt={(s) => s.toUpperCase().slice(0, 2)} dis={dis} />
-          <Campo form={form} rot="Data de nascimento" path={P("nascimento")} tipo="date" dis={dis} erro={x.nascimento && x.nascimento > hojeISO ? "Data no futuro" : ""} ajuda={i === null ? "" : `${i} anos, calculado pela data`} />
-          {campoCodigoMorador}
-          <Campo form={form} rot="Nome da mãe" path={P("mae")} span={2} dis={dis} />
-          <Campo form={form} rot="Nome do pai" path={P("pai")} span={2} dis={dis} />
-          <Campo form={form} rot="Estado civil" path={P("estadoCivil")} opcoes={ESTADOS_CIVIS} dis={dis} />
-          {papel !== "conjuge" && <Campo form={form} rot="Regime de bens" path={P("regimeBens")} opcoes={REGIMES} dis={dis || !casado} />}
-          {papel !== "conjuge" && <Campo form={form} rot="Data da união" path={P("dataUniao")} tipo="date" dis={dis} erro={x.dataUniao && !x.estadoCivil ? "Informe o estado civil" : ""} />}
-          {papel !== "conjuge" && ["Divorciado(a)", "Viúvo(a)"].includes(x.estadoCivil) && <Campo form={form} rot="Data da separação ou óbito" path={P("dataSeparacao")} tipo="date" dis={dis} />}
-          <Campo form={form} rot="Profissão" path={P("profissao")} dis={dis} />
-          <Campo form={form} rot="Empregador" path={P("empregador")} dis={dis} />
-          <Campo form={form} rot="Renda mensal (R$)" path={P("renda")} im="decimal" dis={dis} />
-          <Campo form={form} rot="Pessoa com deficiência" path={P("deficiencia")} opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={dis} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
-          <Campo form={form} rot="Tem WhatsApp?" path={P("whatsapp")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} dis={dis} />
-          <Campo form={form} rot="E-mail" path={P("email")} tipo="email" span={2} dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
-          {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} ajuda="Mesma lista usada no CRM da Integral." />}
-          {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} ajuda="Será ligado à gestão de pagamentos." />}
-        </>
-      )}
-    </div>
-  );
-}
-function BlocoEndereco({ form, base, dis, aoCopiar, rotuloCopiar }) {
-  const e = getPath(form.rascunho, base) || enderecoVazio();
-  const P = (k) => `${base}.${k}`;
-  return (
-    <>
-      {aoCopiar && !dis && <div style={{ marginBottom: 10 }}><button type="button" className="btn btn-sm" onClick={aoCopiar}><Copy size={13} />{rotuloCopiar}</button></div>}
-      <div className="fg">
-        <Campo form={form} rot="Logradouro" path={P("logradouro")} span={2} dis={dis} />
-        <Campo form={form} rot="Número" path={P("numero")} dis={dis} />
-        <Campo form={form} rot="Complemento" path={P("complemento")} dis={dis} />
-        <Campo form={form} rot="Bairro" path={P("bairro")} dis={dis} />
-        <Campo form={form} rot="Localidade" path={P("localidade")} dis={dis} ph="Loteamento, comunidade ou referência" />
-        <Campo form={form} rot="Município" path={P("municipio")} dis={dis} />
-        <Campo form={form} rot="UF" path={P("uf")} fmt={(s) => s.toUpperCase().slice(0, 2)} dis={dis} />
-        <Campo form={form} rot="CEP" path={P("cep")} fmt={fmtCEP} im="numeric" dis={dis} erro={e.cep && so(e.cep).length !== 8 ? "O CEP tem 8 dígitos" : ""} />
-      </div>
-    </>
-  );
-}
-// Lista editável de pessoas ligadas ao processo (outros requerentes ou ocupantes)
-function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }) {
-  const lista = getPath(form.rascunho, chave) || [];
-  const setLista = (nova) => form.set(chave, nova);
-  const [aberto, setAberto] = useState(null);
-  const [remocao, setRemocao] = useState(null);
-  // Pessoa com dados preenchidos só sai da ficha depois de confirmar (UI-C10).
-  const remover = (item) => { const tirar = () => setLista(lista.filter((y) => y.id !== item.id)); if (pessoaTemDados(item, novo.criar())) setRemocao({ ...confirmacaoRemocaoPessoa(titulo, item.pessoa?.nome), onConfirmar: () => { setRemocao(null); tirar(); } }); else tirar(); };
-  return (
-    <div>
-      {lista.length === 0 && <p className="ajuda" style={{ margin: "0 0 10px" }}>{vazio}</p>}
-      {lista.map((item, i) => {
-        const x = item.pessoa || {};
-        const faltas = faltantesQualificacao(x);
-        const expandido = aberto === item.id;
-        return (
-          <div key={item.id} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px", marginBottom: 8 }}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button type="button" className="btn-link" style={{ fontWeight: 650, color: "var(--titulo)", textAlign: "left" }} onClick={() => setAberto(expandido ? null : item.id)}>
-                {expandido ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{x.nome || `${titulo} ${i + 1}`}{cabecalho ? cabecalho(item) : ""}
-              </button>
-              <span className="flex items-center gap-2">
-                {faltas.length ? <Tag tipo="pend">Falta {faltas.slice(0, 2).join(", ")}{faltas.length > 2 ? ` +${faltas.length - 2}` : ""}</Tag> : <Tag tipo="ok"><Check size={12} />Qualificação completa</Tag>}
-                {!dis && <button type="button" className="btn-icone" aria-label={`Remover ${x.nome || titulo}`} onClick={() => remover(item)}><Trash2 size={14} /></button>}
-              </span>
-            </div>
-            {expandido && <div style={{ marginTop: 10 }}>{novo.render(item, i)}</div>}
-          </div>
-        );
-      })}
-      {!dis && <button type="button" className="btn btn-sm" onClick={() => { const item = novo.criar(); setLista([...lista, item]); setAberto(item.id); }}><Plus size={14} />{novo.rotulo}</button>}
-      {remocao && <ModalConfirmar {...remocao} onFechar={() => setRemocao(null)} />}
-    </div>
-  );
-}
-
-function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, cancelado }) {
-  const municipio = municipioDe(db, p.municipioId);
-  const remessasMun = db.remessas.filter((r) => r.municipioId === p.municipioId).sort((a, b) => a.numero - b.numero);
-  const defs = (db.campos?.lista || []).filter((c) => !campoConfrontante(c.id));
-  const form = { rascunho, ia: iaPaths, faltando, set: (path, v) => setRascunho((r) => { const c = clone(r); setPath(c, path, v); return c; }) };
-  const pode = (k) => !cancelado && (perm.editarClientes || !!perm[k]);
-  const pd = { ...p, ...rascunho };
-  const nucleoDraft = db.nucleos.find((n) => n.id === pd.nucleoId) || null;
-  const alertas = alertasDados(pd, { nucleo: nucleoDraft, duplicado: acharDuplicado(db, pd) });
-  const req = rascunho.requerente;
-  const mostraConj = !ehPJ(req) && (COM_CONJUGE.includes(req.estadoCivil) || !!rascunho.conjuge.nome);
-  const sug = sugerirModalidade(pd, nucleoDraft, db);
-  const disCad = !pode("cadastro");
-  const disImovel = !pode("imovel");
-  const copiarEndereco = (de, para) => form.set(para, clone(getPath(rascunho, de) || enderecoVazio()));
-  // Quem pode representar uma PJ ou um menor: o requerente principal e os outros requerentes pessoa física
-  const representantes = [{ v: "principal", t: `${req.nome || "Requerente principal"} (requerente)` }, ...(rascunho.corequerentes || []).filter((c) => !ehPJ(c.pessoa) && c.tipo !== "menor").map((c) => ({ v: c.id, t: c.pessoa.nome || "Outro requerente sem nome" }))];
-  // USO-C6: Social e Imóvel ficam recolhidos enquanto vazios; o indicador usa a régua do contrato.
-  const [abertas, setAbertas] = useState([]);
-  const recolhida = (secao) => secaoRecolhida({ rascunho, secao, defs, abertas, destacados: [...iaPaths, ...(faltando || [])] });
-  const progresso = progressoFichaContrato(pd);
-  const resumoRecolhida = { social: "Nada preenchido ainda. Abra quando tiver renda, CadÚnico ou modalidade.", imovel: `${nomeRemessa(db, remessaDe(db, rascunho.remessaId))}, ${nucleoDraft ? nomeNucleo(nucleoDraft) : "sem núcleo"}. Dados do imóvel ainda não preenchidos.` };
-
-  const blocos = {
-    [SECAO_CONFRONTANTES.id]: <FormConfrontantes valores={confrontantesDe(pd)} pode={pode("imovel")} onChange={(lado, valor) => form.set(`extras.${CONFRONTANTES.find((c) => c.lado === lado).id}`, valor)}><ExtrasSecao defs={defs} secaoId={SECAO_CONFRONTANTES.id} form={form} dis={disImovel} /></FormConfrontantes>,
-    requerente: (
-      <Secao titulo="Requerente" nota={ehPJ(req) ? "Pessoa jurídica: o contrato e a procuração saem em nome da empresa, assinados pelo representante legal." : ""}>
-        <BlocoPessoa form={form} base="requerente" papel="requerente" dis={disCad} perm={perm} permitirPJ representantes={representantes.slice(1)} campoCodigoMorador={<Campo form={form} rot="Código do morador" path="codigo" dis={disCad} fmt={normalizarCodigoMorador} erro={rascunho.codigo !== p.codigo ? erroCodigoMorador(rascunho.codigo, (db._baseArquivo || db).processos, p) : ""} ajuda="A alteração será aplicada ao salvar o cadastro." />} />
-        <ExtrasSecao defs={defs} secaoId="requerente" form={form} dis={disCad} />
-      </Secao>
-    ),
-    conjuge: mostraConj ? (
-      <Secao titulo="Cônjuge ou companheiro(a)">
-        <BlocoPessoa form={form} base="conjuge" papel="conjuge" dis={disCad} perm={perm} />
-        <ExtrasSecao defs={defs} secaoId="conjuge" form={form} dis={disCad} />
-      </Secao>
-    ) : null,
-    corequerentes: (
-      <Secao titulo={`Outros requerentes${(rascunho.corequerentes || []).length ? ` (${rascunho.corequerentes.length})` : ""}`} nota="Herdeiros, coproprietários ou quem mais assina como requerente da mesma unidade. Cada um pode ter cônjuge e tipo próprio, como no Integrado.">
-        <ListaPessoas form={form} chave="corequerentes" dis={disCad} perm={perm} titulo="Requerente" vazio="Só o requerente principal nesta unidade."
-          cabecalho={(c) => (c.tipo && c.tipo !== "normal" ? ` · ${TIPOS_REQUERENTE.find((t) => t.v === c.tipo)?.t || c.tipo}` : "")}
-          novo={{
-            rotulo: "Adicionar requerente",
-            criar: () => ({ id: uid("cr"), tipo: "normal", representanteId: "", beneficiario: "sim", unidadeId: "", pessoa: pessoaVazia(), conjuge: pessoaVazia() }),
-            render: (c, i) => {
-              const B = `corequerentes.${i}`;
-              const precisaRep = c.tipo === "menor" || c.tipo === "representado";
-              const conj = !ehPJ(c.pessoa) && (COM_CONJUGE.includes(c.pessoa.estadoCivil) || !!c.conjuge?.nome);
-              return (
-                <div className="flex flex-col gap-3">
-                  <div className="fg">
-                    <Campo form={form} rot="Tipo" path={`${B}.tipo`} opcoes={TIPOS_REQUERENTE} vazio="Pessoa física" dis={disCad} />
-                    <Campo form={form} rot="Beneficiário do título?" path={`${B}.beneficiario`} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} dis={disCad} />
-                    {precisaRep && <Campo form={form} rot="Representante" path={`${B}.representanteId`} opcoes={representantes.filter((r) => r.v !== c.id)} vazio="Escolha o representante" span={2} dis={disCad} ajuda="Quem responde por esta pessoa: pai, mãe, tutor, curador ou procurador, cadastrado nesta ficha." />}
-                    {unidadesDe(pd).length > 1 && <Campo form={form} rot="Unidade" path={`${B}.unidadeId`} opcoes={unidadesDe(pd).map((u, k) => ({ v: u.id, t: codigoUnidade(pd, k) }))} vazio="Todas as unidades" dis={disCad} />}
-                  </div>
-                  <BlocoPessoa form={form} base={`${B}.pessoa`} papel="requerente" dis={disCad} perm={perm} permitirPJ={c.tipo === "juridica"} representantes={representantes.filter((r) => r.v !== c.id)} />
-                  {conj && (
-                    <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 10 }}>
-                      <div className="rot" style={{ marginBottom: 8 }}>Cônjuge ou companheiro(a) de {c.pessoa.nome || "requerente"}</div>
-                      <BlocoPessoa form={form} base={`${B}.conjuge`} papel="conjuge" dis={disCad} perm={perm} />
-                    </div>
-                  )}
-                </div>
-              );
-            },
-          }} />
-        <ExtrasSecao defs={defs} secaoId="corequerentes" form={form} dis={disCad} />
-      </Secao>
-    ),
-    ocupantes: (
-      <Secao titulo={`Ocupantes do imóvel${(rascunho.ocupantes || []).length ? ` (${rascunho.ocupantes.length})` : ""}`} nota="Quem mora no imóvel além do requerente e do cônjuge. Nenhum campo é obrigatório, mas a qualificação (nome, CPF, RG, nascimento, mãe, estado civil e profissão) conta na etapa Documental.">
-        <ListaPessoas form={form} chave="ocupantes" dis={!pode("social")} perm={perm} titulo="Ocupante" vazio="Nenhum ocupante cadastrado."
-          cabecalho={(o) => (o.parentesco ? ` · ${o.parentesco}` : "")}
-          novo={{
-            rotulo: "Adicionar ocupante",
-            criar: () => ({ id: uid("oc"), parentesco: "", vinculo: "principal", pessoa: pessoaVazia() }),
-            render: (o, i) => (
-              <div className="flex flex-col gap-3">
-                <div className="fg">
-                  <Campo form={form} rot="Parentesco" path={`ocupantes.${i}.parentesco`} opcoes={PARENTESCOS} vazio="Não informado" dis={!pode("social")} />
-                  <Campo form={form} rot="Em relação a" path={`ocupantes.${i}.vinculo`} opcoes={representantes} vazio="Requerente principal" dis={!pode("social")} />
-                </div>
-                <BlocoPessoa form={form} base={`ocupantes.${i}.pessoa`} papel="ocupante" dis={!pode("social")} perm={perm} />
-              </div>
-            ),
-          }} />
-        <ExtrasSecao defs={defs} secaoId="ocupantes" form={form} dis={!pode("social")} />
-      </Secao>
-    ),
-    endereco: (
-      <Secao titulo="Endereço de residência" nota="Onde o requerente mora hoje. Se for o próprio imóvel em regularização, copie do endereço do imóvel.">
-        {!disCad && cepDoNucleo(nucleoDraft, rascunho.endereco) && <div style={{ marginBottom: 10 }}><button type="button" className="btn btn-sm" onClick={() => form.set("endereco.cep", cepDoNucleo(nucleoDraft, rascunho.endereco))}><MapPin size={13} />Usar o CEP do núcleo ({cepDoNucleo(nucleoDraft, rascunho.endereco)})</button></div>}
-        <BlocoEndereco form={form} base="endereco" dis={disCad} aoCopiar={() => copiarEndereco("enderecoImovel", "endereco")} rotuloCopiar="Usar o endereço do imóvel" />
-        <ExtrasSecao defs={defs} secaoId="endereco" form={form} dis={disCad} />
-      </Secao>
-    ),
-    enderecoImovel: (
-      <Secao titulo="Endereço do imóvel" nota="Onde fica a unidade em regularização. Pode ser diferente da residência do requerente.">
-        {!disImovel && cepDoNucleo(nucleoDraft, rascunho.enderecoImovel) && <div style={{ marginBottom: 10 }}><button type="button" className="btn btn-sm" onClick={() => form.set("enderecoImovel.cep", cepDoNucleo(nucleoDraft, rascunho.enderecoImovel))}><MapPin size={13} />Usar o CEP do núcleo ({cepDoNucleo(nucleoDraft, rascunho.enderecoImovel)})</button></div>}
-        <BlocoEndereco form={form} base="enderecoImovel" dis={disImovel} aoCopiar={() => copiarEndereco("endereco", "enderecoImovel")} rotuloCopiar="Usar o endereço de residência" />
-        <ExtrasSecao defs={defs} secaoId="enderecoImovel" form={form} dis={disImovel} />
-      </Secao>
-    ),
-    imovel: (
-      <Secao titulo="Imóvel, remessa e núcleo">
-        <div className="fg">
-          <div>
-            <span className="rot">Município</span>
-            <div className="inp" style={{ background: "var(--hover)", color: "var(--muted)", display: "flex", alignItems: "center" }}>{municipio ? `${municipio.nome}/${municipio.uf}` : "Não encontrado"}</div>
-          </div>
-          <div>
-            <label className="rot" htmlFor="remessaId">Remessa</label>
-            <select id="remessaId" className="inp" value={rascunho.remessaId} disabled={!pode("cadastro")} onChange={(e) => { const v = e.target.value; setRascunho((r0) => { const c = clone(r0); c.remessaId = v; const nuc = db.nucleos.find((x) => x.id === c.nucleoId); if (nuc && nuc.remessaId && nuc.remessaId !== v) c.nucleoId = ""; return c; }); }}>
-              {remessasMun.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
-            </select>
-            <div className="ajuda">Todo morador precisa de uma remessa.</div>
-          </div>
-          <Campo form={form} rot="Núcleo" path="nucleoId" opcoes={db.nucleos.filter((n) => n.municipioId === p.municipioId && (n.remessaId === rascunho.remessaId || !n.remessaId)).map((n) => ({ v: n.id, t: `${nomeNucleo(n)}${n.remessaId ? "" : " (sem remessa)"}` }))} vazio="Sem núcleo" span={2} dis={disImovel} ajuda={nucleoDraft && !nucleoDraft.remessaId ? `Ao salvar, o ${nucleoDraft.codigo} será colocado nesta remessa.` : ""} />
-          <Campo form={form} rot="Área declarada no documento (m²)" path="imovel.area" im="decimal" dis={disImovel} ajuda="A área medida e o memorial de cada unidade ficam na aba Unidade." />
-          <Campo form={form} rot="Comprovante de posse" path="imovel.comprovantePosse" opcoes={POSSE} dis={disImovel} />
-          <Campo form={form} rot="Matrícula ou transcrição de origem" path="imovel.matricula" dis={disImovel} />
-          <Campo form={form} rot="Data de aquisição da posse" path="imovel.aquisicao" tipo="date" dis={disImovel} />
-          <Campo form={form} rot="Objeto" path="imovel.objeto" opcoes={OBJETOS_REURB} vazio="Não definido" dis={disImovel} />
-          <Campo form={form} rot="Instrumento" path="imovel.instrumento" opcoes={INSTRUMENTOS_REURB} vazio="Não definido" dis={disImovel} />
-          <Campo form={form} rot="Ocupa área pública?" path="imovel.areaPublica" opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={disImovel} />
-          <Campo form={form} rot="Imóvel em inventário?" path="imovel.inventario" opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={disImovel} />
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <label className="rot" htmlFor="imovel.historicoPosse">Histórico da posse{iaPaths.includes("imovel.historicoPosse") && <span style={{ color: "var(--primary-3)", marginLeft: 6 }}>sugerido pela IA</span>}</label>
-          <textarea id="imovel.historicoPosse" className={`inp${iaPaths.includes("imovel.historicoPosse") ? " ia" : ""}`} rows={4} value={rascunho.imovel?.historicoPosse || ""} disabled={disImovel} onChange={(e) => form.set("imovel.historicoPosse", e.target.value)} placeholder="Como a posse começou, de quem foi adquirida, por qual documento e desde quando. A IA preenche ao analisar o comprovante de posse; o agente pode editar." />
-          <div className="ajuda">Entra no requerimento, na declaração de posse e no PRF.</div>
-        </div>
-        <ExtrasSecao defs={defs} secaoId="imovel" form={form} dis={disImovel} />
-      </Secao>
-    ),
-    social: (
-      <Secao titulo="Social e modalidade">
-        <div className="fg">
-          <Campo form={form} rot="Pessoas no imóvel" path="social.ocupantes" im="numeric" fmt={(s) => so(s).slice(0, 2)} dis={!pode("social")} ajuda={`Cadastradas nesta ficha: ${1 + (rascunho.conjuge?.nome ? 1 : 0) + (rascunho.corequerentes || []).length + (rascunho.ocupantes || []).length}`} />
-          <Campo form={form} rot="Renda familiar (R$)" path="social.rendaFamiliar" im="decimal" dis={!pode("social")} />
-          <Campo form={form} rot="Possui outro imóvel?" path="social.possuiImovel" opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={!pode("social")} />
-          <Campo form={form} rot="Inscrito no CadÚnico?" path="social.cadUnico" opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={!pode("social")} />
-          <Campo form={form} rot="Modalidade" path="social.modalidade" opcoes={["REURB-S", "REURB-E"]} vazio="Não definida" dis={!pode("social")} />
-        </div>
-        {sug.aviso ? (
-          <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", width: "100%" }}><AlertTriangle size={14} />{sug.aviso}</div>
-        ) : (
-          <div style={{ marginTop: 12, padding: "11px 14px", background: "var(--soft)", border: "1px solid var(--line)", borderRadius: 12 }}>
-            <div style={{ fontSize: 13, color: "var(--muted)" }}>Teto do {nucleoDraft.codigo} para REURB-S: <strong style={{ color: "var(--titulo)" }}>{moeda(sug.teto)}</strong>{sug.sm ? ` (${qtdSalarios(sug.teto, sug.sm)} salários mínimos de ${moeda(sug.sm)})` : ""}</div>
-            {sug.modalidade ? (
-              <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginTop: 6 }}>
-                <div><strong>Sugestão: {sug.modalidade}.</strong> {sug.motivo}</div>
-                {pode("social") && rascunho.social.modalidade !== sug.modalidade && <button className="btn btn-sm" onClick={() => form.set("social.modalidade", sug.modalidade)}>Usar sugestão</button>}
-              </div>
-            ) : <div className="ajuda">Preencha renda familiar e a declaração sobre outro imóvel para ver a sugestão.</div>}
-          </div>
-        )}
-        <ExtrasSecao defs={defs.filter(d => d.id !== "cp_familia")} secaoId="social" form={form} dis={!pode("social")} />
-      </Secao>
-    ),
-  };
-  const blocoPersonalizado = (sec) => {
-    const lista = defs.filter((d) => d.ativo && d.secao === sec.id);
-        if (!lista.length) return null;
-        const dis = cancelado || !(perm.editarClientes || perm.secao(sec.setor));
-        return (
-          <Secao key={sec.id} titulo={sec.nome} nota="Informações compartilhadas entre os setores.">
-            <div className="fg">{lista.map((d) => <CampoExtra key={d.id} def={d} form={form} dis={dis} />)}</div>
-          </Secao>
-        );
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      {alertas.length > 0 && (
-        <div className="card" style={{ padding: "12px 16px", borderColor: "#EAD3A2", background: "var(--warning-bg)" }}>
-          <div className="flex items-center gap-2" style={{ fontWeight: 700, color: "var(--warning)" }}><AlertTriangle size={16} />Confira estes pontos</div>
-          <ul style={{ margin: "6px 0 0 20px", padding: 0 }}>{alertas.map((a) => <li key={a}>{a}</li>)}</ul>
-        </div>
-      )}
-      {!perm.editarClientes && !perm.cadastro && !perm.imovel && !perm.social && <div className="tag tag-neutra" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal" }}><Lock size={14} />Seu perfil consulta o cadastro, mas não altera dados.</div>}
-
-      <div className="flex flex-wrap items-center gap-2">{progresso.completa ? <Tag tipo="ok"><Check size={12} />Ficha completa para o contrato</Tag> : <Tag tipo="pend">{progresso.faltando.length === 1 ? "Falta 1 item" : `Faltam ${progresso.faltando.length} itens`} para o contrato</Tag>}</div>
-      {!progresso.completa && <div className="ajuda" style={{ margin: 0 }}>Exigido pelo contrato: {progresso.faltando.join("; ")}.</div>}
-      {secoesOrdenadas(db.campos).map((sec) => <Fragment key={sec.id}>{recolhida(sec.id) ? <Secao titulo={sec.id === "social" ? "Social e modalidade" : "Imóvel, remessa e núcleo"} nota={resumoRecolhida[sec.id]} acao={<button type="button" className="btn btn-sm" aria-expanded="false" onClick={() => setAbertas((a) => [...a, sec.id])}><ChevronDown size={14} />Preencher</button>} /> : Object.prototype.hasOwnProperty.call(blocos, sec.id) ? blocos[sec.id] : blocoPersonalizado(sec)}</Fragment>)}
-    </div>
-  );
-}
-
-function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplicarIA, cancelado, onEdicaoPendente, recarregar }) {
-  const timbradoTermo = useTimbrado(db, p.municipioId);
-  const regrasMun = regrasDoMunicipio(db, p.municipioId);
-  const [tipoEsperado, setTipoEsperado] = useState("auto");
-  const [pessoaEscolhida, setPessoaEscolhida] = useState("");
-  const [arquivos, setArquivos] = useState([]);
-  const [fila, setFila] = useState(null);
-  const [lote, setLote] = useState([]);
-  const [estado, setEstado] = useState("ocioso");
-  const [erro, setErro] = useState("");
-  const [resultado, setResultado] = useState(null);
-  const [selecao, setSelecao] = useState({});
-  const [forcar, setForcar] = useState(null);
-  const [verificarHumano, setVerificarHumano] = useState(null);
-  const inputRef = useRef(null);
-  const sessaoIA = useRef(null);
-  if (!sessaoIA.current) sessaoIA.current = criarSessaoDocumentosIA();
-  const processandoRef = useRef(false);
-  const ativoRef = useRef(true);
-  const registradosRef = useRef(new Set());
-  useEffect(() => {
-    ativoRef.current = true;
-    return () => { ativoRef.current = false; sessaoIA.current.limpar(); };
-  }, []);
-  const regras = regrasMun;
-  const podeEnviar = !cancelado && (perm.editarClientes || perm.cadastro || perm.social);
-  const podeSecao = (path) => { const s = path.split(".")[0]; return perm.editarClientes || (s === "imovel" ? perm.imovel : s === "social" ? perm.social : perm.cadastro); };
-  const qtdRegras = regrasDocumentoCliente(regras, tipoEsperado).length;
-
-  const arquivo = arquivos[0] || null;
-  const descartarArquivo = () => { if (processandoRef.current) return; sessaoIA.current.limpar(); setArquivos([]); if (inputRef.current) inputRef.current.value = ""; };
-  const escolher = (lista) => {
-    if (processandoRef.current) return;
-    setErro(""); setResultado(null); setEstado("ocioso");
-    const escolhidos = Array.from(lista || []);
-    if (!escolhidos.length) { setArquivos([]); return; }
-    const recusados = [];
-    const aceitos = escolhidos.filter((f) => {
-      const extensaoOk = /\.(pdf|jpe?g|png|webp|gif|heic|heif|tiff?|bmp|avif)$/i.test(f.name);
-      if (!TIPOS_ACEITOS.includes(f.type) && !extensaoOk) { recusados.push(`${f.name}: formato não aceito`); return false; }
-      if (f.size > LIMITE_DOCUMENTO_IA) { recusados.push(`${f.name}: ${(f.size / 1048576).toFixed(1)} MB, acima de 20 MB`); return false; }
-      return true;
-    }).slice(0, MAX_LOTE);
-    if (escolhidos.length > MAX_LOTE) recusados.push(`só os primeiros ${MAX_LOTE} arquivos entram de uma vez`);
-    setArquivos(aceitos);
-    if (recusados.length) setErro(`${recusados.join(". ")}.`);
-    if (inputRef.current) inputRef.current.value = "";
-  };
-  const tirarDaLista = (k) => { if (!processandoRef.current) setArquivos((x) => x.filter((y, j) => j !== k)); };
-  const contextoDoProcesso = () => {
-    const n = nucleoDe(db, p.nucleoId);
-    const m = municipioDe(db, p.municipioId);
-    return {
-      requerente: rascunho.requerente.nome, conjuge: rascunho.conjuge.nome,
-      // IA-C6: o CPF do requerente só vai quando o documento pode ser dele.
-      cpf: (!pessoaEscolhida || pessoaEscolhida === "requerente") && cpfValido(rascunho.requerente.cpf) ? fmtCPF(rascunho.requerente.cpf) : "",
-      endereco: `${rascunho.endereco.logradouro || ""}${rascunho.endereco.numero ? `, ${rascunho.endereco.numero}` : ""}${rascunho.endereco.bairro ? `, ${rascunho.endereco.bairro}` : ""}`.replace(/^,\s*/, "").trim(),
-      municipio: m ? `${m.nome}/${m.uf}` : "",
-      nucleo: n ? nomeNucleo(n) : "",
-      pessoaEscolhida,
-      pessoas: pessoasParaIA(rascunho, pessoaEscolhida),
-      membros: pessoaEscolhida ? "" : (rascunho.social?.membros || []).map((x) => x.nome).filter(Boolean).join(", "),
-    };
-  };
-  const contextoAnalise = contextoDoProcesso();
-  const escopoAnalise = { processoId: p.id, municipioId: p.municipioId, usuarioId: usuario.id, podeEnviar, permissoes: perm };
-  const contextoCache = { tipoEsperado, regras: regrasDocumentoCliente(regras, tipoEsperado), regrasObrigatorias: regras, pessoas: contextoAnalise, tipos: DOC_TIPOS, data: new Date().toISOString().slice(0, 10) };
-  const chaveContexto = JSON.stringify({ escopoAnalise, contextoCache });
-  const contextoVigenteRef = useRef(chaveContexto);
-  contextoVigenteRef.current = chaveContexto;
-  const verificarContexto = () => { if (!ativoRef.current || contextoVigenteRef.current !== chaveContexto) throw new Error("A tela ou o contexto mudou. Analise novamente neste cadastro."); };
-  useEffect(() => { sessaoIA.current.limpar(); }, [chaveContexto]);
-  const analisarCliente = async (alvo) => {
-    verificarContexto();
-    const verificar = sessaoIA.current.verificarAtual();
-    try {
-      const headers = await cabecalhosIA();
-      verificar();
-      // Confere acesso e modelo no servidor antes de qualquer cache, sem chamada paga.
-      const configuracao = await obterConfiguracaoDocumentosIA(URL_IA, headers);
-      verificar();
-      if (!ativoRef.current || !podeEnviar) throw new Error("A tela ou a permissão mudou. Abra novamente o cadastro.");
-      const resposta = await sessaoIA.current.executar({ arquivo: alvo, usuario: usuario.id, autorizacao: headers.Authorization, escopo: escopoAnalise, contexto: contextoCache, configuracao }, ({ paginas, verificar: verificarPedido }) =>
-        analisarDocumentoIA(alvo, tipoEsperado, contextoCache.regras, contextoAnalise, { headers, paginas, regrasObrigatorias: regras,
-          enviar: (content, maxTokens, stage) => { verificarContexto(); verificarPedido(); return enviarPedidoIA(URL_IA, headers, content, maxTokens, fetch, { stage, configuracao }); },
-        }));
-      verificarContexto();
-      return resposta;
-    } catch (e) {
-      // Expiração de acesso/configuração não pode deixar uma resposta reutilizável.
-      if (/sessão|acesso|configuração|permissão|Entre novamente/i.test(e.message)) sessaoIA.current.limpar();
-      throw e;
-    }
-  };
-  const finalizar = (res, simulado, meta) => {
-    let tipo = DOC_TIPOS[res.tipo] ? res.tipo : "outro";
-    if (tipo === "identidade" && res.pessoa === "conjuge") tipo = "identidade_conjuge";
-    const avaliadas = regrasDocumentoCliente(regras, tipo).map((r) => {
-      const got = tipo === "comp_residencia" && r.id === "rg_residencia_90" && r.instrucao === INSTRUCAO_RESIDENCIA_SEIS_MESES ? avaliarPrazoResidencia(res.campos) : (res.regras || []).find((x) => x.id === r.id);
-      return { id: r.id, nome: r.nome, gravidade: r.gravidade, resultado: got?.resultado || "nao_verificada", observacao: got?.observacao || "" };
-    }).filter((x) => x.resultado !== "nao_aplicavel");
-    const r2 = { ...res, tipo };
-    const destino = destinoDocumento(r2, rascunho, pessoaEscolhida);
-    const linhas = montarLinhas(r2, rascunho, pessoaEscolhida);
-    const sel = selecaoInicialSugestoes(linhas, (l) => podePreMarcarSugestoes(r2) && podeSecao(l.path) && !pessoaEscolhida && !!destino);
-    setSelecao(sel);
-    setResultado({ ...r2, simulado, linhas, regrasAvaliadas: avaliadas, meta });
-    if (!processandoRef.current) setEstado("resultado");
-    const analiseChave = !simulado ? res.metaIA?.chave : null;
-    const doc = { ...(analiseChave ? { analiseChave, modeloIA: res.metaIA.model } : {}), id: uid("d"), tipo, pessoaId: destino?.id || "nao_identificada", pessoaNome: destino?.pessoa.nome || "Pessoa não identificada", nomeArquivo: meta.nome, tamanho: meta.tamanho, impressao: meta.impressao, status: "recebido", data: new Date().toISOString(), por: usuario.nome, origem: simulado ? "simulação" : "análise por IA", confianca: res.confianca, legivel: res.legivel !== false, alertas: res.alertas || [], regras: avaliadas, arquivoDescartado: true };
-    const falhas = avaliadas.filter((x) => x.resultado === "nao_atende").length;
-    if (analiseChave && (registradosRef.current.has(analiseChave) || p.docs.some(d => d.analiseChave === analiseChave))) return;
-    mutar((d) => { const docs = d.processos.find((x) => x.id === p.id).docs; if (!analiseChave || !docs.some(x => x.analiseChave === analiseChave)) docs.push(doc); return d; }, "Documento analisado e arquivo descartado", { processoId: p.id, remessaId: p.remessaId, detalhe: `${DOC_TIPOS[tipo]} (${doc.origem}), ${avaliadas.length} regras, ${falhas} não atendidas` });
-    if (analiseChave) registradosRef.current.add(analiseChave);
-  };
-  const analisar = async () => {
-    if (!arquivo || processandoRef.current || !podeEnviar) return;
-    processandoRef.current = true;
-    const alvo = arquivo;
-    setEstado("analisando"); setErro("");
-    try {
-      const res = await analisarCliente(alvo);
-      if (!ativoRef.current) return;
-      const meta = { nome: alvo.name, tamanho: alvo.size, impressao: res.metaIA.impressao };
-      finalizar(res, false, meta);
-      setArquivos((x) => x.filter(f => f !== alvo));
-      setEstado("resultado");
-    } catch (e) {
-      if (!ativoRef.current) return;
-      setErro(`A análise por IA não terminou: ${e.message}. O arquivo continua só na tela para tentar de novo; nenhum resultado parcial foi aplicado.`);
-      setEstado("erro");
-    } finally { processandoRef.current = false; }
-  };
-  // Analisa a fila inteira, um arquivo por vez; falhas ficam disponíveis para nova tentativa.
-  const analisarLote = async () => {
-    if (!arquivos.length || processandoRef.current || !podeEnviar) return;
-    processandoRef.current = true;
-    const pendentes = [...arquivos], feitos = [], falhos = [];
-    setLote([]); setErro(""); setEstado("analisando");
-    try {
-      for (let k = 0; k < pendentes.length; k++) {
-        if (!ativoRef.current) return;
-        if (contextoVigenteRef.current !== chaveContexto) { falhos.push(...pendentes.slice(k)); break; }
-        const alvo = pendentes[k];
-        setFila({ atual: k + 1, total: pendentes.length, nome: alvo.name });
-        try {
-          const res = await analisarCliente(alvo); // eslint-disable-line no-await-in-loop
-          if (!ativoRef.current) return;
-          finalizar(res, false, { nome: alvo.name, tamanho: alvo.size, impressao: res.metaIA.impressao });
-          feitos.push({ nome: alvo.name, ok: true, tipo: DOC_TIPOS[res.tipo] || "Documento", vinculo: res.vinculo?.pertenceAoProcesso || "indefinido" });
-        } catch (e) {
-          falhos.push(alvo); feitos.push({ nome: alvo.name, ok: false, erro: e.message });
-        }
-        if (!ativoRef.current) return;
-        setLote([...feitos]);
-      }
-      setArquivos(falhos); setFila(null); setEstado(falhos.length ? "erro" : "resultado");
-      if (falhos.length) setErro(`${falhos.length} documento(s) continuam na fila. Tente novamente; páginas já lidas podem ser reutilizadas nesta sessão.`);
-      if (inputRef.current) inputRef.current.value = "";
-      setToast(`${feitos.filter((x) => x.ok).length} de ${pendentes.length} documento(s) analisado(s).`);
-    } finally { processandoRef.current = false; }
-  };
-  const simular = async () => {
-    if (processandoRef.current || !podeEnviar || !podeSimularAnalise(AMBIENTE.DEMO)) return;
-    const meta = arquivo ? { nome: arquivo.name, tamanho: arquivo.size, impressao: await impressaoDigital(arquivo) } : { nome: "exemplo-simulado.pdf", tamanho: 0, impressao: "" };
-    descartarArquivo();
-    finalizar(simularAnalise(tipoEsperado, p, regras), true, meta);
-  };
-  const validar = (doc, status, justificativa) => mutar((d) => {
-    const dd = d.processos.find((x) => x.id === p.id).docs.find((x) => x.id === doc.id);
-    dd.status = status; dd.validadoPor = usuario.nome; if (justificativa) dd.justificativa = justificativa;
-    return d;
-  }, status === "validado" ? (justificativa ? "Documento validado com justificativa" : "Documento validado") : "Documento rejeitado", { processoId: p.id, remessaId: p.remessaId, detalhe: justificativa ? `${DOC_TIPOS[doc.tipo]}: ${justificativa}` : DOC_TIPOS[doc.tipo] });
-
-  const verificarSemIA = async (tipo, justificativa) => {
-    if (cancelado || !perm.validarDocs) return;
-    try {
-      await mutar(d => {
-        const processo = d.processos.find(x => x.id === p.id);
-        const doc = registrarVerificacaoHumana({processo, tipo, justificativa, usuario, perm, id: uid()});
-        processo.docs = [...(processo.docs || []), doc];
-        return d;
-      }, "Documento verificado por pessoa autorizada, sem IA", {processoId: p.id, remessaId: p.remessaId, detalhe: `${DOC_TIPOS[tipo]}: ${justificativa}`});
-      setVerificarHumano(null); setToast("Verificação humana registrada.");
-    } catch (e) { setToast(e.message); }
-  };
-  const exigidos = ["identidade", ...(temConjuge(p) ? ["identidade_conjuge"] : []), "comp_residencia", "estado_civil", "comp_renda", "comp_posse"];
-  const outros = p.docs.filter((d) => !exigidos.includes(d.tipo) || (d.pessoaId && !["requerente", "conjuge"].includes(d.pessoaId)));
-  const qtdSel = resultado ? sugestoesSelecionadas(resultado.linhas, selecao).length : 0;
-  const mostrarValor = (l, v) => (l.path.endsWith("nascimento") || l.path.endsWith("dataUniao") ? dataBR(v) : v || "vazio");
-  const tagResultado = (r) => r.resultado === "atende" ? <Tag tipo="ok">Atende</Tag> : r.resultado === "nao_atende" ? <Tag tipo={r.gravidade === "bloqueia" ? "bloq" : "pend"}>Não atende</Tag> : <Tag>Não verificada</Tag>;
-
-  const linhaDoc = (tipo, doc) => {
-    const status = doc ? doc.status : "faltando";
-    const bloqueado = docBloqueado(doc);
-    const falhas = doc?.regras?.filter((r) => r.resultado === "nao_atende") || [];
-    return (
-      <tr key={doc ? doc.id : tipo}>
-        <td>
-          <strong style={{ fontWeight: 650, color: "var(--titulo)" }}>{DOC_TIPOS[tipo]}{doc?.pessoaNome ? ` — ${doc.pessoaNome}` : ""}</strong>
-          {doc && (
-            <div className="ajuda" style={{ margin: 0 }}>
-              {doc.origem}{doc.confianca ? `, confiança ${Math.round(doc.confianca * 100)}%` : ""}{doc.arquivoDescartado && doc.origem !== "sistema anterior" ? ", arquivo descartado" : ""}
-              {doc.impressao && <span className="flex items-center gap-1" title={`Impressão digital SHA-256: ${doc.impressao}`}><Fingerprint size={12} />{doc.impressao.slice(0, 12)}</span>}
-            </div>
-          )}
-          {falhas.map((r) => <div key={r.id} style={{ fontSize: 13, color: r.gravidade === "bloqueia" ? "var(--danger)" : "var(--warning)" }}>{r.nome}{r.observacao ? `: ${r.observacao}` : ""}</div>)}
-          {doc?.justificativa && <div className="ajuda" style={{ margin: 0 }}>Validado com justificativa: {doc.justificativa}</div>}
-        </td>
-        <td>{status === "validado" ? <Tag tipo="ok">Validado</Tag> : status === "recebido" ? (bloqueado ? <Tag tipo="bloq">Regra não atendida</Tag> : <Tag tipo="pend">Aguardando validação</Tag>) : status === "rejeitado" ? <Tag tipo="bloq">Rejeitado</Tag> : <Tag>Não enviado</Tag>}</td>
-        <td style={{ whiteSpace: "nowrap" }}>
-          {perm.validarDocs && !cancelado && (!doc?.pessoaId || ["requerente", "conjuge"].includes(doc.pessoaId)) && (!bloqueado || perm.forcarValidacao) && status !== "validado" && <button className="btn btn-sm" onClick={() => setVerificarHumano(tipo)}>Verificar sem IA</button>}
-          {doc && doc.status === "recebido" && perm.validarDocs && !cancelado && (
-            <span className="flex gap-1 flex-wrap">
-              {!bloqueado && <button className="btn btn-sm" onClick={() => validar(doc, "validado")}><Check size={13} />Validar</button>}
-              {bloqueado && perm.forcarValidacao && <button className="btn btn-sm" onClick={() => setForcar(doc)}>Validar com justificativa</button>}
-              <button className="btn btn-sm btn-perigo" onClick={() => validar(doc, "rejeitado")}><X size={13} />Rejeitar</button>
-            </span>
-          )}
-        </td>
-      </tr>
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-3">
-      <Secao titulo="Analisar documento" nota="A IA lê o documento, confere as regras da Integral e compara com o cadastro. Depois da análise o arquivo é descartado: fica só o resultado.">
-        {!podeEnviar ? <p style={{ margin: 0, color: "var(--muted)" }}>Seu perfil não envia documentos.</p> : (
-          <>
-            <div className="fg">
-              <div style={{ gridColumn: "span 2" }}>
-                <label className="rot" htmlFor="pessoa-doc">Pessoa do documento</label>
-                <select id="pessoa-doc" className="inp" value={pessoaEscolhida} disabled={estado === "analisando"} onChange={e => {setPessoaEscolhida(e.target.value); setResultado(null); setSelecao({}); sessaoIA.current.limpar();}}>
-                  <option value="">Identificar pelo CPF ou nome completo, sem ambiguidade</option>
-                  {pessoasDocumentais(rascunho).map(x => <option key={x.id} value={x.id}>{x.papel}: {x.pessoa.nome}</option>)}
-                </select>
-                <div className="ajuda">Confira o destinatário antes de aplicar campos. Nomes repetidos exigem seleção explícita.</div>
-                <label className="rot" htmlFor="tipo-doc">Tipo de documento</label>
-                <select id="tipo-doc" className="inp" disabled={estado === "analisando"} value={tipoEsperado} onChange={(e) => setTipoEsperado(e.target.value)}>
-                  <option value="auto">Deixar a IA identificar</option>
-                  {Object.entries(CATEGORIAS).map(([cat, nomeCat]) => (
-                    <optgroup key={cat} label={nomeCat}>
-                      {Object.entries(DOC_TIPOS).filter(([k]) => DOC_CATEGORIA[k] === cat).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-                <div className="ajuda">{qtdRegras} {qtdRegras === 1 ? "regra ativa será verificada" : "regras ativas serão verificadas"}{tipoEsperado === "auto" ? " conforme o tipo identificado" : ""}.</div>
-              </div>
-              <div style={{ gridColumn: "span 2" }}>
-                <span className="rot">Arquivos (PDF, JPG, PNG, WEBP, GIF, HEIC, TIFF ou BMP, até 20 MB cada, {MAX_LOTE} por vez)</span>
-                <input ref={inputRef} type="file" disabled={estado === "analisando"} multiple accept={EXTENSOES_ACEITAS} style={{ display: "none" }} onChange={(e) => escolher(e.target.files)} />
-                <div className="flex gap-2">
-                  <button className="btn" disabled={estado === "analisando"} style={{ flex: 1, justifyContent: "flex-start" }} onClick={() => inputRef.current?.click()}><Upload size={16} />{arquivos.length ? `${arquivos.length} arquivo(s) escolhido(s)` : "Escolher arquivos"}</button>
-                  {arquivos.length > 0 && <button className="btn-icone" disabled={estado === "analisando"} style={{ height: 38, width: 38 }} onClick={descartarArquivo} aria-label="Limpar lista"><X size={16} /></button>}
-                </div>
-                {arquivos.length > 0 && (
-                  <div className="lista-arquivos">
-                    {arquivos.map((f, i) => (
-                      <span key={`${f.name}_${i}`} className="item-arquivo">
-                        <FileText size={13} />
-                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
-                        <span className="ajuda" style={{ margin: 0 }}>{(f.size / 1024).toFixed(0)} KB</span>
-                        <button className="btn-icone" disabled={estado === "analisando"} onClick={() => tirarDaLista(i)} aria-label={`Tirar ${f.name} da lista`}><X size={13} /></button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2" style={{ marginTop: 14 }}>
-              <button className="btn btn-primario" disabled={!arquivos.length || estado === "analisando"} onClick={arquivos.length > 1 ? analisarLote : analisar}>
-                {estado === "analisando" ? <Loader2 size={16} className="girando" /> : <Sparkles size={16} />}
-                {estado === "analisando" ? (fila ? `Analisando ${fila.atual} de ${fila.total}` : "Analisando") : arquivos.length > 1 ? `Analisar os ${arquivos.length} com IA` : "Analisar com IA"}
-              </button>
-              {podeSimularAnalise(AMBIENTE.DEMO) && <button className="btn" disabled={estado === "analisando"} onClick={simular} title="Mostra o fluxo sem enviar arquivo à IA">Rodar simulação</button>}
-            </div>
-            {fila && <div className="ajuda" style={{ marginTop: 8 }}>Lendo "{fila.nome}". Não feche a tela até terminar.</div>}
-            {lote.length > 0 && (
-              <div className="resumo-lote">
-                <strong style={{ color: "var(--titulo)", fontSize: 13.5 }}>Lote analisado</strong>
-                {lote.map((x, k) => (
-                  <span key={`${x.nome}_${k}`} className="linha-lote">
-                    {x.ok ? <Check size={13} style={{ color: "var(--ok)" }} /> : <AlertTriangle size={13} style={{ color: "var(--danger)" }} />}
-                    <span style={{ flex: 1, minWidth: 0 }}><strong style={{ fontWeight: 650 }}>{x.nome}</strong>{x.ok ? `: ${x.tipo}${x.vinculo === "nao" ? ", parece ser de outra pessoa" : ""}` : `: ${x.erro}`}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-            {erro && <div className="msg-erro" style={{ fontSize: 14, marginTop: 10 }} role="alert">{erro}</div>}
-          </>
-        )}
-      </Secao>
-
-      {resultado && (
-        <Secao titulo="Resultado da análise" acao={<button className="btn btn-sm" onClick={() => setResultado(null)}>Fechar</button>}>
-          {(resultado.analise || resultado.vinculo) && (
-            <section className="bloco-modal" style={{ marginTop: 0, marginBottom: 14 }}>
-              <h3 className="titulo-bloco">O que a IA encontrou{resultado.analise?.qualidade && <span className="conta-bloco">imagem {resultado.analise.qualidade}</span>}</h3>
-              {resultado.analise?.resumo && <p style={{ margin: "0 0 10px" }}>{resultado.analise.resumo}</p>}
-              {resultado.vinculo && (
-                <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 10 }}>
-                  <Tag tipo={resultado.vinculo.pertenceAoProcesso === "sim" ? "ok" : resultado.vinculo.pertenceAoProcesso === "nao" ? "bloq" : "pend"}>
-                    {resultado.vinculo.pertenceAoProcesso === "sim" ? <><Check size={12} />É deste processo</> : resultado.vinculo.pertenceAoProcesso === "nao" ? <><AlertTriangle size={12} />Não parece deste processo</> : "Vínculo a confirmar"}
-                  </Tag>
-                  {resultado.vinculo.explicacao && <span className="ajuda" style={{ margin: 0 }}>{resultado.vinculo.explicacao}</span>}
-                </div>
-              )}
-              {(resultado.vinculo?.divergencias || []).length > 0 && (
-                <div style={{ marginBottom: 10 }}>
-                  <span className="rot">Não bate com o cadastro</span>
-                  {resultado.vinculo.divergencias.map((d, k) => <div key={k} className="linha-analise" style={{ color: "var(--warning)" }}><AlertTriangle size={13} />{d}</div>)}
-                </div>
-              )}
-              <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))" }}>
-                <div>
-                  <span className="rot">Encontrado</span>
-                  {(resultado.analise?.encontrado || []).map((x, k) => <div key={k} className="linha-analise"><Check size={13} style={{ color: "var(--ok)" }} />{x}</div>)}
-                  {!(resultado.analise?.encontrado || []).length && <p className="ajuda" style={{ margin: 0 }}>A IA não destacou nada.</p>}
-                </div>
-                <div>
-                  <span className="rot">Precisa melhorar</span>
-                  {(resultado.analise?.melhorar || []).map((x, k) => <div key={k} className="linha-analise"><AlertCircle size={13} style={{ color: "var(--warning)" }} />{x}</div>)}
-                  {!(resultado.analise?.melhorar || []).length && <p className="ajuda" style={{ margin: 0 }}>Nada a corrigir neste documento.</p>}
-                </div>
-              </div>
-            </section>
-          )}
-          <div className="flex flex-wrap gap-2" style={{ marginBottom: 12 }}>
-            <Tag tipo="neutra"><FileText size={12} />{DOC_TIPOS[resultado.tipo]}</Tag>
-            {typeof resultado.confianca === "number" && <Tag tipo={resultado.confianca >= 0.8 ? "ok" : "pend"}>Confiança {Math.round(resultado.confianca * 100)}%</Tag>}
-            {resultado.simulado && <Tag>Simulação</Tag>}
-            {resultado.legivel === false && <Tag tipo="bloq">Ilegível: peça nova digitalização</Tag>}
-          </div>
-          <div className="flex items-start gap-2" style={{ padding: "10px 12px", background: "var(--soft)", borderRadius: 10, marginBottom: 14, fontSize: 13.5 }}>
-            <Database size={16} style={{ color: "var(--primary)", flex: "none", marginTop: 2 }} />
-            <span>Arquivo descartado. O sistema guardou só o resultado e a impressão digital do arquivo{resultado.meta.impressao ? ` (${resultado.meta.impressao.slice(0, 16)})` : ""}, um código que prova qual arquivo foi analisado sem guardar o conteúdo. Mantenha o original onde a equipe já arquiva.</span>
-          </div>
-
-          <h4 style={{ margin: "0 0 6px", fontSize: 14.5, color: "var(--titulo)" }}>Regras da Integral</h4>
-          {!resultado.regrasAvaliadas.length ? <p className="ajuda" style={{ margin: "0 0 12px" }}>Nenhuma regra ativa para este tipo de documento.</p> : (
-            <div className="rolagem" style={{ marginBottom: 14 }}>
-              <table className="tab">
-                <thead><tr><th>Regra</th><th>Resultado</th><th>Se não atender</th><th>Observação da IA</th></tr></thead>
-                <tbody>
-                  {resultado.regrasAvaliadas.map((r) => (
-                    <tr key={r.id}><td>{r.nome}</td><td>{tagResultado(r)}</td><td>{r.gravidade === "bloqueia" ? "Bloqueia validação" : "Só alerta"}</td><td style={{ color: "var(--muted)" }}>{r.observacao || "Sem observação"}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {resultado.alertas?.length > 0 && <ul style={{ margin: "0 0 12px 18px", padding: 0, color: "var(--warning)" }}>{resultado.alertas.map((a) => <li key={a}>{a}</li>)}</ul>}
-
-          <h4 style={{ margin: "0 0 6px", fontSize: 14.5, color: "var(--titulo)" }}>Dados lidos</h4>
-          {!resultado.linhas.length ? (
-            <p style={{ margin: 0, color: "var(--muted)" }}>Nenhum dado novo. O que a IA leu confere com o cadastro.</p>
-          ) : (
-            <>
-              {!podePreMarcarSugestoes(resultado) && <p role="status" className="ajuda" style={{ margin: "0 0 8px", color: "var(--warning)" }}>{resultado.legivel === false ? "Documento ilegível" : "Leitura com confiança baixa"}: nenhum campo veio marcado. Confira no documento e marque só o que estiver legível.</p>}
-              <div className="rolagem">
-                <table className="tab">
-                  <thead><tr><th style={{ width: 36 }}><span className="sr-only">Aplicar</span></th><th>Campo</th><th>No cadastro</th><th>No documento</th></tr></thead>
-                  <tbody>
-                    {resultado.linhas.map((l) => {
-                      const permitido = podeSecao(l.path);
-                      return (
-                        <tr key={l.path} style={l.implausivel ? { background: "var(--danger-bg)" } : l.diverge ? { background: "var(--warning-bg)" } : undefined}>
-                          <td><input type="checkbox" aria-label={`Aplicar ${l.rot}`} checked={!!selecao[l.path] && !l.implausivel} disabled={!permitido || !!l.implausivel} onChange={() => setSelecao((s) => ({ ...s, [l.path]: !s[l.path] }))} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>
-                          <td>{l.rot}{!permitido && <div className="ajuda" style={{ margin: 0 }}>Fora da permissão do seu perfil</div>}</td>
-                          <td style={{ color: l.atual ? "var(--text)" : "var(--muted)" }}>{mostrarValor(l, l.atual)}</td>
-                          <td><strong style={{ fontWeight: 650 }}>{mostrarValor(l, l.sugerido)}</strong>{l.implausivel && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger)", fontWeight: 650 }}>{l.implausivel} Não pode ser aplicado; confira o documento.</div>}{l.diverge && <div style={{ fontSize: 12.5, color: "var(--warning)" }}>Diferente do cadastro. Confira antes de trocar.</div>}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
-                <button className="btn btn-primario" disabled={!qtdSel} onClick={() => { aplicarIA(sugestoesSelecionadas(resultado.linhas, selecao)); setResultado(null); }}>
-                  <Sparkles size={16} />Preencher {qtdSel} {qtdSel === 1 ? "campo" : "campos"} no cadastro
-                </button>
-                <span className="ajuda" style={{ margin: 0 }}>Os campos ficam destacados para você revisar e salvar.</span>
-              </div>
-            </>
-          )}
-        </Secao>
-      )}
-
-      <Secao titulo="Documentos do processo" nota="São guardados resultados das análises e registros de verificação humana. Nenhum arquivo é armazenado no sistema.">
-        <div className="rolagem">
-          <table className="tab">
-            <thead><tr><th>Documento</th><th>Situação</th><th><span className="sr-only">Ações</span></th></tr></thead>
-            <tbody>
-              {exigidos.map((t) => linhaDoc(t, documentoMaisRecente(p.docs,t)))}
-              {outros.map((d) => linhaDoc(d.tipo, d))}
-            </tbody>
-          </table>
-        </div>
-      </Secao>
-      <ObservacoesDocumentos key={p.id} processoId={p.id} usuario={usuario} podeCriar={!cancelado && usuario.ativo !== false && perm.setor !== "consulta" && perm.acao("clientes","editar",true)} podeGerenciar={perm.diretor} onEdicaoPendente={onEdicaoPendente} />
-      <TermosCompromissoMunicipais key={`termos-${p.id}`} p={p} municipio={municipioDe(db,p.municipioId)} unidades={unidadesDe(p)} identificarUnidade={u=>codigoUnidade(p,unidadesDe(p).findIndex(x=>x.id===u.id))} podeGerar={!cancelado && podeGerarTermosMunicipais(usuario) && perm.acao("clientes","editar",true)} onEmitida={()=>recarregar?.({force:true})} ui={{Secao,Modal,PreviaDocumento}} timbrado={timbradoTermo} onExportar={({html,titulo,nome,formato})=>baixarDocumentoCliente(html,titulo,timbradoTermo,nome,formato)} />
-      {verificarHumano && <ModalMotivo titulo="Registrar verificação humana" texto={`Confirme que você conferiu pessoalmente o documento “${DOC_TIPOS[verificarHumano]}” e as exigências aplicáveis. Descreva a conferência e eventual justificativa. Este registro não executa análise por IA.`} rotuloBotao="Confirmar documento verificado" onFechar={() => setVerificarHumano(null)} onConfirmar={m => verificarSemIA(verificarHumano, m)} />}
-      {forcar && <ModalMotivo titulo="Validar com justificativa" texto={`Uma regra obrigatória não foi atendida em "${DOC_TIPOS[forcar.tipo]}". Explique por que o documento pode ser aceito.`} rotuloBotao="Validar documento" onFechar={() => setForcar(null)} onConfirmar={(m) => { validar(forcar, "validado", m); setForcar(null); setToast("Documento validado com justificativa."); }} />}
-    </div>
-  );
-}
 
 function gerarQualificacao(p, modo) {
   const faltas = [];
@@ -4727,125 +2602,6 @@ function gerarQualificacao(p, modo) {
   });
   return { texto: `${t}.`.replace(/\s+,/g, ",").replace(/\.\./g, "."), faltas };
 }
-// Blocos de qualificação guardados no processo. Os gerados acompanham o cadastro; os migrados do Integrado e os editados à mão ficam como estão.
-const MODOS_QUALIFICACAO = [["simples", "Simples"], ["completa", "Completa"], ["basica", "Básica (Integrado)"], ["memorial", "Memorial"], ["crf", "CRF"], ["compromisso", "Compromisso"], ["topografia", "Topografia"]];
-const qualificacaoVazia = () => ({ textos: {}, origem: {}, faltas: {}, atualizadoEm: "", por: "", desatualizada: false });
-function atualizarQualificacao(p, usuario, forcar = false) {
-  const q = { ...qualificacaoVazia(), ...(p.qualificacao || {}), textos: { ...(p.qualificacao?.textos || {}) }, origem: { ...(p.qualificacao?.origem || {}) }, faltas: { ...(p.qualificacao?.faltas || {}) } };
-  let desatualizada = false;
-  ["simples", "completa"].forEach((modo) => {
-    const editado = q.origem[modo] === "editada" || q.origem[modo] === "migrada";
-    if (editado && !forcar) { desatualizada = true; return; }
-    const { texto, faltas } = gerarQualificacao(p, modo, true);
-    q.textos[modo] = texto; q.faltas[modo] = faltas; q.origem[modo] = "gerada";
-  });
-  q.desatualizada = desatualizada;
-  q.atualizadoEm = new Date().toISOString(); q.por = usuario?.nome || "sistema";
-  return q;
-}
-
-function AbaQualificacao({ p, usuario, perm, mutar, setToast }) {
-  const [modo, setModo] = useState("simples");
-  const [editando, setEditando] = useState(null);
-  const q = p.qualificacao || null;
-  const salvo = q?.textos?.[modo];
-  const origem = q?.origem?.[modo] || "";
-  const gerado = ["simples", "completa"].includes(modo) ? gerarQualificacao(p, modo) : null;
-  const {texto,faltas} = resolverQualificacaoCadastro(p,gerarQualificacao,modo);
-  const modosDisponiveis = MODOS_QUALIFICACAO.filter(([k]) => ["simples", "completa"].includes(k) || preenchido(q?.textos?.[k]));
-  const podeEditar = perm.diretor || perm.setor === "comercial" || perm.setor === "juridico" || perm.setor === "posprotocolo";
-  const log = { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined };
-  const copiar = async () => {
-    try { await navigator.clipboard.writeText(texto); setToast("Qualificação copiada."); } catch (e) { setToast("Não foi possível copiar. Selecione o texto e copie manualmente."); }
-    mutar((d) => d, "Qualificação copiada", { ...log, detalhe: MODOS_QUALIFICACAO.find(([k]) => k === modo)?.[1] || modo });
-  };
-  const regerar = () => {
-    mutar((d) => { const x = d.processos.find((y) => y.id === p.id); x.qualificacao = atualizarQualificacao(x, usuario, true); return d; }, "Qualificação regenerada", { ...log, detalhe: p.codigo });
-    setToast("Qualificação gerada de novo a partir do cadastro.");
-  };
-  const salvarEdicao = () => {
-    const t = (editando || "").trim();
-    mutar((d) => { const x = d.processos.find((y) => y.id === p.id); const qq = { ...qualificacaoVazia(), ...(x.qualificacao || {}) }; qq.textos = { ...qq.textos, [modo]: t }; qq.origem = { ...qq.origem, [modo]: "editada" }; qq.faltas = { ...qq.faltas, [modo]: [] }; qq.atualizadoEm = new Date().toISOString(); qq.por = usuario.nome; x.qualificacao = qq; return d; }, "Qualificação editada à mão", { ...log, detalhe: `${p.codigo}: ${modo}` });
-    setEditando(null); setToast("Texto salvo. Ele não muda mais sozinho; use \"Gerar de novo\" para voltar ao automático.");
-  };
-  const rotuloOrigem = { gerada: "Gerada pelo sistema", editada: "Editada à mão", migrada: "Trazida do Integrado" }[origem] || (salvo ? "Salva" : "Gerada agora, ainda não salva");
-  return (
-    <Secao titulo="Qualificação dos beneficiários" nota="Montada pelo sistema a partir do cadastro e salva no processo. Ao salvar o cadastro ela é refeita, exceto os textos editados à mão ou trazidos do Integrado.">
-      <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 12 }}>
-        <div className="flex flex-wrap gap-1" role="tablist">
-          {modosDisponiveis.map(([k, n]) => <button key={k} role="tab" aria-selected={modo === k} className={`btn btn-sm${modo === k ? " btn-primario" : ""}`} onClick={() => { setModo(k); setEditando(null); }}>{n}</button>)}
-        </div>
-        <div className="flex flex-wrap gap-1">
-          <button className="btn btn-sm" onClick={copiar}><Copy size={14} />Copiar texto</button>
-          {podeEditar && editando === null && <button className="btn btn-sm" onClick={() => setEditando(salvo || gerado?.texto || "")}><Pencil size={14} />Editar</button>}
-          {podeEditar && ["simples", "completa"].includes(modo) && <button className="btn btn-sm" onClick={regerar}><RefreshCw size={14} />Gerar de novo</button>}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 10 }}>
-        <Tag tipo={origem === "gerada" ? "ok" : origem ? "neutra" : "pend"}>{rotuloOrigem}</Tag>
-        {q?.desatualizada && ["simples", "completa"].includes(modo) && origem !== "gerada" && <Tag tipo="pend"><AlertTriangle size={12} />O cadastro mudou depois deste texto</Tag>}
-        {q?.atualizadoEm && <span className="ajuda" style={{ margin: 0 }}>Atualizada em {dataHoraBR(q.atualizadoEm)}{q.por ? `, por ${q.por}` : ""}</span>}
-      </div>
-      {editando !== null ? (
-        <div>
-          <textarea className="inp memorial-texto" rows={8} value={editando} onChange={(e) => setEditando(e.target.value)} aria-label="Texto da qualificação" />
-          <div className="flex gap-2" style={{ marginTop: 8 }}><button className="btn" onClick={() => setEditando(null)}>Cancelar</button><button className="btn btn-primario" onClick={salvarEdicao}><Check size={15} />Salvar texto</button></div>
-        </div>
-      ) : (
-        <p style={{ margin: 0, padding: 16, fontSize: 15.5, lineHeight: 1.7, background: "var(--hover)", border: "1px solid var(--line)", borderRadius: 12, maxWidth: "78ch", whiteSpace: "pre-wrap" }}>{texto || "Sem texto para este modo."}</p>
-      )}
-      {faltas.length > 0 && <div style={{ marginTop: 10, color: "var(--danger)" }}><strong>Faltam dados:</strong> {Array.from(new Set(faltas)).join(", ")}.</div>}
-    </Secao>
-  );
-}
-
-// Observações por morador (como os comentários do Integrado). Mesmo formato das observações do núcleo.
-function AbaObservacoesProcesso({ p, usuario, mutar, setToast, cancelado, pedidoAgente }) {
-  const [texto, setTexto] = useState(pedidoAgente?.conteudo||"");
-  const [filtro, setFiltro] = useState("todas");
-  const perm = permissoes(usuario);
-  const pode = perm.setor !== "consulta" && !cancelado;
-  const lista = [...(p.observacoes || [])].sort((a, b) => String(b.data).localeCompare(String(a.data)));
-  const setores = Array.from(new Set(lista.map((o) => o.setor).filter(Boolean)));
-  const visiveis = filtro === "todas" ? lista : lista.filter((o) => o.setor === filtro);
-  const log = { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined };
-  const registrar = () => {
-    const t = texto.trim(); if (!t) return;
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.observacoes = [...(q.observacoes || []), { id: uid("ob"), autor: usuario.nome, setor: SETORES[usuario.setor]?.nome || "", texto: t, data: new Date().toISOString(), controle: "editavel" }]; return d; }, "Observação no morador", { ...log, detalhe: `${p.codigo}: ${t.slice(0, 60)}` });
-    setTexto(""); setToast(AMBIENTE.DEMO ? "Observação registrada na demonstração." : "Observação aguardando confirmação.");
-  };
-  const registrouAgente=useRef(false);
-  useEffect(()=>{if(pedidoAgente?.conteudo&&pode&&!registrouAgente.current){registrouAgente.current=true;registrar();}},[]);
-  const remover = (o) => {
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.observacoes = (q.observacoes || []).filter((y) => y.id !== o.id); return d; }, "Observação removida", { ...log, detalhe: `${p.codigo}: ${o.texto.slice(0, 60)}` });
-  };
-  return (
-    <Secao titulo={`Observações da equipe${lista.length ? ` (${lista.length})` : ""}`} nota="Anotações sobre este morador, visíveis para toda a equipe. As permanentes vieram do Integrado ou de etapas concluídas e não podem ser apagadas.">
-      {pode && (
-        <div className="flex gap-2" style={{ marginBottom: 12 }}>
-          <textarea className="inp" rows={2} value={texto} placeholder="Escreva uma observação" onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) registrar(); }} aria-label="Nova observação" />
-          <button className="btn btn-primario" style={{ alignSelf: "flex-end" }} disabled={!texto.trim()} onClick={registrar}><MessageSquare size={14} />Registrar</button>
-        </div>
-      )}
-      {setores.length > 1 && (
-        <div className="flex flex-wrap gap-1" style={{ marginBottom: 10 }}>
-          {["todas", ...setores].map((s) => <button key={s} className={`btn btn-sm${filtro === s ? " btn-primario" : ""}`} onClick={() => setFiltro(s)}>{s === "todas" ? "Todas" : s}</button>)}
-        </div>
-      )}
-      {visiveis.length === 0 && <p className="ajuda" style={{ margin: 0 }}>Nenhuma observação registrada.</p>}
-      {visiveis.map((o) => (
-        <div key={o.id} className="flex items-start justify-between gap-2" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
-          <div style={{ minWidth: 0 }}>
-            <strong style={{ fontWeight: 650 }}>{o.autor}</strong> <span className="ajuda" style={{ margin: 0 }}>{o.setor ? `${o.setor}, ` : ""}{dataHoraBR(o.data)}{o.origem ? `, ${o.origem}` : ""}{o.controle === "permanente" ? " · permanente" : ""}</span>
-            <div style={{ whiteSpace: "pre-wrap" }}>{o.texto}</div>
-          </div>
-          {pode && o.controle !== "permanente" && (perm.diretor || o.autor === usuario.nome) && <button className="btn-icone" aria-label="Remover observação" onClick={() => remover(o)}><Trash2 size={14} /></button>}
-        </div>
-      ))}
-    </Secao>
-  );
-}
-
 // CPF/CNPJ já usado em outro cadastro de qualquer remessa ou município: fichas carregadas e consulta pontual no servidor.
 // Sem conexão (ou demora acima de 8 s) fica só a conferência local, sem impedir o trabalho.
 async function procurarDocumentoRepetido(db, atual, documento) {
@@ -4858,465 +2614,8 @@ async function procurarDocumentoRepetido(db, atual, documento) {
 }
 const ondeCadastro = (db, o) => { const r = remessaDe(db, o.remessaId); return r ? nomeRemessa(db, r) : municipioDe(db, o.municipioId)?.nome || "outro município"; };
 
-function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInicial, pedidoAgente, recarregar, continuarPreenchendo }) {
-  const p = db.processos.find((x) => x.id === processoId);
-  const perm = permissoes(usuario);
-  const [aba, setAba] = useState(abaInicial || "cadastro");
-  // No celular as abas ficam numa linha com rolagem lateral; a escolhida fica à vista (UI-C8).
-  const abasFicha = useRef(null);
-  useEffect(() => { const el = abasFicha.current, sel = el?.querySelector('[aria-selected="true"]'); if (!sel) return; const a = el.getBoundingClientRect(), b = sel.getBoundingClientRect(); const x = posicaoRolagemAba(el.scrollLeft, a.left, a.width, b.left, b.width); if (x !== null) el.scrollLeft = x; }, [aba]);
-  const [observacaoPendente,setObservacaoPendente] = useState(false);
-  const [rascunho, setRascunho] = useState(() => {if(!p)return null;const base=({ ...extrair(p), codigo: p.codigo });if(pedidoAgente?.ajustes&&(perm.cadastro||perm.social)){base.requerente={...base.requerente,...pedidoAgente.ajustes};}return base;});
-  const baseFormulario=useRef(p?({ ...extrair(p), codigo: p.codigo }):null);
-  useEffect(()=>{
-    if (camposAlteradosFicha(rascunho, baseFormulario.current).length) return;
-    const proximo=p ? { ...extrair(p), codigo: p.codigo } : null;
-    baseFormulario.current=proximo;
-    setRascunho(proximo);
-  },[p]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [iaPaths, setIaPaths] = useState([]);
-  const iaSugestoes = useRef({});
-  const [modal, setModal] = useState(null);
-
-  const tentativaCadastro = useRef(null), enviandoCadastro = useRef(false), fichaAtual = useRef(p);
-  fichaAtual.current = p;
-  const [confirmandoCadastro, setConfirmandoCadastro] = useState(false);
-  const [erroCadastro, setErroCadastro] = useState("");
-  const [faltandoCadastro, setFaltandoCadastro] = useState([]);
-  const envioSituacao = useConfirmacaoEdicao(mutar, setToast);
-  // SYNC-C8: com rascunho aberto a tela não é trocada; a cada aviso adiado de
-  // colega que pode ser desta ficha, confere só ela no servidor e avisa.
-  const adiadas = useAtualizacoesAdiadas();
-  const [alteradaFora, setAlteradaFora] = useState(false);
-  const rascunhoAberto = !!p && !!rascunho && camposAlteradosFicha(rascunho, baseFormulario.current).length > 0;
-  useEffect(() => {
-    if (!rascunhoAberto) { setAlteradaFora(false); return undefined; }
-    if (AMBIENTE.DEMO || alteradaFora || !adiadaParaFicha(adiadas, p)) return undefined;
-    let vivo = true;
-    conferirFichaNoServidor(p).then((mudou) => { if (vivo && mudou) setAlteradaFora(true); });
-    return () => { vivo = false; };
-  }, [adiadas.contador, rascunhoAberto]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Conflito no mesmo campo: lista os campos e guarda, por campo, qual valor fica (meu ou o atual).
-  const [conflitosCadastro, setConflitosCadastro] = useState([]); const escolhasCadastro = useRef({});
-  const documentoConfirmado = useRef(""), conferindoDocumento = useRef(false);
-  const [salvoEm, setSalvoEm] = useState(null);
-  // USO-C1: a ficha do cliente recém-cadastrado grava sozinha a cada pausa na digitação.
-  const [autoSalvar, setAutoSalvar] = useState(!!continuarPreenchendo);
-  const [esperaAuto, setEsperaAuto] = useState("");
-  const rascunhoAtual = useRef(rascunho), rascunhoEnviado = useRef(null), salvandoAuto = useRef(false), recusaAuto = useRef(""), salvarAutoRef = useRef(null);
-  rascunhoAtual.current = rascunho;
-  useEffect(() => {
-    if (!autoSalvar) return undefined;
-    const espera = setTimeout(() => salvarAutoRef.current?.(), ESPERA_SALVAMENTO_AUTOMATICO_MS);
-    return () => clearTimeout(espera);
-  }, [rascunho, autoSalvar, confirmandoCadastro]);
-
-  if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
-  const r = remessaDe(db, p.remessaId);
-  const ctx = contexto(db, p);
-  const cancelado = !ativo(p);
-  const defs = (db.campos?.lista || []).filter((c) => !campoConfrontante(c.id));
-  const alterados = camposAlteradosFicha(rascunho, baseFormulario.current);
-  // EDI-C8: o histórico da ficha usa os valores achatados para gravar o anterior e o novo.
-  const planoAtual = achatar(rascunho); const planoSalvo = achatar(baseFormulario.current);
-  const sujo = alterados.length > 0;
-
-  const confirmarCadastro = async () => {
-    if (enviandoCadastro.current) return;
-    enviandoCadastro.current = true;
-    setConfirmandoCadastro(true); setErroCadastro("");
-    try {
-      await tentativaCadastro.current.executar();
-      tentativaCadastro.current = null;
-      const ficha = fichaAtual.current;
-      if (ficha) {
-        const salvo = { ...extrair(ficha), codigo: ficha.codigo }, enviado = rascunhoEnviado.current;
-        baseFormulario.current = salvo;
-        setRascunho((atual) => rascunhoAposSalvar(enviado, atual, salvo));
-      }
-      setIaPaths([]); iaSugestoes.current = {}; escolhasCadastro.current = {}; setConflitosCadastro([]);
-      setSalvoEm({ data: new Date().toISOString(), automatico: salvandoAuto.current });
-      if (!salvandoAuto.current) setToast(AMBIENTE.DEMO ? "Cadastro salvo na demonstração." : "Cadastro salvo. Gravação confirmada.");
-    } catch (e) {
-      if (salvandoAuto.current) recusaAuto.current = JSON.stringify(rascunhoAtual.current);
-      // Still queued and not in review: keep the same request, without an error.
-      if (emSegundoPlano(e)) { setErroCadastro(""); setToast(MENSAGEM_SEGUNDO_PLANO); return; }
-      const naoEnviada=tentativaCadastro.current.naoEnviada();
-      if (naoEnviada) tentativaCadastro.current = null;
-      const conflitos = e?.conflitosFicha || e?.cause?.conflitosFicha;
-      if (conflitos?.length) { setConflitosCadastro(conflitos); setTimeout(() => document.querySelector(".conflitos-ficha")?.scrollIntoView?.({ block: "center" }), 0); }
-      setErroCadastro(naoEnviada ? e.message : `${e.message} Confira Pendências de sincronização ou confirme este mesmo pedido.`);
-    } finally {
-      enviandoCadastro.current = false;
-      setConfirmandoCadastro(false);
-    }
-  };
-  const salvar = async ({ automatico = false } = {}) => {
-    if (enviandoCadastro.current) return;
-    salvandoAuto.current = automatico === true;
-    if (tentativaCadastro.current) return confirmarCadastro();
-    const invalidos = [];
-    // O banco recusa cliente sem nome: avisar aqui em vez de virar pendência de sincronização.
-    if (!String(rascunho.requerente.nome || "").trim()) invalidos.push(ehPJ(rascunho.requerente) ? "Razão social do requerente, que é obrigatória" : "Nome do requerente, que é obrigatório");
-    // Antes da etapa Contrato o cadastro ainda é comercial: o documento pode ficar em branco, mas, se informado, precisa ser válido.
-    const documentoObrigatorio = exigeDocumentoCRM(rascunho.requerente.statusCRM);
-    if (ehPJ(rascunho.requerente)) { if ((rascunho.requerente.cnpj || documentoObrigatorio) && !cnpjValido(rascunho.requerente.cnpj)) invalidos.push(rascunho.requerente.cnpj ? "CNPJ do requerente" : "CNPJ do requerente, que é obrigatório a partir da etapa Contrato"); }
-    else if ((rascunho.requerente.cpf || (documentoObrigatorio && !cpfDispensado(rascunho.requerente))) && !cpfValido(rascunho.requerente.cpf)) invalidos.push(rascunho.requerente.cpf ? "CPF do requerente" : "CPF do requerente, que é obrigatório a partir da etapa Contrato");
-    if (rascunho.conjuge.cpf && !cpfValido(rascunho.conjuge.cpf)) invalidos.push("CPF do cônjuge");
-    (rascunho.corequerentes || []).forEach((c) => { if (ehPJ(c.pessoa) ? (c.pessoa.cnpj && !cnpjValido(c.pessoa.cnpj)) : (c.pessoa.cpf && !cpfValido(c.pessoa.cpf))) invalidos.push(`documento de ${c.pessoa.nome || "outro requerente"}`); if (c.conjuge?.cpf && !cpfValido(c.conjuge.cpf)) invalidos.push(`CPF do cônjuge de ${c.pessoa.nome || "outro requerente"}`); });
-    (rascunho.ocupantes || []).forEach((o) => { if (o.pessoa?.cpf && !cpfValido(o.pessoa.cpf)) invalidos.push(`CPF de ${o.pessoa.nome || "ocupante"}`); });
-    if (rascunho.endereco.cep && so(rascunho.endereco.cep).length !== 8) invalidos.push("CEP da residência");
-    if (rascunho.enderecoImovel?.cep && so(rascunho.enderecoImovel.cep).length !== 8) invalidos.push("CEP do imóvel");
-    // Nascimento no futuro, telefone com letras e e-mail malformado digitados nesta edição.
-    invalidos.push(...errosDigitacaoFicha(rascunho, baseFormulario.current, new Date().toISOString().slice(0, 10)));
-    const avisoCadastro = avisoErrosCadastro(invalidos);
-    if (invalidos.length && salvandoAuto.current) return recusarAuto(avisoCadastro.mensagem);
-    setFaltandoCadastro(avisoCadastro.faltando);
-    const avisar = salvandoAuto.current ? recusarAuto : setToast;
-    if (invalidos.length) { setErroCadastro(avisoCadastro.mensagem); if (aba !== "cadastro" && !observacaoPendente) setAba("cadastro"); setTimeout(() => irAoPrimeiroErro(document), 0); return; }
-    const remessaNova = remessaDe(db, rascunho.remessaId);
-    if (!remessaNova || remessaNova.municipioId !== p.municipioId) { avisar("Escolha uma remessa do município do morador."); return; }
-    const nucleoSel = rascunho.nucleoId ? nucleoDe(db, rascunho.nucleoId) : null;
-    if (nucleoSel && nucleoSel.remessaId && nucleoSel.remessaId !== rascunho.remessaId) { avisar(`O ${nucleoSel.codigo} pertence a ${nomeRemessa(db, remessaDe(db, nucleoSel.remessaId))}. Escolha outro núcleo.`); return; }
-    const vincular = nucleoSel && !nucleoSel.remessaId;
-    let alteracaoCodigo;
-    try {
-      if (rascunho.codigo !== baseFormulario.current.codigo && (cancelado || !(perm.editarClientes || perm.cadastro))) throw new Error("Você não tem permissão para editar o código do morador.");
-      alteracaoCodigo = resolverCodigoMorador({ atual: { ...p, codigo: baseFormulario.current.codigo }, rascunho, processos: (db._baseArquivo || db).processos });
-    } catch (e) { avisar(e.message); return; }
-    // Documento do requerente digitado nesta edição e já usado em outro cadastro: confirmar antes de salvar.
-    const documentoDe = (x) => so(ehPJ(x?.requerente) ? x.requerente.cnpj : x?.requerente?.cpf);
-    const documentoNovo = documentoDe(rascunho);
-    if (documentoNovo && documentoNovo !== documentoDe(baseFormulario.current) && documentoConfirmado.current !== documentoNovo) {
-      if (conferindoDocumento.current) return;
-      conferindoDocumento.current = true;
-      let outros = [];
-      try { outros = await procurarDocumentoRepetido(db, p, documentoNovo); } finally { conferindoDocumento.current = false; }
-      // O salvamento automático (USO-C1) não abre a pergunta no meio da digitação: espera o Salvar de quem digitou.
-      if (outros.length && salvandoAuto.current) { recusarAuto("O documento digitado já aparece em outro cadastro. Toque em Salvar alterações para conferir."); return; }
-      if (outros.length) { setModal({ tipo: "confirmar", ...confirmacaoDocumentoRepetido(outros, documentoNovo, (o) => ondeCadastro(db, o)), onConfirmar: () => { setModal(null); documentoConfirmado.current = documentoNovo; salvar(); } }); return; }
-    }
-    const novoCodigo = alteracaoCodigo?.codigo;
-    const novoNumero = alteracaoCodigo?.numeroCliente;
-    const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
-    const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
-    // IA-C4: cada campo sugerido pela IA vai ao histórico com o valor anterior, o sugerido e o aceito.
-    const camposIA = resumoSugestoesIA(iaSugestoes.current, (path) => getPath(rascunho, path));
-    const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
-    const escolhas = escolhasCadastro.current;
-    // Histórico com valor anterior e novo (CPF só como "alterado"); campo em conflito resolvido com o valor atual não é desta edição.
-    const alteracoes = alteracoesFicha(planoSalvo, planoAtual, alterados, (k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])), Object.entries(escolhas).filter(([, v]) => v === "remoto").map(([k]) => caminhoPlano(rascunho, JSON.parse(k))));
-    rascunhoEnviado.current = rascunho; setEsperaAuto("");
-    tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
-      const q = d.processos.find((x) => x.id === p.id);
-      if (!q) throw new Error("Este cadastro está indisponível. Reabra a ficha.");
-      const remoto = { ...extrair(q), codigo: q.codigo };
-      const { dados, conflitos } = conciliarEdicoes(baseFormulario.current, rascunho, remoto, escolhas);
-      if (conflitos.length) throw Object.assign(new Error(`A ficha mudou nos mesmos campos (${conflitos.length}). Escolha abaixo qual valor fica em cada um.`), { conflitosFicha: conflitos });
-      SECOES.forEach(k => { q[k] = dados[k]; });
-      if (novoCodigo) {
-        const erro = erroCodigoMorador(novoCodigo, d.processos, p);
-        if (erro) throw new Error(erro);
-        q.codigo = novoCodigo; q.numeroCliente = novoNumero;
-      }
-      // A qualificação salva acompanha o cadastro: regenerada a cada alteração, a menos que tenha sido editada à mão (aí só marca como desatualizada)
-      q.qualificacao = atualizarQualificacao(q, usuario);
-      if (vincular) d.nucleos.find((x) => x.id === nucleoSel.id).remessaId = rascunho.remessaId;
-      return d;
-    }, "Cadastro alterado", { processoId: p.id, municipioId: p.municipioId, remessaId: rascunho.remessaId, detalhe: `${nomes.join(", ")}${camposIA.length ? `. ${contagemSugestoesIA(camposIA)}` : viaIA ? `. ${viaIA} sugerido(s) pela IA e revisado(s)` : ""}${extrasDetalhe}`, alteracoes, ...(camposIA.length ? { camposIA } : {}) }, { permitirOffline: true, retomarTransporteCadastro: true }));
-    await confirmarCadastro();
-  };
-  const aplicarIA = (linhas) => {
-    if(tentativaCadastro.current)return;
-    if(observacaoPendente&&!window.confirm("Há uma observação não salva. Abrir o cadastro e descartar o texto?"))return;
-    setObservacaoPendente(false);
-    setRascunho((rr) => { const c = clone(rr); linhas.forEach((l) => { const atual = linhaDocumentalAtual(l, c); if (atual) setPath(c, atual.path, atual.sugerido); }); return c; });
-    setIaPaths((a) => Array.from(new Set([...a, ...linhas.map((l) => l.path)])));
-    iaSugestoes.current = anotarSugestoesIA(iaSugestoes.current, linhas.map((l) => linhaDocumentalAtual(l, rascunho)).filter(Boolean));
-    mutar((d) => d, "Sugestões da IA levadas ao cadastro para revisão", { processoId: p.id, remessaId: p.remessaId, detalhe: `${linhas.length} campo(s)` });
-    setAba("cadastro");
-    setToast(`${linhas.length} ${linhas.length === 1 ? "campo preenchido" : "campos preenchidos"}. Revise os destaques e salve.`);
-  };
-  const recusarAuto = (mensagem) => { recusaAuto.current = JSON.stringify(rascunhoAtual.current); setEsperaAuto(`Salvamento automático em espera. ${mensagem}`); };
-  salvarAutoRef.current = () => {
-    if (!podeSalvarSozinho({ ligado: autoSalvar, sujo, pendente: !!tentativaCadastro.current, enviando: enviandoCadastro.current, recusado: recusaAuto.current, assinatura: JSON.stringify(rascunho) })) return;
-    // Sugestão da IA levada ao cadastro espera a revisão e o Salvar de quem revisou.
-    if (alterados.some((k) => iaPaths.includes(k))) return recusarAuto("Revise os campos sugeridos pela IA e toque em Salvar alterações.");
-    salvar({ automatico: true });
-  };
-  const salvarSituacao = (situacao, motivo) => {
-    // The modal stays open until the server confirms; a failure is shown inside it.
-    envioSituacao.executar((d) => { const q = d.processos.find((x) => x.id === p.id); q.situacao = situacao; q.motivoSituacao = motivo; return d; }, `Situação do morador: ${situacao}`, { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}, de ${p.situacao} para ${situacao}: ${motivo}` },
-      `${p.codigo} agora está ${situacao.toLowerCase()}. Gravação confirmada.`, () => setModal(null));
-  };
-  const irComCuidado = ir;
-
-  const n = ctx.nucleo;
-  return (
-    <div className="contem" data-estado-edicao={confirmandoCadastro ? "enviando" : tentativaCadastro.current ? "pendente" : sujo ? "rascunho" : undefined}>
-      <Migalhas itens={caminho(db, { municipioId: p.municipioId, remessaId: p.remessaId, nucleoId: p.nucleoId || null, semNucleo: p.nucleoId ? null : p.remessaId, final: p.codigo })} ir={irComCuidado} />
-      <div className="cabeca">
-        <div>
-          <h1>{p.codigo} {p.requerente?.nome || "Novo morador"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
-          <p>{nomeRemessa(db, r)}, {n ? nomeNucleo(n) : "sem núcleo"}{p.conjuge?.nome ? `, com ${p.conjuge.nome}` : ""}{unidadesDe(p).length > 1 ? `. ${unidadesDe(p).length} unidades: ${codigosUnidades(p).join(", ")}` : ""}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}
-          {p.requerente?.statusFinanceiro && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}
-          {perm.situacao ? <button className={`btn btn-sm${cancelado ? " btn-perigo" : ""}`} onClick={() => setModal({ tipo: "situacao" })}>Situação: {p.situacao}</button> : <Tag tipo={cancelado ? "bloq" : "ok"}>{p.situacao}</Tag>}
-          <BotaoArquivar colecao="processos" registro={p} />
-        </div>
-      </div>
-
-      <div className="card" style={{ padding: "22px 14px 18px" }}>
-        <Trilha rotulo="Etapas da unidade" estacoes={[
-          ...ETAPAS.map((e, i) => {
-            const estado = i < p.etapa ? "feita" : i === p.etapa && ativo(p) ? "atual" : "futura";
-            const pend = estado === "atual" ? pendencias(db, p).length : 0;
-            const concl = estado === "feita" ? db.auditoria.find((a) => a.processoId === p.id && a.acao === `Etapa concluída: ${e.nome}`) : null;
-            const bloq = estado === "atual" && !pend ? bloqueioPeloNucleo(p, n) : null;
-            return { chave: e.id, nome: e.nome, icone: e.id, titulo: e.completo, estado, pend, sub: estado === "feita" ? (concl ? `Em ${dataBR(concl.data)}` : "Concluída") : estado === "atual" ? (pend ? `${pend} ${pend === 1 ? "pendência" : "pendências"}` : bloq ? "Aguardando o núcleo" : "Pronta para concluir") : e.grupo === 0 ? "Documental" : "" };
-          }),
-          { chave: "crf", nome: "CRF e Matrícula", icone: "matricula", titulo: "Feitas no núcleo", estado: n && n.etapa >= TOTAL_NUCLEO ? "feita" : n && n.etapa === 4 && p.etapa >= TOTAL ? "atual" : "futura", pend: 0, sub: "No núcleo" },
-        ]} />
-      </div>
-
-      {conflitosCadastro.length > 0 && <div className="card conflitos-ficha" style={{ marginTop: 16, overflow: "hidden" }}><RevisaoConcorrencia conflitos={conflitosCadastro} dados={rascunho} rotular={(c) => rotuloCaminho(c.caminho.join("."), [...defs, ...CONFRONTANTES])} resolver={async (novas) => { escolhasCadastro.current = { ...escolhasCadastro.current, ...novas }; setConflitosCadastro([]); setErroCadastro(""); await salvar(); }} /></div>}
-      <div className="layout-proc" style={{ marginTop: 16 }}>
-        <div>
-          <div ref={abasFicha} className="abas abas-destaque abas-ficha" role="tablist" aria-label="Partes da ficha" style={{ marginBottom: 16 }}>
-            {[
-              ["cadastro", "Cadastro", UserPlus, 0, sujo ? "não salvo" : ""],
-              ["unidades", "Unidade" + (unidadesDe(p).length > 1 ? "s" : ""), MapPin, unidadesDe(p).length > 1 ? unidadesDe(p).length : 0],
-              ["comercial", "Comercial", Wallet, (p.documentosGerados || []).length],
-              ...(perm.financeiro ? [["financeiro", "Financeiro", Landmark, 0]] : []),
-              ["atendimentosCRM", "Atendimentos", Headset, 0],
-              ["documentos", "Documentos", Sparkles, (p.docs || []).filter((d) => d.status === "recebido").length],
-              ["campo", "Campo", Camera, (p.campo?.fotos || []).length],
-              ["qualificacao", "Qualificação", ScrollText, 0, p.qualificacao?.desatualizada ? "desatualizada" : ""],
-              ["observacoes", "Observações", MessageSquare, (p.observacoes || []).length],
-              ["historico", "Histórico", History, 0],
-            ].map(([id, nome, Icone, contador, nota]) => (
-              <button key={id} role="tab" className="aba" aria-selected={aba === id} onClick={() => { if(id===aba)return; if (observacaoPendente && !window.confirm("Há uma observação não salva. Trocar de aba e descartar?")) return; setObservacaoPendente(false); setAba(id); }} title={nome}>
-                {Icone ? <Icone size={15} /> : null}
-                <span>{nome}</span>
-                {contador > 0 && <span className="conta-aba">{contador}</span>}
-                {nota && <span className="nota-aba">{nota}</span>}
-              </button>
-            ))}
-          </div>
-          {aba === "cadastro" && !sujo && !tentativaCadastro.current && salvoEm && <div className="tag tag-ok" role="status" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", marginBottom: 10 }}><Check size={14} />{textoCadastroSalvo(salvoEm)}</div>}
-          {aba === "cadastro" && autoSalvar && <div className="card flex flex-wrap items-center justify-between gap-2" style={{ padding: "10px 14px", marginBottom: 10, background: "var(--soft)" }}><span><strong style={{ color: "var(--titulo)" }}>Continuar preenchendo.</strong> A ficha é salva sozinha alguns segundos depois que você para de digitar.</span><button type="button" className="btn btn-sm" onClick={() => setAutoSalvar(false)}>Salvar só quando eu pedir</button></div>}
-          {aba === "cadastro" && autoSalvar && esperaAuto && sujo && <div className="tag tag-pend" role="status" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", marginBottom: 10 }}><AlertTriangle size={14} />{esperaAuto}</div>}
-          {aba === "cadastro" && <fieldset disabled={confirmandoCadastro ? !salvandoAuto.current : !!tentativaCadastro.current} style={{border:0,margin:0,padding:0,minWidth:0}}><AbaCadastro p={p} db={db} rascunho={rascunho} setRascunho={setRascunho} iaPaths={iaPaths} faltando={faltandoCadastro} perm={perm} cancelado={cancelado} /></fieldset>}
-          {aba === "documentos" && <div data-observacao-pendente={observacaoPendente ? "true" : undefined}><AbaDocumentos p={p} db={db} usuario={usuario} perm={perm} mutar={mutar} setToast={setToast} rascunho={rascunho} aplicarIA={aplicarIA} cancelado={cancelado} onEdicaoPendente={setObservacaoPendente} recarregar={recarregar} /></div>}
-          {aba === "cadastro" && p.geo && (
-            <div className="card" style={{ padding: "10px 14px", marginTop: 10 }}>
-              <span className="flex flex-wrap items-center gap-2">
-                <MapPin size={15} style={{ color: "var(--primary)" }} />
-                <span className="ajuda" style={{ margin: 0 }}>Marcado no mapa em {coordBR(p.geo.lat)}, {coordBR(p.geo.lng)}, por {p.geo.por} em {dataBR(p.geo.data)}</span>
-                {n && <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => irComCuidado({ pag: "nucleo", id: n.id, aba: "mapa" })}>Ver no mapa</button>}
-              </span>
-            </div>
-          )}
-          {aba === "financeiro" && <FinanceiroCliente p={p} usuario={usuario} />}
-          {aba === "atendimentosCRM" && <HistoricoAtendimento usuario={usuario} clienteId={p.financeiroRef || p.id} />}
-      {aba === "comercial" && <AbaComercialCliente db={db} p={p} usuario={usuario} ir={irComCuidado} mutar={mutar} setToast={setToast} />}
-          {aba === "unidades" && <AbaUnidades db={db} p={p} usuario={usuario} mutar={mutar} setToast={setToast} />}
-          {aba === "campo" && <AbaCampo db={db} p={p} usuario={usuario} ir={irComCuidado} />}
-          {aba === "qualificacao" && <AbaQualificacao p={p} usuario={usuario} perm={perm} mutar={mutar} setToast={setToast} />}
-          {aba === "observacoes" && <AbaObservacoesProcesso pedidoAgente={pedidoAgente} p={p} usuario={usuario} mutar={mutar} setToast={setToast} cancelado={cancelado} />}
-          {aba === "historico" && <Secao titulo="Histórico do processo" nota="Registro de quem fez o quê. Valores de CPF não são gravados no histórico."><ListaHistorico itens={db.auditoria.filter((a) => a.processoId === p.id)} vazio="Nenhuma ação registrada ainda." /></Secao>}
-        </div>
-        <aside className="lateral">
-          <PainelEtapa db={db} p={p} ctx={ctx} usuario={usuario} mutar={mutar} setToast={setToast} setModal={setModal} onAbrirAba={id=>{if(id===aba)return;if(observacaoPendente&&!window.confirm("Há uma observação não salva. Trocar de aba e descartar?"))return;setObservacaoPendente(false);setAba(id);}} />
-        </aside>
-      </div>
-
-      {(sujo || confirmandoCadastro || !!tentativaCadastro.current || erroCadastro) && (
-        <div className="barra-salvar">
-          <div className="flex flex-wrap items-center justify-between gap-2" style={{ maxWidth: 1320, margin: "0 auto", padding: "12px 26px" }}>
-            <span role="status">{confirmandoCadastro ? (salvandoAuto.current ? "Salvando automaticamente…" : "Aguardando confirmação do cadastro…") : tentativaCadastro.current ? "Confirmação do cadastro pendente" : textoBarraCadastro(alterados)}</span>
-            {erroCadastro && <span role="alert">{erroCadastro}</span>}
-            {alteradaFora && !tentativaCadastro.current && <span role="status">Outra pessoa alterou esta ficha enquanto você editava. Ao salvar, campos diferentes são combinados; se a mesma informação mudou dos dois lados, a alteração vai para Pendências para você escolher.</span>}
-            <div className="flex gap-2">
-              <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); iaSugestoes.current = {}; setErroCadastro(""); escolhasCadastro.current = {}; setConflitosCadastro([]); } })}>Descartar</button>
-              <button className="btn btn-primario" style={{ background: "var(--primary-3)", borderColor: "var(--primary-3)" }} disabled={confirmandoCadastro || (tentativaCadastro.current ? !tentativaCadastro.current.podeRetentar() : !sujo)} onClick={salvar}><Check size={16} />{confirmandoCadastro ? "Confirmando…" : tentativaCadastro.current ? "Confirmar mesmo pedido" : "Salvar alterações"}</button>
-            </div>
-          </div>
-        </div>
-      )}
-      {modal?.tipo === "motivo" && <ModalMotivo {...modal} onFechar={() => setModal(null)} />}
-      {modal?.tipo === "confirmar" && <ModalConfirmar {...modal} onFechar={() => setModal(null)} />}
-      {modal?.tipo === "situacao" && <ModalSituacao p={p} envio={envioSituacao} onSalvar={salvarSituacao} onFechar={() => { if (envioSituacao.fechar()) setModal(null); }} />}
-    </div>
-  );
-}
-
 /* ---------------- página do núcleo ---------------- */
 
-
-function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToast, comercial }) {
-  const [cronogramaAberto, setCronogramaAberto] = useState(false);
-  const cad = useCadastros({ db, usuario, ir, mutar, setToast });
-  const [modal, setModal] = useState(null);
-  const n = nucleoId ? nucleoDe(db, nucleoId) : null;
-  const r = n ? remessaDe(db, n.remessaId) : remessaDe(db, semNucleo);
-  const m = n ? municipioDe(db, n.municipioId) : r ? municipioDe(db, r.municipioId) : null;
-  const timbradoMemoriais = useTimbrado(db, m?.id);
-  if ((!n && !r) || !m) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Núcleo não encontrado.</p></div>;
-  const perm = cad.perm;
-  const ps = (n ? db.processos.filter((p) => p.nucleoId === n.id) : db.processos.filter((p) => p.remessaId === r.id && !p.nucleoId)).sort((a, b) => compararTextos(a.codigo, b.codigo));
-  const at = ps.filter(ativo);
-  const x = resumoMoradores(db, ps);
-  const { teto, sm } = criterioNucleo(n, db);
-  const metasAbertas = n ? (db.metas || []).filter((mt) => (mt.nucleos || []).includes(n.id) && mt.status !== "Concluído").length : 0;
-  const ABAS = n
-    ? [
-      ["moradores", "Moradores", Users, at.length],
-      ["quadro", "Quadro", Columns3, 0],
-      ["pendencias", "Pendências", AlertTriangle, pendenciasNucleo(db, n).length],
-      ["andamentos", "Andamentos", ListTodo, (n.andamentos || []).length],
-      ["devolutivas", "Devolutivas", Reply, devolutivasDoNucleo(db, n.id).length],
-      ["mapa", "Mapa", MapPin, 0, !(n.geo?.poligonos?.length || n.levantamentoGeoJSON?.feicoes?.length) && "sem área"],
-      ["comercial", "Comercial", Wallet, 0, n.comercial ? "" : "a definir", n.comercial ? resumoCondicoes(n.comercial) : ""],
-      ["memorial", "Memorial", ScrollText, 0, n.memorial?.texto ? "" : "vazio"],
-      ["memoriais", "Memoriais", FileText, 0, n.etapa < 1 && !perm.memorialNucleo ? "libera na Topografia" : ""],
-      ["qualificacoes", "Qualificações", ScrollText, 0],
-      ["metas", "Metas", Target, metasAbertas],
-      ["dadosNui", "Dados NUI", ClipboardList, 0],
-      ["historico", "Histórico", History, 0],
-    ]
-    : [["moradores", "Moradores", Users, 0], ["quadro", "Quadro", Columns3, 0], ["pendencias", "Pendências", AlertTriangle, 0]];
-  const temMapa = !!(n?.geo?.poligonos?.length || n?.levantamentoGeoJSON?.feicoes?.length);
-  const abaAtual = ABAS.some(([id]) => id === aba) ? aba : temMapa ? "mapa" : "moradores";
-  const setAba = (a) => ir(n ? { pag: "nucleo", id: n.id, aba: a } : { pag: "nucleo", semNucleo, aba: a });
-  const titulo = n ? nomeNucleo(n) : "Moradores sem núcleo";
-  const comCampo = at.filter((p) => campoCompleto(db, p)).length;
-  const prontoPRF = n ? prontidaoPRF(db, n) : { ativos: 0, prontos: 0, completo: false };
-  const estacoes = n ? NUCLEO_ETAPAS.map((e, i) => {
-    const estado = i < n.etapa ? "feita" : i === n.etapa ? "atual" : "futura";
-    const pg = i <= 3 ? progressoNucleo(db, n, i) : null;
-    const concl = estado === "feita" ? db.auditoria.find((a) => a.nucleoId === n.id && a.acao === `Etapa do núcleo concluída: ${e.nome}`) : null;
-    const pend = estado === "atual" ? pendenciasNucleo(db, n).length : 0;
-    return { chave: e.id, nome: e.nome, icone: e.icone, titulo: e.completo, estado, pend, sub: estado === "feita" ? (concl ? `Ok em ${dataBR(concl.data)}` : "Concluída") : pg ? `${pg.prontos} de ${pg.ativos} prontos` : estado === "atual" ? `${pend} pendências` : "" };
-  }) : [];
-  return (
-    <div className="contem">
-      {cronogramaAberto && n && <CronogramaFisico n={n} perm={perm} mutar={mutar} setToast={setToast} Modal={Modal} onFechar={() => setCronogramaAberto(false)}/>}
-      <Migalhas itens={caminho(db, { municipioId: m.id, remessaId: r?.id, nucleoId: n?.id, semNucleo: n ? null : semNucleo })} ir={ir} />
-      <div className="cabeca">
-        <div>
-          <h1>{titulo}</h1>
-          <p>{r ? nomeRemessa(db, r) : `${m.nome}, sem remessa`}, {x.ativos} {x.ativos === 1 ? "morador ativo" : "moradores ativos"}{x.ativos ? `, ${x.comPend} com pendência` : ""}{ps.length - at.length ? `, ${ps.length - at.length} fora do processo` : ""}</p>
-          {n && (
-            <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
-              <Tag tipo={teto ? "neutra" : "pend"}>Teto REURB-S: {teto ? `${moeda(teto)}${sm ? ` (${qtdSalarios(teto, sm)} SM)` : ""}` : "não definido"}</Tag>
-              {n.responsavel && <Tag>Responsável: {n.responsavel}</Tag>}
-              {n.situacao && n.situacao !== "Ativo" && <Tag tipo="bloq">{n.situacao}</Tag>}
-              {temValor(n.endereco) && <Tag><MapPin size={12} />{[n.endereco.logradouro, n.endereco.bairro, n.endereco.localidade].filter(Boolean).join(", ") || "Endereço cadastrado"}</Tag>}
-              {(n.externo?.erp || n.externo?.crm) && <Tag>No ERP: {n.externo.erp || n.externo.crm}</Tag>}
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {n && <BotaoArquivo nucleoId={n.id} />}
-          {n && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "criterio", municipio: m })}>Critério REURB-S</button>}
-          {n && perm.editarEstrutura && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "nucleo", municipio: m, inicial: n })}><Pencil size={14} />Editar núcleo</button>}
-          {perm.criarMoradores && r && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "morador", municipio: m, remessaId: r.id, nucleoId: n?.id || "" })}><UserPlus size={15} />Novo morador</button>}
-          {n && <BotaoArquivar colecao="nucleos" registro={n} />}
-        </div>
-      </div>
-
-      {n && (
-        <div className="acoes-nucleo">
-          <button className="acao-grande" onClick={() => setCronogramaAberto(true)} disabled={n.etapa < 2}><span className="acao-icone"><CalendarDays size={22}/></span><span><strong>Cronograma Físico</strong><span>{n.etapa < 2 ? "Disponível na etapa Projeto" : "Obras e prazos do PRF"}</span></span></button>
-          <button className="acao-grande" onClick={() => ir({ pag: "campo", nucleoId: n.id })} disabled={!at.length}>
-            <span className="acao-icone"><Camera size={22} /></span>
-            <span><strong>Top. Campo</strong><span>{at.length ? `${comCampo} de ${at.length} unidades com campo completo` : "Sem moradores ativos"}</span></span>
-          </button>
-          {perm.cadastro && (() => {
-            const pkc = (comercial?.pacotes || {})[n?.remessaId] || null;
-            const doNuc = pkc ? [...(pkc.novos || []), ...pkc.clientes].filter((c) => c.id.startsWith("novo_") || db.processos.some((p) => p.id === c.id && p.nucleoId === n.id)) : [];
-            const abertas = doNuc.reduce((soma, c) => soma + (c.pendencias || []).filter((x) => !x.feito).length, 0);
-            return (
-              <button className="acao-grande" onClick={() => setAba("comercial")}>
-                <span className="acao-icone"><Users size={22} /></span>
-                <span><strong>Comercial em campo</strong><span>{pkc ? `${doNuc.length} visita(s) no aparelho${abertas ? `, ${abertas} pendência(s)` : ""}` : "Remessa não pré-carregada"}</span></span>
-                {abertas > 0 && <span className="contador-atalho">{abertas}</span>}
-              </button>
-            );
-          })()}
-          {perm.prf && (
-            <button className="acao-grande" onClick={() => ir({ pag: "prf", nucleoId: n.id })}>
-              <span className="acao-icone"><ScrollText size={22} /></span>
-              <span><strong>{prontoPRF.completo ? "Gerar PRF completo" : "Gerar prévia do PRF"}</strong><span>{prontoPRF.ativos ? `${prontoPRF.prontos} de ${prontoPRF.ativos} moradores na etapa Projeto` : "Sem moradores ativos"}</span></span>
-            </button>
-          )}
-          <button className="acao-grande" onClick={() => setAba("metas")}>
-            <span className="acao-icone"><Target size={22} /></span>
-            <span><strong>Metas</strong><span>{metasAbertas ? `${metasAbertas} em aberto` : "Nenhuma em aberto"}</span></span>
-          </button>
-        </div>
-      )}
-
-      {n && !n.remessaId && (
-        <div style={{ marginBottom: 14 }}>
-          <Aviso tipo="info" acao={perm.estrutura && db.remessas.some((x2) => x2.municipioId === m.id) ? <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "vincular", nucleo: n })}><Link2 size={13} />Pôr em remessa</button> : null}>
-            Este núcleo ainda não está em uma remessa. Para cadastrar moradores, coloque-o em uma remessa{db.remessas.some((x2) => x2.municipioId === m.id) ? "" : " (o município ainda não tem nenhuma)"}.
-          </Aviso>
-        </div>
-      )}
-      {!n && <div style={{ marginBottom: 14 }}><Aviso>Moradores sem núcleo não passam do Documental. Defina o núcleo na ficha de cada morador.</Aviso></div>}
-      {n && n.situacaoDescricao && <div className="card" style={{ padding: "10px 14px", marginBottom: 14 }}><div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 600 }}>Situação do núcleo</div><div style={{ whiteSpace: "pre-wrap" }}>{n.situacaoDescricao}</div></div>}
-
-      {n && <div className="card" style={{ padding: "22px 14px 18px", marginBottom: 16 }}><Trilha estacoes={estacoes} rotulo="Etapas do núcleo" /></div>}
-
-      <div className={n ? "layout-proc" : ""}>
-        <div>
-          <div className="abas abas-destaque" role="tablist">
-            {ABAS.map(([id, nome, Icone, contador, nota, detalhe]) => (
-              <button key={id} role="tab" className="aba" aria-selected={abaAtual === id} disabled={id === "memoriais" && n?.etapa < 1 && !perm.memorialNucleo} onClick={() => setAba(id)} title={detalhe || (nota ? `${nome}: ${nota}` : nome)}>
-                {Icone ? <Icone size={15} /> : null}
-                <span>{nome}</span>
-                {contador > 0 && <span className="conta-aba">{contador}</span>}
-                {nota && <span className="nota-aba">{nota}</span>}
-              </button>
-            ))}
-          </div>
-          <div style={{ marginTop: 16 }}>
-            {abaAtual === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo={false} usuario={usuario} mutar={mutar} setToast={setToast} />}
-            {abaAtual === "qualificacoes" && n && <QualificacoesNucleo key={n.id} nucleoId={n.id} carregarPagina={carregarQualificacoesNucleo} resolverQualificacao={p=>resolverQualificacaoCadastro(p,gerarQualificacao,"completa")} identificarUnidades={p=>unidadesDe(p).map((u,i)=>[codigoUnidade(p,i),u.loteQuadra].filter(Boolean).join(" — ")).join("; ")} onAbrir={p=>ir({pag:"processo",id:p.id,aba:"qualificacao"})} />}
-            {abaAtual === "quadro" && <TabQuadro db={db} ps={at} ir={ir} nucleoId={n?.id} remessaId={n ? undefined : r?.id} />}
-            {abaAtual === "pendencias" && <TabPendencias usuario={usuario} db={db} ps={at} ir={ir} mutar={mutar} setToast={setToast} arquivo={`${r ? nomeRemessa(db, r) : m.nome} ${n ? n.codigo : "sem nucleo"}`} log={{ municipioId: m.id, remessaId: r?.id, nucleoId: n?.id }} />}
-            {abaAtual === "andamentos" && n && <AbaAndamentos db={db} n={n} usuario={usuario} mutar={mutar} setToast={setToast} />}
-            {abaAtual === "devolutivas" && n && <AbaDevolutivas db={db} n={n} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} />}
-            {abaAtual === "comercial" && n && (
-              <div className="flex flex-col gap-3">
-                <AbaComercialNucleo db={db} n={n} usuario={usuario} mutar={mutar} setToast={setToast} />
-                <ComercialEmCampoNucleo db={db} n={n} usuario={usuario} comercial={comercial} ir={ir} setToast={setToast} />
-              </div>
-            )}
-            {abaAtual === "mapa" && n && <AbaMapaNucleo db={db} n={n} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} />}
-            {abaAtual === "memoriais" && n && <><MemoriaisNucleo db={db} n={n} municipio={m} perm={perm} mutar={mutar.confirmado} setToast={setToast} Modal={Modal} por={usuario.nome}
-              montarDocumento={(dados) => montarDocumentoComercial("memorialNucleoVias", dados, db, dados)}
-              baixarDocumento={(item, html) => baixarMemorialNucleo(html, `Memorial descritivo ${item.codigo}`,timbradoMemoriais,`${item.codigo}-memorial.docx`)} />
-              <IntegracaoMemoriais por={usuario.nome} key={n.id} db={db} n={n} municipio={m} perm={perm} mutar={mutar} setToast={setToast} Modal={Modal} ListaHistorico={ListaHistorico}
-              montarDocumento={(dados) => montarDocumentoComercial("memorialDescritivo", dados, db, dados)}
-              baixarDocumento={(unidade, html) => baixarMemorialNucleo(html, `Memorial descritivo ${unidade.codigo}`,timbradoMemoriais,`${unidade.codigo}-memorial-descritivo.docx`)} /></>}
-            {abaAtual === "memorial" && n && <AbaMemorialNucleo db={db} n={n} usuario={usuario} mutar={mutar} setToast={setToast} />}
-            {abaAtual === "metas" && n && <AbaMetasNucleo db={db} n={n} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} />}
-            {abaAtual === "dadosNui" && n && <DadosNUI usuario={usuario} key={n.id} n={n} municipio={m} unidades={ps.flatMap(p=>unidadesDe(p).map(u=>({id:u.id,nome:`${p.codigo} · ${p.requerente.nome} · ${u.loteQuadra || u.codigo || "Unidade"}`})))} perm={perm} mutar={mutar} setToast={setToast} objetos={OBJETOS_REURB} instrumentos={INSTRUMENTOS_REURB}/>}
-            {abaAtual === "historico" && n && <Secao titulo="Histórico do núcleo" nota="Inclui as ações nos moradores deste núcleo."><ListaHistorico itens={db.auditoria.filter((a) => a.nucleoId === n.id || ps.some((p) => p.id === a.processoId))} vazio="Nenhuma ação registrada." /></Secao>}
-          </div>
-        </div>
-        {n && <aside className="lateral"><PainelEtapaNucleo db={db} n={n} usuario={usuario} mutar={mutar} setToast={setToast} setModal={setModal} /></aside>}
-      </div>
-      {modal?.tipo === "motivo" && <ModalMotivo {...modal} onFechar={() => setModal(null)} />}
-      {cad.elemento}
-    </div>
-  );
-}
 
 /* ---------------- Top. Campo ---------------- */
 function Miniatura({ foto, altura = 120 }) {
@@ -5560,7 +2859,7 @@ function PaginaCampo({ db, usuario, nucleoId, processoId, ir, mutar, setToast, o
           {ps.map((x) => <option key={x.id} value={x.id}>{x.codigo} {x.requerente.nome}{campoCompleto(db, x) ? " (completo)" : ""}</option>)}
         </select>
       </div>
-      {!ps.length ? <Aviso>Nenhum morador ativo neste núcleo.</Aviso> : (
+      {!ps.length ? <Aviso>Nenhum cliente ativo neste núcleo.</Aviso> : (
         <div className="layout-campo">
           <aside className="card lista-unidades" aria-label="Unidades do núcleo">
             {ps.map((x) => {
@@ -5577,30 +2876,6 @@ function PaginaCampo({ db, usuario, nucleoId, processoId, ir, mutar, setToast, o
         </div>
       )}
       {trocar && <ModalConfirmar titulo="Sair sem salvar?" texto="O que foi preenchido nesta unidade ainda não foi salvo." rotuloBotao="Sair sem salvar" onFechar={() => setTrocar(null)} onConfirmar={() => { const t = trocar; setTrocar(null); setSujo(false); if (typeof t === "string") setSelId(t); else ir(t); }} />}
-    </div>
-  );
-}
-
-function AbaCampo({ db, p, usuario, ir }) {
-  const checklist = checklistDoMunicipio(db, p?.municipioId).filter((i) => i.ativo);
-  const resp = p.campo?.respostas || {};
-  const fotos = p.campo?.fotos || [];
-  const perm = permissoes(usuario);
-  const valor = (i) => { const v = resp[i.id]; if (i.tipo === "check") return v === true ? "Confirmado" : "Não confirmado"; if (i.tipo === "simnao") return v === "sim" ? "Sim" : v === "nao" ? "Não" : "Sem resposta"; return preenchido(v) ? v : "Sem resposta"; };
-  return (
-    <div className="flex flex-col gap-3">
-      <Secao titulo="Levantamento de campo" nota={p.campo?.data ? `Registrado em ${dataHoraBR(p.campo.data)} por ${p.campo.por}.` : "Nenhuma visita registrada ainda."}
-        acao={p.nucleoId && <button className={`btn btn-sm${perm.campo ? " btn-primario" : ""}`} onClick={() => ir({ pag: "campo", nucleoId: p.nucleoId, processoId: p.id })}><Camera size={14} />{perm.campo ? "Preencher no Top. Campo" : "Ver no Top. Campo"}</button>}>
-        {!p.nucleoId && <p className="ajuda" style={{ margin: 0 }}>Defina o núcleo do morador para usar o Top. Campo.</p>}
-        {fotos.length > 0 && <div className="grade-fotos" style={{ marginBottom: 12 }}>{fotos.map((f) => <div key={f.id}><span className="rot">{f.tipo === "fachada" ? "Fachada" : f.legenda || "Foto"}</span><Miniatura foto={f} /></div>)}</div>}
-        {Array.from(new Set(checklist.map((i) => i.grupo || "Geral"))).map((g) => (
-          <div key={g} style={{ marginBottom: 10 }}>
-            <h4 style={{ margin: "6px 0", fontSize: 14, color: "var(--titulo)" }}>{g}</h4>
-            {checklist.filter((i) => (i.grupo || "Geral") === g).map((i) => <div key={i.id} className="flex justify-between gap-3" style={{ padding: "5px 0", borderTop: "1px solid var(--line2)", fontSize: 14 }}><span>{i.rotulo}</span><span style={{ color: itemRespondido(i, resp[i.id]) ? "var(--text)" : "var(--warning)", fontWeight: 600 }}>{valor(i)}</span></div>)}
-          </div>
-        ))}
-        {p.campo?.geo && <p className="ajuda">Localização: {p.campo.geo.lat}, {p.campo.geo.lng} (precisão de {p.campo.geo.precisao} m)</p>}
-      </Secao>
     </div>
   );
 }
@@ -5674,7 +2949,7 @@ function PaginaPRF({ db, usuario, nucleoId, ir, mutar, setToast, onArquivoAgente
           <h1>{documentoCompleto ? "PRF completo" : "Prévia do PRF"}, {nomeNucleo(n)}</h1>
           <p>O sistema encontra os espaços em branco do modelo e coloca cada dado do cadastro no lugar certo. Revise a correspondência antes de baixar.</p>
         </div>
-        <span className="flex flex-wrap gap-2">{modeloProprio && <Tag tipo="ok"><Building2 size={12} />Modelo deste município</Tag>}<Tag tipo={documentoCompleto ? "ok" : "pend"}>{documentoCompleto ? <Check size={12} /> : null}{pronto.prontos} de {pronto.ativos} moradores na etapa Projeto</Tag></span>
+        <span className="flex flex-wrap gap-2">{modeloProprio && <Tag tipo="ok"><Building2 size={12} />Modelo deste município</Tag>}<Tag tipo={documentoCompleto ? "ok" : "pend"}>{documentoCompleto ? <Check size={12} /> : null}{pronto.prontos} de {pronto.ativos} clientes na etapa Projeto</Tag></span>
       </div>
       {perm.prf&&<AjustesPRFTeste usuario={usuario} nucleo={n} dados={dados} modelo={modelo} pedidoInicial={pedidoAgente} chamarIA={chamarIA} aplicar={(html,nome)=>{setModelo(html);setNomeModelo(nome);const ajustado=prepararModeloPRF(html,dados);setMapaSalvo({modelo:ajustado.html,valores:mapearPorPalavras(ajustado.html?encontrarLacunas(ajustado.html):[])});setOrigemMapa('agente pessoal / dados oficiais');mutar(d=>d,'PRF personalizado preparado',log);}}/>}
       <Secao titulo="Dados que faltam antes de gerar">
@@ -5683,8 +2958,8 @@ function PaginaPRF({ db, usuario, nucleoId, ir, mutar, setToast, onArquivoAgente
       </Secao>
       <div style={{ marginBottom: 14 }}>
         {pronto.completo
-          ? <Aviso tipo="info">Todos os moradores ativos chegaram à etapa Projeto e os memoriais estão preenchidos: dá para gerar o PRF completo do núcleo.</Aviso>
-          : <Aviso>Ainda dá para gerar uma prévia, mas o PRF completo precisa de: {[pronto.faltando.length && `${pronto.faltando.length} morador(es) chegando à etapa Projeto (${pronto.faltando.slice(0, 3).map((p) => p.codigo).join(", ")}${pronto.faltando.length > 3 ? " e outros" : ""})`, pronto.semMemorial.length && `memorial de ${pronto.semMemorial.slice(0, 3).join(", ")}${pronto.semMemorial.length > 3 ? " e outras unidades" : ""}`, !pronto.memorialNucleo && "memorial descritivo do núcleo"].filter(Boolean).join("; ")}.</Aviso>}
+          ? <Aviso tipo="info">Todos os clientes ativos chegaram à etapa Projeto e os memoriais estão preenchidos: dá para gerar o PRF completo do núcleo.</Aviso>
+          : <Aviso>Ainda dá para gerar uma prévia, mas o PRF completo precisa de: {[pronto.faltando.length && `${pronto.faltando.length} cliente(s) chegando à etapa Projeto (${pronto.faltando.slice(0, 3).map((p) => p.codigo).join(", ")}${pronto.faltando.length > 3 ? " e outros" : ""})`, pronto.semMemorial.length && `memorial de ${pronto.semMemorial.slice(0, 3).join(", ")}${pronto.semMemorial.length > 3 ? " e outras unidades" : ""}`, !pronto.memorialNucleo && "memorial descritivo do núcleo"].filter(Boolean).join("; ")}.</Aviso>}
       </div>
       {!perm.prf ? <Aviso>Só o setor Projeto e a Diretoria geram o PRF.</Aviso> : carregando ? <p><Loader2 size={16} className="girando" /> Carregando modelo</p> : !modelo ? (
         <Aviso tipo="info" acao={<span className="flex gap-2">{perm.modeloPRF && <button className="btn btn-sm" onClick={() => ir({ pag: "config", aba: "campos", sub: "prf" })}>Cadastrar modelo</button>}<button className="btn btn-sm btn-primario" onClick={usarExemplo}>Usar modelo de exemplo</button></span>}>Nenhum modelo de PRF cadastrado. Cadastre o modelo da Integral em Campos do cadastro, aba Modelo de PRF.</Aviso>
@@ -5736,29 +3011,6 @@ function PaginaPRF({ db, usuario, nucleoId, ir, mutar, setToast, onArquivoAgente
         </div>
       )}
     </div>
-  );
-}
-
-function ModalSituacao({ p, envio, onSalvar, onFechar }) {
-  const [situacao, setSituacao] = useState(p.situacao);
-  const [motivo, setMotivo] = useState("");
-  const valido = situacao !== p.situacao && motivo.trim().length >= 10;
-  const efeito = { Ativo: "Volta a contar nas etapas do núcleo.", Inativo: "Fica parado e não conta nas etapas do núcleo. Pode voltar a ativo.", Cancelado: "Desistiu ou foi retirado do processo. Não conta nas etapas do núcleo.", Banido: "Impedido de participar, por exemplo por fraude. Não conta nas etapas do núcleo." };
-  return (
-    <Modal titulo={`Situação de ${p.codigo}`} onFechar={onFechar} rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className={`btn ${situacao === "Ativo" ? "btn-primario" : "btn-perigo"}`} disabled={!valido || !!envio?.bloqueada} onClick={() => onSalvar(situacao, motivo.trim())}>Salvar situação</button></>}>
-      <div className="flex flex-col gap-2" role="radiogroup" aria-label="Situação">
-        {SITUACOES.map((s) => (
-          <label key={s} className="flex items-start gap-2" style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 10, background: situacao === s ? "var(--soft)" : "var(--card)", cursor: "pointer" }}>
-            <input type="radio" name="situacao" checked={situacao === s} onChange={() => setSituacao(s)} style={{ marginTop: 3, accentColor: "#0F5F5B" }} />
-            <span><strong style={{ color: "var(--titulo)" }}>{s}</strong>{s === p.situacao ? " (atual)" : ""}<span className="ajuda" style={{ display: "block", margin: 0 }}>{efeito[s]}</span></span>
-          </label>
-        ))}
-      </div>
-      <label className="rot" htmlFor="motsit" style={{ marginTop: 12 }}>Motivo</label>
-      <textarea id="motsit" className="inp" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-      <div className="ajuda">Mínimo de 10 caracteres. Fica no histórico com o seu nome.</div>
-      {envio && <EstadoConfirmacaoEdicao envio={envio} />}
-    </Modal>
   );
 }
 
@@ -5921,210 +3173,6 @@ function ConfigRegras({ db, mutar, setToast }) {
       {editando && <EditorRegra inicial={editando} onSalvar={salvar} onFechar={() => setEditando(null)} />}
       {excluir && <ModalConfirmar titulo="Excluir regra?" texto={`"${excluir.nome}" deixa de ser verificada nas próximas análises. Resultados de análises antigas continuam no histórico dos documentos.`} rotuloBotao="Excluir regra" onFechar={() => setExcluir(null)} onConfirmar={() => { mutar((d) => { d.regrasIA = d.regrasIA.filter((x) => x.id !== excluir.id); return d; }, "Regra de IA excluída", { detalhe: excluir.nome }); setExcluir(null); setToast("Regra excluída."); }} />}
       {excluirTipo && <ModalConfirmar titulo="Excluir documento do sistema?" texto={`"${excluirTipo.nome}" deixa de aparecer nas regras e a IA não vai mais usar esse tipo.`} rotuloBotao="Excluir documento" onFechar={() => setExcluirTipo(null)} onConfirmar={() => { mutar((d) => { d.tiposDocumento = (d.tiposDocumento || []).filter((x) => x.id !== excluirTipo.id); d.regrasIA = d.regrasIA.map((x) => ({ ...x, ocultos: (x.ocultos || []).filter((k) => k !== excluirTipo.id) })); return d; }, "Tipo de documento excluído", { detalhe: `${excluirTipo.nome}, ${CATEGORIAS[excluirTipo.categoria]}` }); setExcluirTipo(null); setToast("Documento excluído do sistema."); }} />}
-    </div>
-  );
-}
-
-function EditorCampo({ inicial, secoes, emUso, onSalvar, onFechar }) {
-  const [c, setC] = useState(() => ({ ...clone(inicial), opcoesTxt: (inicial.opcoes || []).join("\n"), subcampos: (inicial.subcampos || []).map((s) => ({ ...s, opcoesTxt: (s.opcoes || []).join(", ") })) }));
-  const set = (k, v) => setC((x) => ({ ...x, [k]: v }));
-  const setSub = (i, k, v) => setC((x) => ({ ...x, subcampos: x.subcampos.map((s, j) => (j === i ? { ...s, [k]: v } : s)) }));
-  const opcoes = c.opcoesTxt.split("\n").map((s) => s.trim()).filter(Boolean);
-  const erros = [];
-  if (c.rotulo.trim().length < 2) erros.push("Dê um nome ao campo");
-  if (c.tipo === "selecao" && opcoes.length < 2) erros.push("A lista precisa de pelo menos 2 opções");
-  if (c.tipo === "grupo") {
-    if (!c.subcampos.length) erros.push("Adicione pelo menos um subcampo");
-    c.subcampos.forEach((s, i) => {
-      if (s.rotulo.trim().length < 2) erros.push(`Dê nome ao subcampo ${i + 1}`);
-      if (s.tipo === "selecao" && s.opcoesTxt.split(",").map((x) => x.trim()).filter(Boolean).length < 2) erros.push(`Subcampo ${i + 1} precisa de 2 opções separadas por vírgula`);
-    });
-  }
-  const salvar = () => {
-    const { opcoesTxt, ...resto } = c;
-    onSalvar({
-      ...resto, rotulo: c.rotulo.trim(), ajuda: (c.ajuda || "").trim(),
-      opcoes: c.tipo === "selecao" ? opcoes : [],
-      repetir: c.tipo === "grupo" ? !!c.repetir : false,
-      subcampos: c.tipo === "grupo" ? c.subcampos.map(({ opcoesTxt: ot, ...s }) => ({ ...s, rotulo: s.rotulo.trim(), opcoes: s.tipo === "selecao" ? ot.split(",").map((x) => x.trim()).filter(Boolean) : [] })) : [],
-    });
-  };
-  return (
-    <Modal titulo={inicial.rotulo ? "Editar campo" : "Novo campo"} largura={640} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} onClick={salvar}>Salvar campo</button></>}>
-      <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div>
-          <label className="rot" htmlFor="cnome">Nome do campo</label>
-          <input id="cnome" className="inp" value={c.rotulo} onChange={(e) => set("rotulo", e.target.value)} placeholder="Ex.: Tempo de moradia" />
-        </div>
-        <div>
-          <label className="rot" htmlFor="csecao">Seção do cadastro</label>
-          <select id="csecao" className="inp" value={c.secao} onChange={(e) => set("secao", e.target.value)}>{secoes.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select>
-        </div>
-        <div>
-          <label className="rot" htmlFor="ctipo">Tipo</label>
-          <select id="ctipo" className="inp" value={c.tipo} disabled={emUso > 0} onChange={(e) => set("tipo", e.target.value)}>{Object.entries(TIPOS_CAMPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-          {emUso > 0 && <div className="ajuda">Tipo travado: {emUso} {emUso === 1 ? "processo já tem" : "processos já têm"} valor neste campo.</div>}
-        </div>
-        <div>
-          <label className="rot" htmlFor="cobrig">Obrigatório para concluir a etapa</label>
-          <select id="cobrig" className="inp" value={c.obrigatorioEtapa} onChange={(e) => set("obrigatorioEtapa", e.target.value)}>
-            <option value="">Não é obrigatório</option>
-            {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.completo}</option>)}
-          </select>
-        </div>
-        <div style={{ gridColumn: "1 / -1" }}>
-          <label className="rot" htmlFor="cajuda">Texto de ajuda (opcional)</label>
-          <input id="cajuda" className="inp" value={c.ajuda || ""} onChange={(e) => set("ajuda", e.target.value)} placeholder="Aparece abaixo do campo" />
-        </div>
-        {c.tipo === "selecao" && (
-          <div style={{ gridColumn: "1 / -1" }}>
-            <label className="rot" htmlFor="cops">Opções, uma por linha</label>
-            <textarea id="cops" className="inp" rows={4} value={c.opcoesTxt} onChange={(e) => set("opcoesTxt", e.target.value)} />
-          </div>
-        )}
-      </div>
-      {c.tipo === "grupo" && (
-        <div style={{ marginTop: 16 }}>
-          <label className="flex items-center gap-2" style={{ marginBottom: 12 }}><span className="chave"><input type="checkbox" checked={!!c.repetir} onChange={(e) => set("repetir", e.target.checked)} /><span /></span>Permitir várias linhas (ex.: lista de moradores ou edificações)</label>
-          <span className="rot">Subcampos</span>
-          {c.subcampos.map((s, i) => (
-            <div key={s.id} className="flex flex-wrap items-end gap-2" style={{ padding: "10px 0", borderTop: "1px solid var(--line2)" }}>
-              <div style={{ flex: "2 1 180px" }}><label className="rot" htmlFor={`sn${i}`}>Nome</label><input id={`sn${i}`} className="inp" value={s.rotulo} onChange={(e) => setSub(i, "rotulo", e.target.value)} /></div>
-              <div style={{ flex: "1 1 140px" }}><label className="rot" htmlFor={`st${i}`}>Tipo</label><select id={`st${i}`} className="inp" value={s.tipo} onChange={(e) => setSub(i, "tipo", e.target.value)}>{Object.entries(TIPOS_SUBCAMPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-              {s.tipo === "selecao" && <div style={{ flex: "2 1 200px" }}><label className="rot" htmlFor={`so${i}`}>Opções, separadas por vírgula</label><input id={`so${i}`} className="inp" value={s.opcoesTxt} onChange={(e) => setSub(i, "opcoesTxt", e.target.value)} /></div>}
-              <div className="flex gap-1">
-                <button className="btn-icone" style={{ height: 38, width: 34 }} disabled={i === 0} onClick={() => setC((x) => { const l = [...x.subcampos]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; return { ...x, subcampos: l }; })} aria-label="Subir subcampo"><ArrowUp size={14} /></button>
-                <button className="btn-icone" style={{ height: 38, width: 34 }} disabled={i === c.subcampos.length - 1} onClick={() => setC((x) => { const l = [...x.subcampos]; [l[i + 1], l[i]] = [l[i], l[i + 1]]; return { ...x, subcampos: l }; })} aria-label="Descer subcampo"><ArrowDown size={14} /></button>
-                <button className="btn-icone" style={{ height: 38, width: 34, color: "var(--danger)" }} onClick={() => setC((x) => ({ ...x, subcampos: x.subcampos.filter((_, j) => j !== i) }))} aria-label="Remover subcampo"><Trash2 size={14} /></button>
-              </div>
-            </div>
-          ))}
-          <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setC((x) => ({ ...x, subcampos: [...x.subcampos, { id: uid("s"), rotulo: "", tipo: "texto", opcoes: [], opcoesTxt: "" }] }))}><Plus size={14} />Adicionar subcampo</button>
-        </div>
-      )}
-      {erros.length > 0 && <div className="msg-erro" style={{ marginTop: 12 }}>{erros.join(". ")}.</div>}
-    </Modal>
-  );
-}
-
-function ConfigCampos({ db, mutar, setToast }) {
-  const [editando, setEditando] = useState(null);
-  const [secaoEditando, setSecaoEditando] = useState(null);
-  const [excluir, setExcluir] = useState(null);
-  const campos = db.campos || { secoes: [], lista: [] };
-  const secoes = secoesOrdenadas(campos);
-  const [arrastando, setArrastandoEstado] = useState(null);
-  const [alvo, setAlvoEstado] = useState(null);
-  const arrastandoRef = useRef(null);
-  const alvoRef = useRef(null);
-  const setArrastando = (v) => { arrastandoRef.current = v; setArrastandoEstado(v); };
-  const setAlvo = (v) => { alvoRef.current = v; setAlvoEstado(v); };
-  const gravarOrdem = (ids) => mutar((d) => { d.campos.ordem = ids; return d; }, "Ordem das seções do cadastro alterada", { detalhe: ids.map((id) => secoes.find((x) => x.id === id)?.nome).join(" > ") });
-  const moverSecao = (sec, dir) => {
-    const ids = secoes.map((x) => x.id); const i = ids.indexOf(sec.id); const j = i + dir;
-    if (j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    gravarOrdem(ids); setToast(`${sec.nome} agora é a seção ${j + 1} do cadastro.`);
-  };
-  const soltar = () => {
-    const origem = arrastandoRef.current; const destino = alvoRef.current;
-    if (origem && destino && origem !== destino.id) {
-      const atual = secoes.map((x) => x.id);
-      const ids = atual.filter((id) => id !== origem);
-      let pos = ids.indexOf(destino.id); if (!destino.antes) pos += 1;
-      ids.splice(pos, 0, origem);
-      if (ids.join() !== atual.join()) { gravarOrdem(ids); setToast("Ordem das seções salva. A aba Cadastro já segue a nova ordem."); }
-    }
-    setArrastando(null); setAlvo(null);
-  };
-  const usoDe = (id) => db.processos.filter((p) => temValor(p.extras?.[id])).length;
-  const salvarCampo = (c) => {
-    const existe = campos.lista.some((x) => x.id === c.id);
-    mutar((d) => { d.campos.lista = existe ? d.campos.lista.map((x) => (x.id === c.id ? c : x)) : [...d.campos.lista, c]; return d; }, existe ? "Campo do cadastro alterado" : "Campo do cadastro criado", { detalhe: c.rotulo });
-    setEditando(null); setToast("Campo salvo. Ele já aparece na aba Cadastro dos processos.");
-  };
-  const mover = (c, dir) => mutar((d) => {
-    const lista = d.campos.lista;
-    const idx = lista.findIndex((x) => x.id === c.id);
-    const mesmos = lista.map((x, i) => ({ x, i })).filter((o) => o.x.secao === c.secao);
-    const pos = mesmos.findIndex((o) => o.i === idx);
-    const alvo = mesmos[pos + dir];
-    if (alvo) [lista[idx], lista[alvo.i]] = [lista[alvo.i], lista[idx]];
-    return d;
-  }, "Ordem dos campos alterada", { detalhe: c.rotulo });
-  const alternar = (c) => mutar((d) => { d.campos.lista = d.campos.lista.map((x) => (x.id === c.id ? { ...x, ativo: !x.ativo } : x)); return d; }, c.ativo ? "Campo desativado" : "Campo ativado", { detalhe: c.rotulo });
-  const salvarSecao = (s) => {
-    const existe = campos.secoes.some((x) => x.id === s.id);
-    mutar((d) => { d.campos.secoes = existe ? d.campos.secoes.map((x) => (x.id === s.id ? s : x)) : [...d.campos.secoes, s]; return d; }, existe ? "Seção do cadastro alterada" : "Seção do cadastro criada", { detalhe: s.nome });
-    setSecaoEditando(null); setToast("Seção salva.");
-  };
-  const descricao = (c) => {
-    if (c.tipo === "selecao") return `${TIPOS_CAMPO.selecao}: ${c.opcoes.join(", ")}`;
-    if (c.tipo === "grupo") return `${c.repetir ? "Grupo com várias linhas" : "Grupo"}: ${c.subcampos.map((s) => s.rotulo).join(", ")}`;
-    return TIPOS_CAMPO[c.tipo];
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: "14px 18px" }}>
-        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Campos criados aqui aparecem na aba Cadastro de todos os moradores. Arraste as seções pela alça para mudar a ordem: a ordem desta tela é a ordem do cadastro.</p>
-        <div className="flex gap-2">
-          <button className="btn" onClick={() => setSecaoEditando({ id: uid("sec"), nome: "", setor: "comercial" })}><Plus size={15} />Nova seção</button>
-          <button className="btn btn-primario" onClick={() => setEditando({ id: uid("cp"), secao: "requerente", rotulo: "", tipo: "texto", opcoes: [], ajuda: "", obrigatorioEtapa: "", repetir: false, subcampos: [], ativo: true })}><Plus size={15} />Novo campo</button>
-        </div>
-      </div>
-      {secoes.map((sec, idx) => {
-        const lista = campos.lista.filter((c) => c.secao === sec.id && !campoConfrontante(c.id));
-        const personalizada = !SECOES_BASE.some((b) => b.id === sec.id);
-        const classe = `secao-ordenavel${arrastando === sec.id ? " arrastando" : ""}${alvo && alvo.id === sec.id && arrastando && arrastando !== sec.id ? (alvo.antes ? " alvo-antes" : " alvo-depois") : ""}`;
-        return (
-          <div key={sec.id} className={classe} draggable
-            onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", sec.id); } catch (err) { /* navegador sem suporte */ } setArrastando(sec.id); }}
-            onDragOver={(e) => { if (!arrastandoRef.current) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; const r = e.currentTarget.getBoundingClientRect(); const antes = e.clientY < r.top + r.height / 2; const atualAlvo = alvoRef.current; if (!atualAlvo || atualAlvo.id !== sec.id || atualAlvo.antes !== antes) setAlvo({ id: sec.id, antes }); }}
-            onDrop={(e) => { e.preventDefault(); soltar(); }}
-            onDragEnd={() => { setArrastando(null); setAlvo(null); }}>
-            <Secao titulo={<span className="flex items-center gap-2"><span className="alca" title="Arraste para mudar a ordem" aria-hidden="true"><GripVertical size={18} /></span><span className="ordem-secao" aria-label={`Posição ${idx + 1}`}>{idx + 1}</span>{sec.nome}</span>}
-              nota={personalizada ? `Seção criada. Setor que edita: ${SETORES[sec.setor]?.nome || "Diretoria"}.` : "Seção padrão. Os campos fixos continuam; aqui ficam os campos adicionados."}
-              acao={
-                <div className="flex gap-1 flex-wrap">
-                  <button className="btn-icone" disabled={idx === 0} onClick={() => moverSecao(sec, -1)} aria-label={`Subir a seção ${sec.nome}`} title="Subir seção"><ArrowUp size={14} /></button>
-                  <button className="btn-icone" disabled={idx === secoes.length - 1} onClick={() => moverSecao(sec, 1)} aria-label={`Descer a seção ${sec.nome}`} title="Descer seção"><ArrowDown size={14} /></button>
-                  {personalizada && <button className="btn btn-sm" onClick={() => setSecaoEditando(clone(sec))}><Pencil size={13} />Editar seção</button>}
-                  {personalizada && <button className="btn btn-sm btn-perigo" disabled={lista.length > 0} title={lista.length ? "Mova ou exclua os campos antes" : ""} onClick={() => mutar((d) => { d.campos.secoes = d.campos.secoes.filter((x) => x.id !== sec.id); d.campos.ordem = (d.campos.ordem || []).filter((x) => x !== sec.id); return d; }, "Seção do cadastro excluída", { detalhe: sec.nome })}><Trash2 size={13} />Excluir</button>}
-                </div>
-              }>
-            {sec.id === SECAO_CONFRONTANTES.id && <p className="ajuda">Frente, Fundo, Lado Direito e Lado Esquerdo são campos fixos, obrigatórios na Topografia e disponíveis no Campo offline. Os valores anteriores foram preservados.</p>}
-            {!lista.length && sec.id !== SECAO_CONFRONTANTES.id && <p className="ajuda" style={{ margin: 0 }}>Nenhum campo adicionado nesta seção.</p>}
-            {lista.map((c, i) => {
-              const uso = usoDe(c.id);
-              return (
-                <div key={c.id} className="flex flex-wrap items-start gap-3" style={{ padding: "11px 0", borderTop: "1px solid var(--line2)", opacity: c.ativo ? 1 : 0.6 }}>
-                  <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <strong style={{ color: "var(--titulo)" }}>{c.rotulo}</strong>
-                      {c.obrigatorioEtapa && <Tag tipo="pend">Obrigatório em {ETAPAS.find((e) => e.id === c.obrigatorioEtapa)?.nome}</Tag>}
-                      {!c.ativo && <Tag>Desativado</Tag>}
-                    </div>
-                    <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{descricao(c)}</div>
-                    <div className="ajuda" style={{ margin: 0 }}>{uso ? `Preenchido em ${uso} ${uso === 1 ? "processo" : "processos"}` : "Ainda sem valores"}</div>
-                  </div>
-                  <div className="flex gap-1 flex-wrap">
-                    <button className="btn-icone" disabled={i === 0} onClick={() => mover(c, -1)} aria-label={`Subir ${c.rotulo}`}><ArrowUp size={14} /></button>
-                    <button className="btn-icone" disabled={i === lista.length - 1} onClick={() => mover(c, 1)} aria-label={`Descer ${c.rotulo}`}><ArrowDown size={14} /></button>
-                    <button className="btn btn-sm" onClick={() => setEditando(clone(c))}><Pencil size={13} />Editar</button>
-                    <button className="btn btn-sm" onClick={() => alternar(c)}>{c.ativo ? "Desativar" : "Ativar"}</button>
-                    <button className="btn btn-sm btn-perigo" disabled={uso > 0} title={uso ? "Há valores preenchidos. Desative em vez de excluir." : ""} onClick={() => setExcluir(c)}><Trash2 size={13} />Excluir</button>
-                  </div>
-                </div>
-              );
-            })}
-            </Secao>
-          </div>
-        );
-      })}
-      {editando && <EditorCampo inicial={editando} secoes={secoes} emUso={campos.lista.some((x) => x.id === editando.id) ? usoDe(editando.id) : 0} onSalvar={salvarCampo} onFechar={() => setEditando(null)} />}
-      {secaoEditando && <EditorSecao inicial={secaoEditando} onSalvar={salvarSecao} onFechar={() => setSecaoEditando(null)} />}
-      {excluir && <ModalConfirmar titulo="Excluir campo?" texto={`"${excluir.rotulo}" sai da aba Cadastro. Nenhum processo tem valor nele.`} rotuloBotao="Excluir campo" onFechar={() => setExcluir(null)} onConfirmar={() => { mutar((d) => { d.campos.lista = d.campos.lista.filter((x) => x.id !== excluir.id); return d; }, "Campo do cadastro excluído", { detalhe: excluir.rotulo }); setExcluir(null); setToast("Campo excluído."); }} />}
     </div>
   );
 }
@@ -6355,165 +3403,6 @@ function SinoNotificacoes({ db, usuario, ir, mutar }) {
   );
 }
 
-/* ---------------- usuários ---------------- */
-function ModalUsuario({ db, inicial, onSalvar, onFechar }) {
-  const [u, setU] = useState(() => (inicial ? clone(inicial) : { id: uid("u"), nome: "", email: "", setor: "comercial", funcao: "Analista", ativo: true, origem: "manual" }));
-  const set = (k, v) => setU((x) => ({ ...x, [k]: v }));
-  const dupEmail = u.email && (db.usuarios || []).find((x) => x.id !== u.id && normalizar(x.email) === normalizar(u.email));
-  const erros = [];
-  if (u.nome.trim().length < 2) erros.push("Informe o nome");
-  if (u.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email)) erros.push("E-mail inválido");
-  if (dupEmail) erros.push(`E-mail já usado por ${dupEmail.nome}`);
-  return (
-    <Modal titulo={inicial ? `Editar ${inicial.nome}` : "Novo usuário"} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} onClick={() => onSalvar({ ...u, nome: u.nome.trim(), email: u.email.trim() })}>Salvar usuário</button></>}>
-      <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="unome">Nome</label><input id="unome" className="inp" value={u.nome} onChange={(e) => set("nome", e.target.value)} /></div>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="uemail">E-mail</label><input id="uemail" type="email" className="inp" value={u.email} onChange={(e) => set("email", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="usetor">Setor</label><select id="usetor" className="inp" value={u.setor} onChange={(e) => set("setor", e.target.value)}>{Object.entries(SETORES).map(([k, s]) => <option key={k} value={k}>{s.nome}</option>)}</select></div>
-        <div><label className="rot" htmlFor="umail">Endereço de acesso (e-mail)</label><input id="umail" className="inp" type="email" value={u.email || ""} onChange={(e) => set("email", e.target.value)} autoComplete="off" /></div>
-        <div><label className="rot" htmlFor="ufunc">Função</label><select id="ufunc" className="inp" value={u.funcao} onChange={(e) => set("funcao", e.target.value)}>{Array.from(new Set([...FUNCOES, u.funcao])).map((f) => <option key={f}>{f}</option>)}</select></div>
-      </div>
-      <div className="tag tag-neutra" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px", whiteSpace: "normal" }}>{SETORES[u.setor].nome}: {SETORES[u.setor].descricao}.</div>
-      <label className="flex items-center gap-2" style={{ marginTop: 14 }}><span className="chave"><input type="checkbox" checked={u.ativo} onChange={(e) => set("ativo", e.target.checked)} /><span /></span>Usuário ativo</label>
-      {u.origem === "ERP" && <p className="ajuda">Usuário vindo do ERP. Nome e e-mail são atualizados na próxima sincronização.</p>}
-      {erros.length > 0 && u.nome && <div className="msg-erro" style={{ marginTop: 10 }}>{erros.join(". ")}.</div>}
-    </Modal>
-  );
-}
-
-function SincronizarUsuariosERP({ db, onImportar, onFechar }) {
-  const linhas = LEITURA_USUARIOS_ERP.map((e) => {
-    const vinculado = (db.usuarios || []).find((u) => u.erpRef === e.ref) || null;
-    const primeiro = normalizar(e.nome.split(" ")[0]);
-    const parecido = !vinculado ? (db.usuarios || []).find((u) => !u.erpRef && normalizar(u.nome.split(" ")[0]) === primeiro) || null : null;
-    const setorSugerido = setorDoPerfilERP(e, MAPA_TIPO_ERP);
-    const avisos = [];
-    if (e.tipo === "Diretor de Projetos") avisos.push("Confirme se diretor de projetos terá acesso total ou só ao setor Projeto");
-    if (normalizar(e.setor) !== normalizar(e.tipo) && !["Administrador", "Diretor de Projetos"].includes(e.tipo)) avisos.push(`No ERP o setor é ${e.setor} e o tipo é ${e.tipo}`);
-    if (parecido) avisos.push(`Nome parecido com ${parecido.nome}, já cadastrado aqui`);
-    if (!e.ativo) avisos.push("Inativo no ERP");
-    return { ...e, vinculado, parecido, setorSugerido, avisos };
-  });
-  const [sel, setSel] = useState(() => Object.fromEntries(linhas.map((l) => [l.ref, !l.vinculado && !l.parecido && l.ativo])));
-  const [setores, setSetores] = useState(() => Object.fromEntries(linhas.map((l) => [l.ref, l.vinculado?.setor || l.setorSugerido])));
-  const marcados = linhas.filter((l) => !l.vinculado && sel[l.ref]);
-  return (
-    <Modal titulo="Sincronizar usuários do ERP" largura={880} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={!marcados.length} onClick={() => onImportar(marcados.map((l) => ({ id: uid("u"), nome: l.nome, email: "", setor: setores[l.ref], funcao: FUNCAO_TIPO_ERP[l.tipo] || "Analista", ativo: l.ativo, origem: "ERP", erpRef: l.ref, tipoERP: l.tipo })))}><Users size={15} />Importar {marcados.length} {marcados.length === 1 ? "usuário" : "usuários"}</button></>}>
-      <p style={{ margin: "0 0 10px", color: "var(--muted)" }}>Lidos da tabela de perfis do ERP em {dataBR("2026-09-11")}. O setor sugerido vem do tipo de usuário no ERP e pode ser trocado antes de importar. Quem já foi importado é reconhecido e não duplica.</p>
-      <div className="rolagem">
-        <table className="tab">
-          <thead><tr><th style={{ width: 36 }}><span className="sr-only">Importar</span></th><th>Usuário no ERP</th><th>Tipo e setor no ERP</th><th>Setor no Integração</th><th>Situação</th></tr></thead>
-          <tbody>
-            {linhas.map((l) => (
-              <tr key={l.ref} style={l.avisos.length && !l.vinculado ? { background: "var(--warning-bg)" } : undefined}>
-                <td><input type="checkbox" checked={!l.vinculado && !!sel[l.ref]} disabled={!!l.vinculado} onChange={() => setSel((s) => ({ ...s, [l.ref]: !s[l.ref] }))} aria-label={`Importar ${l.nome}`} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>
-                <td><strong style={{ color: "var(--titulo)" }}>{l.nome}</strong>{l.avisos.map((a) => <div key={a} style={{ fontSize: 12.5, color: "var(--warning)" }}>{a}</div>)}</td>
-                <td>{l.tipo}<div className="ajuda" style={{ margin: 0 }}>{l.setor}</div></td>
-                <td><select className="inp" value={setores[l.ref]} disabled={!!l.vinculado} onChange={(e) => setSetores((s) => ({ ...s, [l.ref]: e.target.value }))} aria-label={`Setor de ${l.nome}`}>{Object.entries(SETORES).map(([k, s]) => <option key={k} value={k}>{s.nome}</option>)}</select></td>
-                <td>{l.vinculado ? <Tag>Já importado</Tag> : l.ativo ? <Tag tipo="ok">Novo</Tag> : <Tag tipo="bloq">Inativo no ERP</Tag>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Modal>
-  );
-}
-
-function ConfigUsuarios({ db, usuario, mutar, setToast }) {
-  const [editando, setEditando] = useState(null);
-  const [sincronizar, setSincronizar] = useState(false);
-  const [senhaDe, setSenhaDe] = useState(null);
-  const [filtro, setFiltro] = useState("todos");
-  const lista = (db.usuarios || []).filter((u) => filtro === "todos" || u.setor === filtro).sort((a, b) => Number(b.ativo) - Number(a.ativo) || compararTextos(a.nome, b.nome));
-  const acoesDe = (u) => db.auditoria.filter((a) => a.usuarioId === u.id).length;
-  const salvar = (u) => {
-    const existe = db.usuarios.some((x) => x.id === u.id);
-    const antes = (db.usuarios || []).find((x) => x.id === u.id);
-    if (existe && antes.id === usuario.id && u.setor !== "diretoria" && (db.usuarios || []).filter((x) => x.ativo && x.setor === "diretoria").length <= 1) { setToast("Deixe pelo menos uma pessoa ativa na Diretoria."); return; }
-    const mud = existe ? [antes.setor !== u.setor && `setor ${SETORES[u.setor].nome}`, antes.funcao !== u.funcao && `função ${u.funcao}`, antes.ativo !== u.ativo && (u.ativo ? "reativado" : "desativado"), antes.nome !== u.nome && "nome", antes.email !== u.email && "e-mail"].filter(Boolean) : [];
-    mutar((d) => { d.usuarios = existe ? d.usuarios.map((x) => (x.id === u.id ? u : x)) : [...d.usuarios, u]; return d; }, existe ? "Usuário alterado" : "Usuário criado", { detalhe: `${u.nome}${mud.length ? `: ${mud.join(", ")}` : `, ${SETORES[u.setor].nome}`}` });
-    setEditando(null); setToast("Usuário salvo.");
-  };
-  const importar = (novos) => {
-    mutar((d) => { d.usuarios = [...d.usuarios, ...novos]; return d; }, "Usuários importados do ERP", { detalhe: novos.map((u) => `${u.nome} (${SETORES[u.setor].nome})`).join(", ") });
-    setSincronizar(false); setToast(`${novos.length} usuários importados do ERP.`);
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: "14px 18px" }}>
-        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Cada usuário pertence a um setor e só altera o que é do setor dele. A Diretoria altera tudo. Toda alteração no sistema registra quem fez.</p>
-        <span className="flex gap-2">
-          <button className="btn" onClick={() => setSincronizar(true)}><RefreshCw size={15} />Sincronizar com o ERP</button>
-          <button className="btn btn-primario" onClick={() => setEditando("novo")}><UserPlus size={15} />Novo usuário</button>
-        </span>
-      </div>
-      <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}>
-        {Object.entries(SETORES).map(([k, s]) => (
-          <button key={k} className="card" style={{ padding: "12px 14px", textAlign: "left", cursor: "pointer", borderColor: filtro === k ? "var(--primary-3)" : undefined, font: "inherit", color: "inherit" }} onClick={() => setFiltro(filtro === k ? "todos" : k)} aria-pressed={filtro === k}>
-            <strong style={{ color: "var(--titulo)" }}>{s.nome}</strong>
-            <span style={{ float: "right", fontWeight: 800, color: "var(--primary)" }}>{(db.usuarios || []).filter((u) => u.setor === k && u.ativo).length}</span>
-            <div className="ajuda" style={{ margin: "2px 0 0" }}>{s.descricao}</div>
-          </button>
-        ))}
-      </div>
-      <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(290px,1fr))" }}>
-        {lista.map((u) => (
-          <section key={u.id} className="card cartao-usuario" style={!u.ativo ? { opacity: 0.65 } : undefined}>
-            <div className="flex items-start gap-3">
-              <span className="avatar-usuario">{u.nome.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase()}</span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <strong style={{ color: "var(--titulo)", display: "flex", alignItems: "center", gap: 6 }}><Presenca online={estaOnline(u)} />{u.nome}{u.id === usuario.id && <span className="ajuda" style={{ margin: 0 }}>você</span>}</strong>
-                <span className="ajuda" style={{ margin: 0, wordBreak: "break-all" }}>{u.email || "sem endereço de acesso"}</span>
-              </span>
-              {u.ativo ? <Tag tipo="ok">Ativo</Tag> : <Tag>Inativo</Tag>}
-            </div>
-            <div className="flex flex-wrap gap-1" style={{ marginTop: 10 }}>
-              <Tag tipo="neutra">{SETORES[u.setor]?.nome || "Sem setor"}</Tag>
-              <Tag>{u.funcao}</Tag><Tag tipo="pend">{totalRecusasUsuario(db.metas,u.id,db.usuarios)} recusa(s) de aprovação</Tag>
-              {u.origem === "ERP" && <Tag>ERP{u.tipoERP ? `: ${u.tipoERP}` : ""}</Tag>}
-            </div>
-            <JornadaPonto alvo={u} />
-            <div className="ajuda" style={{ margin: "8px 0 0" }}>{estaOnline(u) ? "No sistema agora. " : u.ultimaAtividade ? `Visto por último em ${dataHoraBR(u.ultimaAtividade)}. ` : ""}{acoesDe(u)} ação(ões) registrada(s){u.senhaAlteradaEm ? `. Senha alterada em ${dataBR(u.senhaAlteradaEm)}` : ""}</div>
-            <div className="flex flex-wrap gap-2" style={{ marginTop: 10 }}>
-              <button className="btn btn-sm" onClick={() => setEditando(u)}><Pencil size={13} />Editar</button>
-              <button className="btn btn-sm" onClick={() => setSenhaDe(u)}><KeyRound size={13} />Alterar senha</button>
-            </div>
-          </section>
-        ))}
-        {!lista.length && <p className="ajuda">Nenhum usuário neste setor.</p>}
-      </div>
-      <p className="ajuda">Usuários não são excluídos, só desativados, para o histórico continuar mostrando quem fez cada alteração.</p>
-      {editando && <ModalUsuario db={db} inicial={editando === "novo" ? null : editando} onSalvar={salvar} onFechar={() => setEditando(null)} />}
-      {sincronizar && <SincronizarUsuariosERP db={db} onImportar={importar} onFechar={() => setSincronizar(false)} />}
-      {senhaDe && <ModalSenha usuarioAlvo={senhaDe} onFechar={() => setSenhaDe(null)} onSalvar={() => {
-        mutar((d) => { const q = d.usuarios.find((x) => x.id === senhaDe.id); q.senhaAlteradaEm = new Date().toISOString(); q.senhaAlteradaPor = usuario.nome; return d; }, "Senha alterada", { detalhe: `${senhaDe.nome}, por ${usuario.nome}` });
-        setSenhaDe(null); setToast(`Senha de ${senhaDe.nome} alterada.`);
-      }} />}
-    </div>
-  );
-}
-
-/* ---------------- seções, checklist de campo e modelo de PRF ---------------- */
-function EditorSecao({ inicial, onSalvar, onFechar }) {
-  const [s, setS] = useState(() => clone(inicial));
-  const valido = s.nome.trim().length >= 3;
-  return (
-    <Modal titulo={inicial.nome ? "Editar seção" : "Nova seção"} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={!valido} onClick={() => onSalvar({ ...s, nome: s.nome.trim() })}>Salvar seção</button></>}>
-      <label className="rot" htmlFor="snome">Nome da seção</label>
-      <input id="snome" className="inp" value={s.nome} onChange={(e) => setS((x) => ({ ...x, nome: e.target.value }))} placeholder="Ex.: Situação ambiental do lote" />
-      <label className="rot" htmlFor="sset" style={{ marginTop: 12 }}>Setor que edita</label>
-      <select id="sset" className="inp" value={s.setor} onChange={(e) => setS((x) => ({ ...x, setor: e.target.value }))}>
-        {Object.entries(SETORES).filter(([k]) => !["diretoria", "consulta"].includes(k)).map(([k, v]) => <option key={k} value={k}>{v.nome}</option>)}
-      </select>
-      <div className="ajuda">A Diretoria sempre pode editar.</div>
-    </Modal>
-  );
-}
-
 function EditorItemChecklist({ inicial, grupos, onSalvar, onFechar }) {
   const [i, setI] = useState(() => clone(inicial));
   const [novoGrupo, setNovoGrupo] = useState("");
@@ -6533,81 +3422,6 @@ function EditorItemChecklist({ inicial, grupos, onSalvar, onFechar }) {
       <label className="flex items-center gap-2" style={{ marginTop: 14 }}><span className="chave"><input type="checkbox" checked={i.obrigatorio} onChange={(e) => set("obrigatorio", e.target.checked)} /><span /></span>Obrigatório para marcar "Informações de campo coletadas"</label>
       {i.grupo === "Infraestrutura" && i.tipo === "simnao" && <p className="ajuda">Itens de sim ou não do grupo Infraestrutura entram automaticamente na tabela de infraestrutura do PRF.</p>}
     </Modal>
-  );
-}
-
-function ConfigCamposComercial({ db, usuario, mutar, setToast }) {
-  const pode = permissoes(usuario).diretor;
-  const [editando, setEditando] = useState(null);
-  const [remover, setRemover] = useState(null);
-  const itens = camposComercial(db);
-  const proprio = !!db.camposComercial?.length;
-  const gravar = (lista, acao, detalhe) => mutar((d) => { d.camposComercial = lista; return d; }, acao, { detalhe });
-  const salvar = (c) => {
-    const existe = itens.some((x) => x.id === c.id);
-    gravar(existe ? itens.map((x) => (x.id === c.id ? c : x)) : [...itens, c], existe ? "Campo do comercial alterado" : "Campo do comercial criado", `${c.rotulo}, ${c.tipo}`);
-    setEditando(null); setToast("Campo salvo. Já aparece no campo offline do comercial.");
-  };
-  const alternar = (c) => gravar(itens.map((x) => (x.id === c.id ? { ...x, ativo: c.ativo === false } : x)), c.ativo === false ? "Campo do comercial ativado" : "Campo do comercial desativado", c.rotulo);
-  const mover = (c, dir) => {
-    const i = itens.findIndex((x) => x.id === c.id); const j = i + dir;
-    if (j < 0 || j >= itens.length) return;
-    const lista = [...itens]; [lista[i], lista[j]] = [lista[j], lista[i]];
-    gravar(lista, "Ordem dos campos do comercial alterada", c.rotulo);
-  };
-  const rotuloTipo = { texto: "texto", texto_longo: "texto longo", telefone: "telefone", cpf: "CPF", numero: "número", simnao: "sim ou não", selecao: "escolha" };
-  return (
-    <div className="flex flex-col gap-3">
-      <Secao titulo="Campos do comercial em campo" nota="O que a equipe preenche na visita, dentro do Campo offline. Os três primeiros vão direto para o cadastro do cliente; os demais ficam na visita e são validados no escritório."
-        acao={pode && <button className="btn btn-sm btn-primario" onClick={() => setEditando({ id: `com_${uid("c")}`, rotulo: "", tipo: "texto", opcoes: [], ativo: true, obrigatorio: false })}><Plus size={14} />Novo campo</button>}>
-        {!pode && <Aviso>Só a Diretoria altera estes campos.</Aviso>}
-        <div className="flex flex-wrap gap-2" style={{ marginBottom: 4 }}>
-          <Tag tipo={proprio ? "ok" : "neutra"}>{proprio ? "Lista ajustada pela equipe" : "Lista padrão"}</Tag>
-          <span className="ajuda" style={{ margin: 0 }}>{itens.filter((c) => c.ativo !== false).length} de {itens.length} ativos</span>
-        </div>
-        {itens.map((c, i) => (
-          <div key={c.id} className={`linha-requisito${c.ativo === false ? " desligado" : ""}`}>
-            <span style={{ flex: 1, minWidth: 200 }}>
-              <strong style={{ fontWeight: 650 }}>{c.rotulo}</strong>
-              <span className="ajuda" style={{ margin: 0 }}>{rotuloTipo[c.tipo] || c.tipo}{c.fixo ? ", vai para o cadastro do cliente" : ", fica na visita"}{c.obrigatorio ? ", obrigatório" : ""}{c.opcoes?.length ? `. Opções: ${c.opcoes.join(", ")}` : ""}</span>
-            </span>
-            {pode && (
-              <span className="flex flex-wrap items-center gap-1">
-                <button className="btn-icone" disabled={i === 0} onClick={() => mover(c, -1)} aria-label={`Subir ${c.rotulo}`}><ArrowUp size={13} /></button>
-                <button className="btn-icone" disabled={i === itens.length - 1} onClick={() => mover(c, 1)} aria-label={`Descer ${c.rotulo}`}><ArrowDown size={13} /></button>
-                <label className="flex items-center gap-2" style={{ fontSize: 13.5 }}><span className="chave"><input type="checkbox" checked={c.ativo !== false} onChange={() => alternar(c)} /><span /></span>Ativo</label>
-                <button className="btn btn-sm" onClick={() => setEditando({ ...c })}><Pencil size={13} />Editar</button>
-                {!c.fixo && <button className="btn-icone" onClick={() => setRemover(c)} aria-label={`Remover ${c.rotulo}`}><Trash2 size={14} /></button>}
-              </span>
-            )}
-          </div>
-        ))}
-      </Secao>
-      {editando && (
-        <Modal titulo={itens.some((x) => x.id === editando.id) ? "Editar campo" : "Novo campo do comercial"} onFechar={() => setEditando(null)}
-          rodape={<><button className="btn" onClick={() => setEditando(null)}>Voltar</button><button className="btn btn-primario" disabled={editando.rotulo.trim().length < 2} onClick={() => salvar({ ...editando, rotulo: editando.rotulo.trim(), opcoes: (editando.opcoes || []).filter(Boolean) })}>Salvar</button></>}>
-          <label className="rot" htmlFor="ccr">Pergunta ou rótulo</label>
-          <input id="ccr" className="inp" value={editando.rotulo} placeholder="Ex.: Quem mora na casa hoje" onChange={(e) => setEditando((x) => ({ ...x, rotulo: e.target.value }))} />
-          <label className="rot" htmlFor="cct" style={{ marginTop: 12 }}>Tipo de resposta</label>
-          <select id="cct" className="inp" value={editando.tipo} disabled={editando.fixo} onChange={(e) => setEditando((x) => ({ ...x, tipo: e.target.value }))}>
-            <option value="texto">Texto curto</option><option value="texto_longo">Texto longo</option><option value="numero">Número</option>
-            <option value="telefone">Telefone</option><option value="cpf">CPF</option><option value="simnao">Sim ou não</option><option value="selecao">Escolha entre opções</option>
-          </select>
-          {editando.tipo === "selecao" && (
-            <>
-              <label className="rot" htmlFor="cco" style={{ marginTop: 12 }}>Opções, separadas por vírgula</label>
-              <input id="cco" className="inp" value={(editando.opcoes || []).join(", ")} onChange={(e) => setEditando((x) => ({ ...x, opcoes: e.target.value.split(",").map((o) => o.trim()) }))} />
-            </>
-          )}
-          <label className="flex items-center gap-2" style={{ marginTop: 12 }}><span className="chave"><input type="checkbox" checked={!!editando.obrigatorio} onChange={(e) => setEditando((x) => ({ ...x, obrigatorio: e.target.checked }))} /><span /></span>Obrigatório na visita</label>
-          {editando.fixo && <div className="ajuda" style={{ marginTop: 10 }}>Este campo vai direto para o cadastro do cliente, por isso o tipo não muda.</div>}
-        </Modal>
-      )}
-      {remover && <ModalConfirmar titulo={`Remover "${remover.rotulo}"?`} texto="O campo sai das próximas visitas. O que já foi respondido continua guardado nas visitas antigas." rotuloBotao="Remover" onFechar={() => setRemover(null)} onConfirmar={() => {
-        gravar(itens.filter((x) => x.id !== remover.id), "Campo do comercial removido", remover.rotulo);
-        setRemover(null); setToast("Campo removido.");
-      }} />}
-    </div>
   );
 }
 
@@ -6632,7 +3446,7 @@ function ConfigChecklist({ db, mutar, setToast }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: "14px 18px" }}>
-        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Itens que a Topografia confere em cada unidade pelo Top. Campo. Os obrigatórios precisam estar respondidos, com a foto de fachada, para liberar a etapa Topografia do morador.</p>
+        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Itens que a Topografia confere em cada unidade pelo Top. Campo. Os obrigatórios precisam estar respondidos, com a foto de fachada, para liberar a etapa Topografia do cliente.</p>
         <button className="btn btn-primario" onClick={() => setEditando({ id: uid("ck"), grupo: grupos[0] || "Geral", rotulo: "", tipo: "simnao", obrigatorio: true, ativo: true })}><Plus size={15} />Novo item</button>
       </div>
       {grupos.map((g) => {
@@ -6659,289 +3473,6 @@ function ConfigChecklist({ db, mutar, setToast }) {
       })}
       <p className="ajuda">Itens com respostas não são excluídos, só desativados, para não perder o que já foi coletado.</p>
       {editando && <EditorItemChecklist inicial={editando} grupos={grupos.length ? grupos : ["Geral"]} onSalvar={salvar} onFechar={() => setEditando(null)} />}
-    </div>
-  );
-}
-
-function CadastroEmpresaPRF({ db, usuario, mutar }) {
-  const [empresa, setEmpresa] = useState(() => ({ ...db.empresa }));
-  const [mensagem, setMensagem] = useState("");
-  const pode = permissoes(usuario).estrutura;
-  return <Secao titulo="Empresa elaboradora" nota="Cadastro único usado no PRF e na CONTRATADA do contrato padrão.">
-    {[['razaoSocial', 'Razão social'], ['cnpj', 'CNPJ'], ['endereco', 'Endereço']].map(([chave, rotulo]) => <label key={chave} className="rot">{rotulo}<input className="inp" value={empresa[chave] || ""} disabled={!pode} onChange={(e) => setEmpresa((v) => ({ ...v, [chave]: e.target.value }))} /></label>)}
-    {pode && <button className="btn" onClick={async () => { try { await mutar((d) => { d.empresa = { ...d.empresa, ...empresa }; return d; }, "Empresa elaboradora atualizada"); setMensagem("Empresa salva."); } catch { setMensagem("Não foi possível salvar."); } }}>Salvar empresa</button>}
-    <p role="status">{mensagem}</p>
-  </Secao>;
-}
-
-function ConfigPRF({ db, usuario, mutar, setToast }) {
-  const [modelo, setModelo] = useState(null);
-  const [carregando, setCarregando] = useState(true);
-  const [processando, setProcessando] = useState(false);
-  const [erro, setErro] = useState("");
-  const [remover, setRemover] = useState(false);
-  const input = useRef(null);
-  const perm = permissoes(usuario);
-  useEffect(() => { let vivo = true; armazenamento.get(CHAVE_MODELO_PRF).then((v) => { if (vivo) { setModelo(v); setCarregando(false); } }); return () => { vivo = false; }; }, []);
-  const guardar = async (html, nome) => {
-    const limpo = limparHtml(html);
-    const lacunas = encontrarLacunas(limpo);
-    await armazenamento.set(CHAVE_MODELO_PRF, limpo);
-    setModelo(limpo);
-    mutar((d) => { d.prf = { nome, lacunas: lacunas.length, explicitas: lacunas.filter((l) => l.explicita).length, enviadoEm: new Date().toISOString(), por: usuario.nome }; return d; }, "Modelo de PRF cadastrado", { detalhe: `${nome}, ${lacunas.length} espaços para preencher` });
-    setToast(`Modelo salvo com ${lacunas.length} espaços para preencher.`);
-  };
-  const enviar = async (arq) => {
-    if (!arq) return;
-    setErro("");
-    if (arq.size > MAX_ARQUIVO) { setErro("O arquivo passa de 8 MB. Reduza as imagens do modelo."); return; }
-    setProcessando(true);
-    try {
-      let html;
-      if (/\.docx$/i.test(arq.name)) {
-        // O leitor de Word só é baixado quando alguém envia um modelo
-        const mammoth = await import("mammoth/mammoth.browser.js");
-        const converter = mammoth.convertToHtml || (mammoth.default && mammoth.default.convertToHtml);
-        const res = await converter({ arrayBuffer: await arq.arrayBuffer() }, ESTILOS_WORD);
-        html = res.value;
-      } else if (/\.html?$/i.test(arq.name)) {
-        html = await arq.text();
-      } else if (/\.txt$/i.test(arq.name)) {
-        html = (await arq.text()).split(/\n{2,}/).map((b) => `<p>${escaparHtml(b).replace(/\n/g, "<br>")}</p>`).join("");
-      } else { setErro("Formato não aceito. Envie o modelo em Word (.docx), HTML ou texto."); return; }
-      await guardar(html, arq.name);
-    } catch (e) { setErro(`Não foi possível ler o modelo: ${e.message}.`); }
-    finally { setProcessando(false); if (input.current) input.current.value = ""; }
-  };
-  const destacado = modelo ? modelo.replace(new RegExp(REGEX_LACUNA.source, "g"), (m) => `<span style="background:#fff3cd;padding:0 2px">${m}</span>`) : "";
-  return (
-    <div className="flex flex-col gap-3">
-      <CadastroEmpresaPRF db={db} usuario={usuario} mutar={mutar} />
-      <Secao titulo="Modelo de PRF" nota="Suba o PRF padrão da Integral com os espaços em branco no lugar dos dados. O gerador preenche esses espaços com as informações do núcleo, dos moradores, dos lotes, das fotos e da infraestrutura.">
-        {!perm.modeloPRF ? <p className="ajuda" style={{ margin: 0 }}>Só o setor Projeto e a Diretoria alteram o modelo.</p> : (
-          <>
-            <input ref={input} type="file" accept=".docx,.html,.htm,.txt" style={{ display: "none" }} onChange={(e) => enviar(e.target.files?.[0])} />
-            <div className="flex flex-wrap gap-2">
-              <button className="btn btn-primario" disabled={processando} onClick={() => input.current?.click()}>{processando ? <Loader2 size={16} className="girando" /> : <Upload size={16} />}{modelo ? "Trocar modelo" : "Enviar modelo (.docx)"}</button>
-              <button className="btn" disabled={processando} onClick={() => guardar(MODELO_PRF_EXEMPLO, "Modelo de exemplo")}>Usar modelo de exemplo</button>
-              {modelo && <button className="btn btn-perigo" onClick={() => setRemover(true)}><Trash2 size={15} />Remover modelo</button>}
-            </div>
-            {erro && <div className="msg-erro" role="alert" style={{ marginTop: 10 }}>{erro}</div>}
-          </>
-        )}
-        <div style={{ marginTop: 14 }}>
-          {carregando ? <p className="ajuda">Carregando</p> : db.prf && modelo ? (
-            <div className="flex flex-wrap gap-2"><Tag tipo="ok"><FileText size={12} />{db.prf.nome}</Tag><Tag>{db.prf.lacunas} espaços para preencher</Tag>{db.prf.explicitas > 0 && <Tag>{db.prf.explicitas} com chave fixa</Tag>}<span className="ajuda" style={{ margin: 0 }}>Enviado em {dataHoraBR(db.prf.enviadoEm)} por {db.prf.por}</span></div>
-          ) : <p className="ajuda" style={{ margin: 0 }}>Nenhum modelo cadastrado.</p>}
-        </div>
-      </Secao>
-      <Secao titulo="Como preparar o modelo">
-        <ol style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7 }}>
-          <li>No Word, deixe sublinhados (<code>________</code>) em cada lugar onde entra um dado: nome do município, ART, tabela de ocupantes, fotos.</li>
-          <li>Escreva o texto ao redor normalmente, como "ART do projeto: ________". É esse texto que indica qual dado vai no espaço.</li>
-          <li>Se quiser fixar um dado num lugar exato, use a chave entre chaves duplas, por exemplo <code>{"{{nucleo.art_prf}}"}</code>.</li>
-        </ol>
-        <details style={{ marginTop: 12 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 650, color: "var(--primary)" }}>Ver as {catalogoPRF().length} chaves disponíveis</summary>
-          <div className="rolagem" style={{ marginTop: 8 }}>
-            <table className="tab"><thead><tr><th>Chave</th><th>O que entra</th></tr></thead>
-              <tbody>{catalogoPRF().map((c) => <tr key={c.chave}><td><code>{`{{${c.chave}}}`}</code></td><td>{c.descricao}</td></tr>)}</tbody></table>
-          </div>
-        </details>
-      </Secao>
-      {modelo && (
-        <Secao titulo="Modelo atual" nota="Os espaços que serão preenchidos aparecem em amarelo.">
-          <iframe title="Modelo de PRF" sandbox="" srcDoc={documentoWord(destacado, "Modelo de PRF")} style={{ width: "100%", height: 560, border: "1px solid var(--line)", borderRadius: 12, background: "#fff" }} />
-        </Secao>
-      )}
-      {remover && <ModalConfirmar titulo="Remover o modelo de PRF?" texto="Os PRFs já baixados não mudam. Para gerar novas prévias será preciso enviar outro modelo." rotuloBotao="Remover modelo" onFechar={() => setRemover(false)} onConfirmar={async () => { await armazenamento.del(CHAVE_MODELO_PRF); setModelo(null); mutar((d) => { d.prf = null; return d; }, "Modelo de PRF removido", {}); setRemover(false); setToast("Modelo removido."); }} />}
-    </div>
-  );
-}
-
-function PaginaCamposConfig({ db, usuario, sub, setSub, mutar, setToast }) {
-  const SUBS = [["campos", "Campos do cadastro", SlidersHorizontal], ["checklist", "Campo da topografia", IconeTopografia], ["comercial", "Campo do comercial", Users], ["prf", "Modelo de PRF", ScrollText]];
-  const atual = SUBS.some(([k]) => k === sub) ? sub : "campos";
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex gap-1 flex-wrap" role="tablist" aria-label="Partes da configuração de campos">
-        {SUBS.map(([k, t, Ic]) => <button key={k} role="tab" aria-selected={atual === k} className={`btn btn-sm${atual === k ? " btn-primario" : ""}`} onClick={() => setSub(k)}>{Ic ? <Ic size={14} /> : null}{t}</button>)}
-      </div>
-      {atual === "campos" && <ConfigCampos db={db} mutar={mutar} setToast={setToast} />}
-      {atual === "checklist" && <ConfigChecklist db={db} mutar={mutar} setToast={setToast} />}
-      {atual === "comercial" && <ConfigCamposComercial db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
-      {atual === "prf" && <ConfigPRF db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
-    </div>
-  );
-}
-
-function HistoricoGeral({ db }) {
-  const [setor, setSetor] = useState("");
-  const [pessoa, setPessoa] = useState("");
-  const [busca, setBusca] = useState("");
-  const b = normalizar(busca);
-  const itens = db.auditoria.filter((a) => (!setor || a.setor === setor) && (!pessoa || a.usuarioId === pessoa) && (!b || normalizar(`${a.acao} ${a.detalhe || ""} ${a.usuario}`).includes(b)));
-  const exportar = () => baixarCSV("historico-integracao.csv", [["Data", "Usuário", "Função e setor", "Ação", "Detalhe"], ...itens.map((a) => [dataHoraBR(a.data), a.usuario, a.papel, a.acao, a.detalhe || ""])]);
-  return (
-    <Secao titulo="Histórico geral" nota="Toda alteração fica registrada com quem fez, função, setor, data e hora. Valores de CPF não são gravados." acao={<button className="btn btn-sm" onClick={exportar} disabled={!itens.length}><Download size={14} />Exportar planilha</button>}>
-      <div className="flex flex-wrap gap-2" style={{ marginBottom: 12 }}>
-        <input className="inp" style={{ maxWidth: 260 }} placeholder="Buscar ação ou detalhe" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar no histórico" />
-        <select className="inp" style={{ maxWidth: 200 }} value={setor} onChange={(e) => setSetor(e.target.value)} aria-label="Filtrar por setor"><option value="">Todos os setores</option>{Object.entries(SETORES).map(([k, s]) => <option key={k} value={k}>{s.nome}</option>)}</select>
-        <select className="inp" style={{ maxWidth: 220 }} value={pessoa} onChange={(e) => setPessoa(e.target.value)} aria-label="Filtrar por usuário"><option value="">Todos os usuários</option>{db.usuarios.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}</select>
-      </div>
-      <p className="ajuda" style={{ margin: "0 0 6px" }}>{itens.length} registros{itens.length > 150 ? ", mostrando os 150 mais recentes" : ""}</p>
-      <ListaHistorico itens={itens.slice(0, 150)} vazio="Nada registrado com esses filtros." />
-    </Secao>
-  );
-}
-
-// Importa o pacote gerado a partir do banco do Integrado (sistema anterior). Grava pela RPC compartilhada, em lotes, e pode ser repetido.
-function ConfigImportarIntegrado({ db, usuario, setToast, recarregar }) {
-  const [pacote, setPacote] = useState(null);
-  const [resumo, setResumo] = useState(null);
-  const [progresso, setProgresso] = useState(null);
-  const [resultado, setResultado] = useState(null);
-  const [erro, setErro] = useState("");
-  const [rodando, setRodando] = useState(false);
-  const pararRef = useRef(false);
-  const inputRef = useRef(null);
-  const escolher = async (f) => {
-    setErro(""); setResultado(null); setPacote(null); setResumo(null);
-    if (!f) return;
-    try {
-      // O pacote pode vir compactado (.json.gz); o navegador descompacta sozinho
-      const texto = /\.gz$/i.test(f.name) && typeof DecompressionStream !== "undefined"
-        ? await new Response(f.stream().pipeThrough(new DecompressionStream("gzip"))).text()
-        : await f.text();
-      const pk = JSON.parse(texto); setResumo(validarPacote(pk)); setPacote(pk);
-    } catch (e) { setErro(e.message); }
-  };
-  const importar = async () => {
-    if (!pacote) return;
-    setRodando(true); pararRef.current = false; setErro(""); setResultado(null);
-    try {
-      const r = await importarIntegrado(pacote, { actor: usuario, onProgresso: setProgresso, parar: () => pararRef.current });
-      setResultado(r);
-      setToast(r.interrompido ? (r.motivo || "Importação interrompida. Rode de novo para continuar de onde parou.") : `Importação concluída: ${r.gravados} registros gravados, ${r.pulados} já existiam.`);
-      if (recarregar) await recarregar();
-    } catch (e) { setErro(e.message); } finally { setRodando(false); }
-  };
-  const pct = progresso && progresso.total ? Math.round((progresso.feitos / progresso.total) * 100) : 0;
-  return (
-    <div className="flex flex-col gap-3">
-      <Secao titulo="Importar os dados do Integrado" nota="Traz municípios, remessas, núcleos, moradores (com requerentes, cônjuges, ocupantes, endereços, documentos, qualificações e observações), representantes e o índice dos formulários do sistema anterior. O arquivo é gerado fora do sistema a partir do banco MySQL do Integrado. Registros que já existem são pulados, então pode repetir sem duplicar.">
-        <input ref={inputRef} type="file" accept=".json,.gz,application/json,application/gzip" style={{ display: "none" }} onChange={(e) => escolher(e.target.files?.[0])} />
-        <div className="flex flex-wrap items-center gap-2">
-          <button className="btn" disabled={rodando} onClick={() => inputRef.current?.click()}><Upload size={15} />Escolher o pacote (.json ou .json.gz)</button>
-          {pacote && !rodando && <button className="btn btn-primario" onClick={importar}><DatabaseZap size={15} />Importar {resumo?.total.toLocaleString("pt-BR")} registros</button>}
-          {rodando && <button className="btn btn-perigo" onClick={() => { pararRef.current = true; }}>Parar após o lote atual</button>}
-        </div>
-        {resumo && (
-          <div style={{ marginTop: 12 }}>
-            <div className="ajuda" style={{ margin: "0 0 6px" }}>Pacote gerado em {resumo.gerado ? dataHoraBR(resumo.gerado) : "data desconhecida"}{resumo.origem ? `, origem ${resumo.origem}` : ""}.</div>
-            <table className="tab"><thead><tr><th>Etapa</th><th>Tabela</th><th style={{ textAlign: "right" }}>Registros</th></tr></thead>
-              <tbody>{resumo.fases.map((f) => <tr key={f.nome}><td>{f.nome}</td><td><code>{f.tabela}</code></td><td style={{ textAlign: "right" }}>{f.linhas.toLocaleString("pt-BR")}</td></tr>)}</tbody></table>
-          </div>
-        )}
-        {progresso && (
-          <div style={{ marginTop: 14 }}>
-            <div className="flex justify-between" style={{ fontSize: 13.5 }}><span>{progresso.mensagem}</span><span>{pct}%</span></div>
-            <div style={{ height: 8, background: "var(--pill)", borderRadius: 999, overflow: "hidden", marginTop: 4 }}><div style={{ width: `${pct}%`, height: "100%", background: "var(--primary)", transition: "width .3s" }} /></div>
-            <div className="ajuda" style={{ margin: "4px 0 0" }}>Gravados até agora: {(progresso.gravados || 0).toLocaleString("pt-BR")}. Já existiam: {(progresso.pulados || 0).toLocaleString("pt-BR")}.</div>
-          </div>
-        )}
-        {erro && <div className="msg-erro" style={{ marginTop: 12 }}>{erro}</div>}
-        {resultado && (
-          <div style={{ marginTop: 14 }}>
-            <Tag tipo={resultado.erros.length ? "pend" : "ok"}>{resultado.gravados.toLocaleString("pt-BR")} gravados, {resultado.pulados.toLocaleString("pt-BR")} já existiam{resultado.erros.length ? `, ${resultado.erros.length} lote(s) com erro` : ""}</Tag>
-            <div style={{ marginTop: 10 }}>
-              <button className="btn btn-primario" onClick={() => window.location.reload()}><RefreshCw size={15} />Recarregar o sistema com os dados importados</button>
-              <div className="ajuda">O que está na tela foi carregado antes da importação; recarregue para ver códigos, remessas e fichas vindos do Integrado.</div>
-            </div>
-            {resultado.erros.length > 0 && (
-              <div style={{ marginTop: 8 }}>
-                <p className="ajuda" style={{ margin: "0 0 6px" }}>Lotes que não entraram (rode a importação de novo depois de corrigir a causa; o que já entrou não se repete):</p>
-                {resultado.motivo && <div className="msg-erro" style={{ margin: "2px 0" }}>{resultado.motivo}</div>}
-                {resultado.erros.slice(0, 10).map((e, i) => <div key={i} className="msg-erro" style={{ margin: "2px 0" }}>{e.fase}, registros {e.de + 1} a {e.ate}: {e.mensagem}</div>)}
-                <button className="btn btn-sm" style={{ marginTop: 6 }} onClick={() => navigator.clipboard.writeText(JSON.stringify(resultado, null, 1)).then(() => setToast("Relatório copiado.")).catch(() => {})}><Copy size={13} />Copiar relatório completo</button>
-              </div>
-            )}
-          </div>
-        )}
-      </Secao>
-      <Secao titulo="Depois de importar" nota="Passos que ficam por sua conta.">
-        <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7 }}>
-          <li>Confira as etapas dos núcleos marcados como duvidosos na planilha e ajuste pelo Quadro de processos.</li>
-          <li>Suba as planilhas dos formulários (pasta <code>integrado/formularios</code>) no bucket <code>integracao</code> do Storage; o índice já vem no pacote.</li>
-          <li>Os usuários do Integrado que não têm conta no ERP aparecem só como autores nas observações; crie a conta no ERP se precisarem entrar.</li>
-        </ul>
-      </Secao>
-    </div>
-  );
-}
-
-function PaginaConfig({ db, usuario, aba, sub, ir, mutar, restaurar, setToast, trocarUsuario, recarregar }) {
-  const [confirmar, setConfirmar] = useState(false);
-  const acessoSuporte=useAcessoSuporte(usuario);
-  const perm = permissoes(usuario);
-  const ABAS = [
-    acessoSuporte.operador && ["suporteRemoto", "Suporte remoto", Lock],
-    perm.usuarios && ["usuarios", "Usuários e setores", Users],
-    perm.usuarios && ["permissoes", "Permissões atuais", KeyRound],
-    ["ponto", "Folha Ponto", Clock],
-    podeSupervisionarAgentes(usuario) && ["restrito", "Restrito", Lock],
-    acessoCRM(usuario).admin && ["acessos", "Controle de acessos", Lock],
-    administradorDocumental(usuario) && ["documentalChatwoot", "Coleta de documentos", Sparkles],
-    perm.config && ["regras", "Regras da IA", Sparkles],
-    podeUsarAgentes(usuario) && ["agentes", "Agentes IA", Sparkles],
-    perm.importar && ["importar", "Importar do ERP", DatabaseZap],
-    perm.importar && ["previa", "Prévia com dados do ERP", Sparkles],
-    perm.diretor && ["integrado", "Importar do Integrado", HardDriveDownload],
-    (perm.config || perm.cadastro) && ["modelos", "Modelos e representantes", ScrollText],
-    (perm.config || perm.cadastro) && ["timbrado", "Papel timbrado", ImageIcon],
-    ["temas", "Temas", Sparkles],
-    perm.config && ["requisitos", "Requisitos das etapas", ListTodo],
-    (perm.config || perm.modeloPRF) && ["campos", perm.config ? "Campos, checklist e PRF" : "Modelo de PRF", SlidersHorizontal],
-    perm.config && ["historico", "Histórico e dados", History],
-  ].filter(Boolean).filter(([id])=>id === "suporteRemoto" || perm.config || perm.modeloPRF || ["ponto", "temas"].includes(id));
-  const pedida = aba === "dados" ? "historico" : aba;
-  const atual = pedida === "suporteRemoto" ? pedida : ABAS.some(([k]) => k === pedida) ? pedida : ABAS[0]?.[0];
-  const setAba = (a2) => ir({ pag: "config", aba: a2 });
-  return (
-    <div className={`contem${atual === "restrito" ? " largo config-restrito" : ""}`}>
-      <div className="abas" role="tablist" aria-label="Configurações">
-        {ABAS.map(([id, nome, Icone]) => <button key={id} role="tab" className="aba" aria-selected={atual === id} onClick={() => setAba(id)}><Icone size={15} />{nome}</button>)}
-      </div>
-      <div style={{ marginTop: 16 }}>
-        {atual === "suporteRemoto" && <SuporteRemoto usuario={usuario} acesso={acessoSuporte} />}
-        {atual === "restrito" && podeSupervisionarAgentes(usuario) && <RestritoTeste db={db} usuario={usuario} />}
-        {atual === "ponto" && <FolhaPonto usuario={usuario} db={db} />}
-        {atual === "acessos" && acessoCRM(usuario).admin && <ControleAcessos usuario={usuario} />}
-        {atual === "permissoes" && perm.usuarios && <PermissoesAtuais db={db} usuario={usuario} gerenciaMetas={gerenciaMetas}/>}
-        {atual === "usuarios" && <ConfigUsuarios db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
-        {atual === "regras" && <ConfigRegras db={db} mutar={mutar} setToast={setToast} />}
-        {atual === "modelos" && <ConfigModelos db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
-        {atual === "timbrado" && <ConfigTimbrado db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
-        {atual === "requisitos" && <ConfigRequisitos db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
-        {atual === "temas" && <ConfigTemas db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
-        {atual === "previa" && <ConfigPreviaERP db={db} usuario={usuario} mutar={mutar} setToast={setToast} trocarUsuario={trocarUsuario} />}
-        {atual === "integrado" && <ConfigImportarIntegrado db={db} usuario={usuario} setToast={setToast} recarregar={recarregar} />}
-        {atual === "importar" && <PaginaImportar key={db.municipios.length + db.nucleos.length} db={db} ir={ir} mutar={mutar} setToast={setToast} embutido />}
-        {atual === "campos" && (perm.config
-          ? <PaginaCamposConfig db={db} usuario={usuario} sub={sub} setSub={(x) => ir({ pag: "config", aba: "campos", sub: x })} mutar={mutar} setToast={setToast} />
-          : <ConfigPRF db={db} usuario={usuario} mutar={mutar} setToast={setToast} />)}
-        {atual === "documentalChatwoot" && administradorDocumental(usuario) && <DocumentalChatwootConfig usuario={usuario} />}
-        {atual === "agentes" && <EstrategiasAgentes usuario={usuario} />}
-        {atual === "historico" && (
-          <div className="flex flex-col gap-3">
-            <HistoricoGeral db={db} />
-            <Secao titulo="Dados de teste" nota="Apaga as alterações feitas no protótipo e volta aos dados, usuários, regras e campos de exemplo.">
-              <button className="btn btn-perigo" onClick={() => setConfirmar(true)}><Undo2 size={16} />Restaurar dados de exemplo</button>
-            </Secao>
-          </div>
-        )}
-      </div>
-      {confirmar && <ModalConfirmar titulo="Restaurar dados de exemplo?" texto="Todas as alterações feitas neste protótipo serão perdidas, inclusive usuários, metas, regras e campos criados." rotuloBotao="Restaurar" onConfirmar={() => { setConfirmar(false); restaurar(); }} onFechar={() => setConfirmar(false)} />}
     </div>
   );
 }
@@ -6976,7 +3507,6 @@ function montarPacote(db, n, usuario) {
     })),
   };
 }
-const unidadeCompleta = (pk, un) => (un.campo?.fotos || []).some((f) => f.tipo === "fachada") && itensCampoFaltando(un, pk.checklist || []).length === 0 && !confrontantesFaltando(un).length;
 
 function useCampoOffline({ db, usuario, mutar, setToast, online, carregarMunicipio }) {
   const [pacotes, setPacotesEstado] = useState({});
@@ -7014,7 +3544,7 @@ function useCampoOffline({ db, usuario, mutar, setToast, online, carregarMunicip
           if (!un.alterado || un.conflito) continue;
           const loaded=await carregarMunicipio(un.municipioId);
           const p = loaded.processos.find((x) => x.id === un.id);
-          if (!p) { un.conflito = { motivo: "Este morador não está mais no sistema.", sistema: null }; conf++; continue; }
+          if (!p) { un.conflito = { motivo: "Este cliente não está mais no sistema.", sistema: null }; conf++; continue; }
           const dataSistema = p.campo?.data || "";
           if ((dataSistema && dataSistema !== un.versaoBase && dataSistema !== un.campo.data) || conflitoConfrontantes(p, un)) {
             un.conflito = { motivo: "O levantamento ou os confrontantes do cadastro foram alterados no sistema depois do pré-carregamento. Confira antes de substituir.", sistema: campoComConfrontantes(p) };
@@ -7119,186 +3649,6 @@ function StatusConexao({ conexao, offline, compacto }) {
   );
 }
 
-function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline, conexao, comercial, mutar }) {
-  const perm = permissoes(usuario);
-  const [aberta, setAberta] = useState(null);
-  const [sujo, setSujo] = useState(false);
-  const [sair, setSair] = useState(null);
-  const [buscaUnidade, setBuscaUnidade] = useState("");
-  const [buscaNucleo, setBuscaNucleo] = useState("");
-  const [escolha, setEscolha] = useState("");
-  const [baixando, setBaixando] = useState(false);
-  const [removerPk, setRemoverPk] = useState(null);
-  const { pacotes, carregado } = offline;
-  const pk = nucleoId ? pacotes[nucleoId] : null;
-  const lista = Object.values(pacotes).sort((a, b) => compararTextos(a.nucleo.codigo, b.nucleo.codigo));
-  const irCuidado = (destino) => { if (sujo) setSair(destino); else destino(); };
-
-  if (!carregado || !comercial.carregado) return <div className="offline"><p><Loader2 size={16} className="girando" /> Lendo o aparelho</p></div>;
-  const abaAtual = aba === "comercial" ? "comercial" : "topografia";
-  const abas = (
-    <div className="flex gap-1" style={{ marginBottom: 14 }} role="tablist" aria-label="Campo offline">
-      <button role="tab" aria-selected={abaAtual === "topografia"} className={`btn${abaAtual === "topografia" ? " btn-primario" : ""}`} onClick={() => ir({ pag: "campoOffline", aba: "topografia" })}><IconeEtapa id="topografia" tamanho={18} corCheck="#0F5F5B" />Topografia{offline.pendentes ? ` (${offline.pendentes})` : ""}</button>
-      <button role="tab" aria-selected={abaAtual === "comercial"} className={`btn${abaAtual === "comercial" ? " btn-primario" : ""}`} onClick={() => ir({ pag: "campoOffline", aba: "comercial" })}><Users size={18} />Comercial{comercial.pendentes ? ` (${comercial.pendentes})` : ""}</button>
-    </div>
-  );
-  if (abaAtual === "comercial" && !nucleoId) {
-    return (
-      <div className="offline">
-        <div style={{ margin: "4px 0 14px" }}>
-          <h1 style={{ fontSize: 26, margin: 0 }}>Campo offline</h1>
-          <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>Duas frentes: a Topografia leva o checklist e as medições; o Comercial leva os clientes e fotografa documentos.</p>
-        </div>
-        {abas}
-        <StatusConexao conexao={conexao} offline={offline} compacto />
-        <div style={{ marginTop: 16 }}><ComercialOffline db={db} usuario={usuario} comercial={comercial} conexao={conexao} ir={ir} mutar={mutar} setToast={setToast} /></div>
-      </div>
-    );
-  }
-
-  // Formulário de uma unidade
-  const un = pk && aberta ? pk.unidades.find((u) => u.id === aberta) : null;
-  if (pk && un) {
-    const pseudo = { id: un.id, codigo: un.codigo, remessaId: un.remessaId, municipioId: un.municipioId, requerente: un.requerente, endereco: un.endereco, campo: un.campo };
-    const proxima = pk.unidades.find((u) => u.id !== un.id && !unidadeCompleta(pk, u));
-    return (
-      <div className="offline">
-        <div className="barra-voltar">
-          <button className="btn" onClick={() => irCuidado(() => setAberta(null))}><ChevronLeft size={18} />Unidades do {pk.nucleo.codigo}</button>
-          <span className={`tag ${conexao.online ? "tag-ok" : "tag-pend"}`}>{conexao.online ? <Wifi size={13} /> : <WifiOff size={13} />}{conexao.online ? "Com internet" : "Sem internet"}</span>
-        </div>
-        {un.conflito && <div style={{ marginBottom: 12 }}><Aviso>Esta unidade tem conflito. Resolva na lista de unidades antes de editar de novo.</Aviso></div>}
-        <FormCampo key={un.id} db={{ checklistCampo: pk.checklist }} p={pseudo} n={{ id: pk.nucleoId }} usuario={usuario} pode={perm.campoOffline && !un.conflito} mutar={() => {}} setToast={setToast} onSujo={setSujo}
-          rotuloSalvar={conexao.online ? "Salvar e enviar" : "Salvar no aparelho"}
-          onGravar={(campo) => offline.gravarUnidade(pk.nucleoId, un.id, campo)}
-          onProximo={proxima ? () => irCuidado(() => setAberta(proxima.id)) : null}
-          onSalvo={(completo) => { setSujo(false); if (completo && proxima) setAberta(proxima.id); }} />
-        {sair && <ModalConfirmar titulo="Sair sem salvar?" texto="O que foi preenchido nesta unidade ainda não foi salvo." rotuloBotao="Sair sem salvar" onFechar={() => setSair(null)} onConfirmar={() => { const f = sair; setSair(null); setSujo(false); f(); }} />}
-      </div>
-    );
-  }
-
-  // Unidades de um núcleo no aparelho
-  if (pk) {
-    const completas = pk.unidades.filter((u) => unidadeCompleta(pk, u)).length;
-    const n = nucleoDe(db, pk.nucleoId);
-    return (
-      <div className="offline">
-        <div className="barra-voltar">
-          <button className="btn" onClick={() => ir({ pag: "campoOffline" })}><ChevronLeft size={18} />Núcleos no aparelho</button>
-          {conexao.online && n && <button className="btn" disabled={baixando} onClick={async () => { setBaixando(true); await offline.baixar(n); setBaixando(false); }}><RefreshCw size={16} />Atualizar dados</button>}
-        </div>
-        <StatusConexao conexao={conexao} offline={offline} compacto />
-        <div style={{ margin: "16px 0 12px" }}>
-          <h1 style={{ fontSize: 24, margin: 0 }}>{pk.nucleo.remessa} {pk.nucleo.codigo}{pk.nucleo.nome ? `, ${pk.nucleo.nome}` : ""}</h1>
-          <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>{pk.nucleo.municipio}/{pk.nucleo.uf}. Pré-carregado em {dataHoraBR(pk.baixadoEm)}{pk.ultimaSincronizacao ? `, enviado por último em ${dataHoraBR(pk.ultimaSincronizacao)}` : ""}.</p>
-          <div className="barra-progresso" role="progressbar" aria-valuenow={completas} aria-valuemin={0} aria-valuemax={pk.unidades.length} aria-label="Unidades completas"><span style={{ width: `${pk.unidades.length ? (completas / pk.unidades.length) * 100 : 0}%` }} /></div>
-          <div className="ajuda">{completas} de {pk.unidades.length} unidades com campo completo</div>
-        </div>
-        <div className="campo-busca" style={{ marginBottom: 12 }}>
-          <Search size={16} />
-          <input className="inp" value={buscaUnidade} placeholder="Buscar por código ou nome" aria-label="Buscar unidade" onChange={(e) => setBuscaUnidade(e.target.value)} />
-          {buscaUnidade && <button className="btn-icone" onClick={() => setBuscaUnidade("")} aria-label="Limpar busca"><X size={14} /></button>}
-        </div>
-        <div className="grade-unidades">
-          {[...pk.unidades]
-            .filter((u) => !buscaUnidade || normalizar(`${u.codigo} ${u.requerente.nome || ""} ${u.endereco.logradouro || ""}`).includes(normalizar(buscaUnidade)))
-            .sort((a, b) => (unidadeCompleta(pk, a) ? 1 : 0) - (unidadeCompleta(pk, b) ? 1 : 0) || compararTextos(a.codigo, b.codigo))
-            .map((u) => {
-            const completa = unidadeCompleta(pk, u);
-            return (
-              <div key={u.id} className={`cartao-unidade${u.conflito ? " conflito" : ""}`}>
-                <button className="cartao-unidade-botao" onClick={() => setAberta(u.id)} disabled={!!u.conflito}>
-                  <span className="flex items-center justify-between gap-2"><strong style={{ fontSize: 17, color: "var(--titulo)" }}>{u.codigo}</strong>{completa ? <Tag tipo="ok"><Check size={12} />Completo</Tag> : <Tag tipo="pend">Pendente</Tag>}</span>
-                  <span style={{ fontWeight: 600 }}>{u.requerente.nome || "Sem nome"}</span>
-                  <span className="ajuda" style={{ margin: 0 }}>{u.endereco.logradouro || "Endereço não informado"}{u.endereco.numero ? `, ${u.endereco.numero}` : ""}</span>
-                  {u.alterado && !u.conflito && <span className="tag tag-neutra" style={{ alignSelf: "flex-start" }}><CloudUpload size={12} />Salvo no aparelho, aguardando envio</span>}
-                </button>
-                {u.conflito && (
-                  <div style={{ padding: "0 14px 14px" }}>
-                    <div style={{ fontSize: 13.5, color: "var(--danger)", fontWeight: 600, marginBottom: 8 }}>{u.conflito.motivo}</div>
-                    <div className="flex flex-wrap gap-2">
-                      <button className="btn btn-primario" onClick={() => offline.resolver(pk.nucleoId, u.id, "campo")}>Usar o do campo</button>
-                      <button className="btn" onClick={() => offline.resolver(pk.nucleoId, u.id, "sistema")}>Manter o do sistema</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  // Lista de núcleos no aparelho e pré-carregamento
-  const contagensCampo = contagemMoradoresPorNucleo(db);
-  const candidatos = nucleosParaCampoOffline(db, offline.municipiosCarregados)
-    .sort((a, b) => Number(!!b.remessaId) - Number(!!a.remessaId) || (a.etapa === 1 ? 0 : 1) - (b.etapa === 1 ? 0 : 1) || rotuloNucleo(db, a).localeCompare(rotuloNucleo(db, b)));
-  const encontrados = candidatos.filter((n) => normalizar(`${n.nome || ""} ${n.nomeIntegrado || ""} ${n.codigo || ""} ${rotuloNucleo(db, n)}`).includes(normalizar(buscaNucleo)));
-  const naoBaixados = candidatos.filter((n) => !pacotes[n.id]);
-  return (
-    <div className="offline">
-      <div style={{ margin: "4px 0 14px" }}>
-        <h1 style={{ fontSize: 26, margin: 0 }}>Campo offline</h1>
-        <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>Pré-carregue os núcleos antes de sair. Em campo, preencha o checklist e as fotos mesmo sem internet. Quando a conexão voltar, o sistema envia tudo sozinho.</p>
-      </div>
-      {abas}
-      <StatusConexao conexao={conexao} offline={offline} />
-
-      <h2 style={{ fontSize: 18, margin: "20px 0 10px" }}>Núcleos no aparelho</h2>
-      {!lista.length && <p className="ajuda">Nenhum núcleo pré-carregado ainda.</p>}
-      <div className="grade-unidades">
-        {lista.map((p2) => {
-          const completas = p2.unidades.filter((u) => unidadeCompleta(p2, u)).length;
-          const aguardando = p2.unidades.filter((u) => u.alterado && !u.conflito).length;
-          const conf = p2.unidades.filter((u) => u.conflito).length;
-          return (
-            <div key={p2.nucleoId} className="cartao-unidade">
-              <button className="cartao-unidade-botao" onClick={() => ir({ pag: "campoOffline", nucleoId: p2.nucleoId })}>
-                <span className="flex items-center gap-3">
-                  <span className="acao-icone" style={{ width: 44, height: 44 }}><IconeEtapa id="topografia" tamanho={28} corCheck="#0F5F5B" /></span>
-                  <span><strong style={{ fontSize: 17, color: "var(--titulo)", display: "block" }}>{p2.nucleo.remessa} {p2.nucleo.codigo}</strong><span className="ajuda" style={{ margin: 0 }}>{p2.nucleo.municipio}, pré-carregado em {dataBR(p2.baixadoEm)}</span></span>
-                </span>
-                <span className="flex flex-wrap gap-1">
-                  <Tag tipo={completas === p2.unidades.length ? "ok" : "pend"}>{completas} de {p2.unidades.length} completas</Tag>
-                  {aguardando > 0 && <Tag tipo="neutra"><CloudUpload size={12} />{aguardando} aguardando envio</Tag>}
-                  {conf > 0 && <Tag tipo="bloq">{conf} conflito(s)</Tag>}
-                </span>
-              </button>
-              <div style={{ padding: "0 14px 12px" }}>
-                <button className="btn-link" style={{ color: "var(--danger)" }} onClick={() => setRemoverPk(p2)}><Trash2 size={14} />Remover do aparelho</button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {perm.campoOffline && (
-        <>
-          <h2 style={{ fontSize: 18, margin: "24px 0 10px" }}>Pré-carregar núcleo</h2>
-          <label className="flex items-center gap-2" style={{ marginBottom: 10 }}><Search size={18} /><input className="inp" aria-label="Buscar núcleo por nome ou código" placeholder="Buscar núcleo por nome ou código" value={buscaNucleo} onChange={(e) => { setBuscaNucleo(e.target.value); setEscolha(""); }} /></label>
-          {!encontrados.length && <p role="status">Nenhum núcleo encontrado.</p>}
-          <div className="card" style={{ padding: 16 }}>
-            {!conexao.online ? <p style={{ margin: 0, color: "var(--warning)", fontWeight: 600 }}>Precisa de internet para pré-carregar. Faça isso antes de sair para o campo.</p> : !candidatos.length ? <p className="ajuda" style={{ margin: 0 }}>Nenhum núcleo disponível para pré-carregar. Confira sua conexão e atualize os dados.</p> : !naoBaixados.length ? <p className="ajuda" style={{ margin: 0 }}>Todos os núcleos disponíveis já estão no aparelho.</p> : (
-              <div className="flex flex-wrap gap-2">
-                <select className="inp" style={{ flex: "1 1 260px", minHeight: 48, fontSize: 16 }} value={escolha} onChange={(e) => setEscolha(e.target.value)} aria-label="Núcleo para pré-carregar">
-                  <option value="">Escolha o núcleo que vai visitar</option>
-                  {encontrados.map((n) => <option key={n.id} value={n.id} disabled={!!pacotes[n.id]}>{rotuloNucleo(db, n)}{n.nomeIntegrado || n.nome ? `, ${n.nomeIntegrado || n.nome}` : ""}{pacotes[n.id] ? " — já baixado" : n.etapa === 1 ? " (em Topografia)" : ""}{(contagensCampo.get(n.id) || 0) > 0 ? ` · ${(contagensCampo.get(n.id) || 0)} moradores` : ""}</option>)}
-                </select>
-                <button className="btn btn-primario" style={{ minHeight: 48 }} disabled={!escolha || baixando} onClick={async () => { setBaixando(true); try { const n = nucleoDe(db, escolha); if (await offline.baixar(n)) { setEscolha(""); ir({ pag: "campoOffline", nucleoId: n.id }); } else { setEscolha(""); } } catch(e) { setToast(e.message || "Não foi possível salvar o núcleo no aparelho. Tente novamente."); } finally { setBaixando(false); } }}>
-                  {baixando ? <Loader2 size={16} className="girando" /> : <HardDriveDownload size={18} />}Pré-carregar
-                </button>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-      {removerPk && <ModalConfirmar titulo="Remover do aparelho?" texto={removerPk.unidades.some((u) => u.alterado || u.conflito) ? "Há alterações que ainda não foram enviadas. Se remover agora, elas serão perdidas." : "Os dados continuam no sistema. Só saem deste aparelho."} rotuloBotao="Remover" onFechar={() => setRemoverPk(null)} onConfirmar={() => { offline.remover(removerPk.nucleoId); setRemoverPk(null); }} />}
-    </div>
-  );
-}
-
 /* ---------------- campo offline do Comercial ---------------- */
 const PREFIXO_DOC_OFFLINE = "integracao-doc-offline-v1-";
 const CHAVE_OFFLINE_COM = "integracao-comercial-offline-v1";
@@ -7313,10 +3663,6 @@ const CAMPOS_COMERCIAL_PADRAO = [
 ];
 const camposComercial = (db) => (db?.camposComercial?.length ? db.camposComercial : CAMPOS_COMERCIAL_PADRAO);
 const camposComercialAtivos = (db) => camposComercial(db).filter((c) => c.ativo !== false);
-const respostaComercialOk = (c, v) => (c.tipo === "simnao" || c.tipo === "selecao" ? preenchido(v) : String(v || "").trim().length > 0);
-const PREFIXO_ARQ_META = "integracao-meta-arq-v1-";
-const TIPOS_DOC_FOTO = ["identidade", "identidade_conjuge", "comp_residencia", "estado_civil", "comp_renda", "comp_posse", "matricula_origem", "outro"];
-
 function montarPacoteComercial(db, r, usuario) {
   const m = municipioDe(db, r.municipioId);
   return {
@@ -7427,347 +3773,6 @@ function useComercialOffline({ db, usuario, mutar, setToast, carregarMunicipio }
   };
   const pendentes = totalFotosComercial(pacotes);
   return { pacotes, carregado, baixar, remover, salvarCliente, novoCliente, guardarFoto, apagarFoto, marcarBaixadas, descartarBaixadas, pendentes };
-}
-
-function FichaComercialOffline({ db, pk, cliente, usuario, conexao, comercial, mutar, setToast, onVoltar }) {
-  const campos = (pk.campos && pk.campos.length ? pk.campos : camposComercialAtivos(db));
-  const [f, setF] = useState({ nome: cliente.nome || "", telefone: cliente.telefone || "", cpf: cliente.cpf || "", anotacao: cliente.anotacao || "", respostas: clone(cliente.respostas || {}) });
-  const faltando = campos.filter((c) => c.obrigatorio && !respostaComercialOk(c, c.fixo ? f[c.destino] : (f.respostas || {})[c.id]));
-  const [tipo, setTipo] = useState("identidade");
-  const [erro, setErro] = useState("");
-  const [analisando, setAnalisando] = useState(false);
-  const [resultado, setResultado] = useState(null);
-  const input = useRef(null);
-  const [novaPendencia, setNovaPendencia] = useState("");
-  const [novoCampo, setNovoCampo] = useState(null);
-  const [validando, setValidando] = useState(null);
-  const [destino, setDestino] = useState("");
-  const [confirmar, setConfirmar] = useState(false);
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const pendencias = cliente.pendencias || [];
-  const extras = cliente.extras || [];
-  const salvarLista = (campo, valor) => comercial.salvarCliente(pk.remessaId, cliente.id, { [campo]: valor });
-  const addPendencia = () => { const t = novaPendencia.trim(); if (!t) return; salvarLista("pendencias", [...pendencias, { id: uid("pd"), titulo: t, feito: false }]); setNovaPendencia(""); };
-  const camposDestino = [
-    ["requerente.nome", "Nome do requerente"], ["requerente.telefone", "Telefone"], ["requerente.email", "E-mail"], ["requerente.rg", "RG"],
-    ["requerente.profissao", "Profissão"], ["requerente.estadoCivil", "Estado civil"], ["conjuge.nome", "Nome do cônjuge"],
-    ["endereco.logradouro", "Logradouro"], ["endereco.numero", "Número"], ["endereco.bairro", "Bairro"], ["endereco.cep", "CEP"], ["endereco.complemento", "Complemento"],
-    ["imovel.area", "Área declarada"], ["imovel.tipoPosse", "Tipo de posse"], ["social.rendaFamiliar", "Renda familiar"], ["extras.observacao_campo", "Observação do campo"],
-  ];
-  const valorAtual = (caminho) => {
-    const p = db.processos.find((x) => x.id === cliente.id);
-    if (!p) return "";
-    const [sec, campo] = caminho.split(".");
-    return (p[sec] || {})[campo] || "";
-  };
-  const aplicarValidacao = () => {
-    const caminho = destino;
-    const [sec, campo] = caminho.split(".");
-    const antes = valorAtual(caminho);
-    mutar((d) => { const q = d.processos.find((x) => x.id === cliente.id); q[sec] = { ...(q[sec] || {}), [campo]: validando.valor }; return d; },
-      "Dado do campo aplicado ao cadastro", { processoId: cliente.id, remessaId: pk.remessaId, detalhe: `${cliente.codigo}: ${ROTULOS[campo] || campo} recebeu "${validando.valor}"${antes ? `, no lugar de "${antes}"` : ""}, anotado em campo por ${validando.por || usuario.nome}` });
-    salvarLista("extras", extras.map((y) => (y.id === validando.id ? { ...y, validadoEm: new Date().toISOString(), campoDestino: campo } : y)));
-    setValidando(null); setDestino(""); setConfirmar(false);
-    setToast(`${ROTULOS[campo] || campo} atualizado no cadastro de ${cliente.codigo}.`);
-  };
-  const sujo = f.nome !== (cliente.nome || "") || f.telefone !== (cliente.telefone || "") || f.cpf !== (cliente.cpf || "") || f.anotacao !== (cliente.anotacao || "") || JSON.stringify(f.respostas || {}) !== JSON.stringify(cliente.respostas || {});
-  const naoEnviadas = cliente.fotos.filter((x) => !x.enviada);
-  const capturar = async (lista) => {
-    setErro("");
-    for (const arq of Array.from(lista || [])) {
-      if (!arq.type.startsWith("image/")) { setErro("Envie fotos dos documentos (JPG ou PNG)."); continue; }
-      try {
-        const { dataUrl, largura, altura } = await comprimirImagem(arq, 1600, 0.75);
-        await comercial.guardarFoto(pk.remessaId, cliente.id, { id: uid("df"), tipo, nome: arq.name, data: new Date().toISOString(), por: usuario.nome, largura, altura }, dataUrl);
-      } catch (e) { setErro(`Não foi possível ler a foto: ${e.message}.`); }
-    }
-    if (input.current) input.current.value = "";
-  };
-  const salvar = async () => { await comercial.salvarCliente(pk.remessaId, cliente.id, f); setToast("Dados guardados no aparelho."); };
-  const baixarFoto = async (foto) => {
-    try{await exigirAcao("clientes","exportar");await exigirAcao("documentos","exportar");}catch(e){setToast(e.message);return false;}
-    const dataUrl = await armazenamento.get(foto.chave);
-    if (!dataUrl) { setToast("Foto não encontrada no aparelho."); return; }
-    baixarArquivo(`${cliente.codigo}-${foto.tipo}-${foto.id.slice(-4)}.jpg`, await (await fetch(dataUrl)).blob(), "image/jpeg");
-  };
-  const baixarTodas = async () => {
-    for (const foto of cliente.fotos) {if(await baixarFoto(foto)===false)return;} // eslint-disable-line no-await-in-loop
-    await comercial.marcarBaixadas(pk.remessaId, cliente.id);
-    setToast("Arquivos baixados. Guarde-os no servidor interno e depois apague do aparelho.");
-  };
-  const analisar = async (foto) => {
-    setAnalisando(true); setErro(""); setResultado(null);
-    try {
-      const dataUrl = await armazenamento.get(foto.chave);
-      const arquivo = await (await fetch(dataUrl)).blob();
-      const res = await analisarDocumentoIA(new File([arquivo], "documento.jpg", { type: "image/jpeg" }), foto.tipo, regrasAplicaveis(regrasDoMunicipio(db, pk.remessa.municipioId), foto.tipo), { requerente: f.nome, conjuge: cliente.conjuge });
-      const linhas = Object.entries(res.campos || {}).filter(([, v]) => preenchido(v));
-      setResultado({ tipo: DOC_TIPOS[res.tipo] || "Documento", confianca: res.confianca, linhas, alertas: res.alertas || [] });
-      if (!cliente.id.startsWith("novo_")) mutar((d) => d, "Documento do comercial analisado pela IA", { processoId: cliente.id, remessaId: pk.remessaId, detalhe: `${cliente.codigo}: ${DOC_TIPOS[res.tipo] || "documento"}` });
-    } catch (e) { setErro(`A análise não terminou: ${e.message}`); }
-    finally { setAnalisando(false); }
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="barra-voltar">
-        <button className="btn" onClick={onVoltar}><ChevronLeft size={18} />Clientes da remessa</button>
-        <span className={`tag ${conexao.online ? "tag-ok" : "tag-pend"}`}>{conexao.online ? <Wifi size={13} /> : <WifiOff size={13} />}{conexao.online ? "Com internet" : "Sem internet"}</span>
-      </div>
-      <Secao titulo={`${cliente.codigo} ${cliente.nome || "Novo cliente"}`} nota={cliente.endereco || "Endereço ainda não informado"}>
-        <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}>
-          {campos.map((c) => {
-            const destino = c.fixo ? c.destino : null;
-            const valor = destino ? f[destino] : (f.respostas || {})[c.id] || "";
-            const mudar = (v) => (destino ? set(destino, v) : set("respostas", { ...(f.respostas || {}), [c.id]: v }));
-            if (c.tipo === "simnao" || c.tipo === "selecao") {
-              const opcoes = c.tipo === "simnao" ? ["Sim", "Não"] : (c.opcoes || []);
-              return (
-                <div key={c.id} style={c.tipo === "selecao" && opcoes.length > 2 ? { gridColumn: "1 / -1" } : undefined}>
-                  <span className="rot">{c.rotulo}{c.obrigatorio ? " *" : ""}</span>
-                  <div className="flex flex-wrap gap-2">
-                    {opcoes.map((o) => <button key={o} className={`btn${valor === o ? " btn-primario" : ""}`} style={{ minHeight: 46, flex: 1 }} onClick={() => mudar(valor === o ? "" : o)} aria-pressed={valor === o}>{o}</button>)}
-                  </div>
-                </div>
-              );
-            }
-            if (c.tipo === "texto_longo") return <div key={c.id} style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor={`cof_${c.id}`}>{c.rotulo}{c.obrigatorio ? " *" : ""}</label><textarea id={`cof_${c.id}`} className="inp" rows={2} value={valor} onChange={(e) => mudar(e.target.value)} /></div>;
-            return (
-              <div key={c.id}>
-                <label className="rot" htmlFor={`cof_${c.id}`}>{c.rotulo}{c.obrigatorio ? " *" : ""}</label>
-                <input id={`cof_${c.id}`} className="inp" style={{ minHeight: 46 }}
-                  inputMode={c.tipo === "telefone" ? "tel" : c.tipo === "cpf" || c.tipo === "numero" ? "numeric" : "text"}
-                  value={valor} onChange={(e) => mudar(c.tipo === "cpf" ? fmtCPF(e.target.value) : c.tipo === "telefone" ? formatarTelefone(e.target.value) : e.target.value)} />
-              </div>
-            );
-          })}
-        </div>
-        <label className="rot" htmlFor="cofa" style={{ marginTop: 12 }}>Anotação da visita</label>
-        <textarea id="cofa" className="inp" rows={2} value={f.anotacao} onChange={(e) => set("anotacao", e.target.value)} placeholder="O que ficou combinado, o que falta trazer" />
-        <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 10 }}>
-          <button className="btn btn-primario" style={{ minHeight: 46 }} disabled={!sujo} onClick={salvar}><Check size={16} />Guardar no aparelho</button>
-          {faltando.length > 0 && <span className="ajuda" style={{ margin: 0 }}>Falta preencher: {faltando.map((c) => c.rotulo).join(", ")}.</span>}
-        </div>
-      </Secao>
-
-      <Secao titulo={`Ações pendentes (${pendencias.filter((x) => x.feito).length} de ${pendencias.length})`} nota="O que ficou de fazer depois desta visita.">
-        {pendencias.map((x) => (
-          <div key={x.id} className="flex items-center gap-2" style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
-            <input type="checkbox" checked={!!x.feito} style={{ width: 18, height: 18, accentColor: "#0F5F5B" }} aria-label={x.titulo} onChange={() => salvarLista("pendencias", pendencias.map((y) => (y.id === x.id ? { ...y, feito: !y.feito, feitoEm: y.feito ? "" : new Date().toISOString() } : y)))} />
-            <span style={{ flex: 1, textDecoration: x.feito ? "line-through" : "none", color: x.feito ? "var(--muted)" : "var(--text)" }}>{x.titulo}</span>
-            <button className="btn-icone" onClick={() => salvarLista("pendencias", pendencias.filter((y) => y.id !== x.id))} aria-label={`Remover ${x.titulo}`}><Trash2 size={14} /></button>
-          </div>
-        ))}
-        {!pendencias.length && <p className="ajuda" style={{ margin: 0 }}>Nada pendente.</p>}
-        <div className="flex gap-2" style={{ marginTop: 10 }}>
-          <input className="inp" value={novaPendencia} placeholder="Ex.: trazer certidão de casamento" onChange={(e) => setNovaPendencia(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addPendencia(); }} />
-          <button className="btn btn-sm" disabled={!novaPendencia.trim()} onClick={addPendencia}><Plus size={14} />Adicionar</button>
-        </div>
-      </Secao>
-
-      <Secao titulo={`Campos anotados em campo (${extras.length})`} nota="Anote qualquer informação agora. No escritório, o botão Validar coloca esse dado no cadastro do cliente."
-        acao={<button className="btn btn-sm" onClick={() => setNovoCampo({ rotulo: "", valor: "" })}><Plus size={14} />Campo</button>}>
-        {!extras.length && <p className="ajuda" style={{ margin: 0 }}>Nenhum campo anotado.</p>}
-        {extras.map((x) => (
-          <div key={x.id} className="flex flex-wrap items-center gap-2" style={{ padding: "9px 0", borderTop: "1px solid var(--line2)" }}>
-            <span style={{ flex: 1, minWidth: 160 }}>
-              <strong style={{ fontWeight: 650 }}>{x.rotulo}</strong>
-              <span style={{ display: "block" }}>{x.valor}</span>
-              {x.validadoEm && <span className="ajuda" style={{ margin: 0 }}>Aplicado em {ROTULOS[x.campoDestino] || x.campoDestino}, {dataBR(x.validadoEm)}</span>}
-            </span>
-            {x.validadoEm ? <Tag tipo="ok"><Check size={12} />Validado</Tag> : (
-              <span className="flex gap-1">
-                {!cliente.id.startsWith("novo_") && conexao.online && <button className="btn btn-sm btn-primario" onClick={() => setValidando(x)}><Check size={14} />Validar</button>}
-                <button className="btn-icone" onClick={() => salvarLista("extras", extras.filter((y) => y.id !== x.id))} aria-label={`Remover ${x.rotulo}`}><Trash2 size={14} /></button>
-              </span>
-            )}
-          </div>
-        ))}
-        {!conexao.online && extras.some((x) => !x.validadoEm) && <p className="ajuda" style={{ marginTop: 8 }}>A validação é feita no escritório, com internet.</p>}
-      </Secao>
-
-      <Secao titulo={`Fotos dos documentos (${cliente.fotos.length})`} nota="As fotos ficam disponíveis neste aparelho e são guardadas no Supabase quando há conexão. Acompanhe a confirmação de gravação no topo da tela.">
-        <input ref={input} type="file" accept="image/*" capture="environment" multiple style={{ display: "none" }} onChange={(e) => capturar(e.target.files)} />
-        <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", marginBottom: 12 }}>
-          <div>
-            <label className="rot" htmlFor="coftipo">Tipo do documento</label>
-            <select id="coftipo" className="inp" value={tipo} onChange={(e) => setTipo(e.target.value)}>{TIPOS_DOC_FOTO.map((t) => <option key={t} value={t}>{DOC_TIPOS[t]}</option>)}</select>
-          </div>
-          <div style={{ display: "flex", alignItems: "flex-end" }}><button className="btn btn-primario" style={{ width: "100%", minHeight: 46 }} onClick={() => input.current?.click()}><Camera size={18} />Fotografar documento</button></div>
-        </div>
-        {erro && <div className="msg-erro" role="alert">{erro}</div>}
-        <div className="grade-fotos">
-          {cliente.fotos.map((foto) => (
-            <div key={foto.id}>
-              <span className="rot">{DOC_TIPOS[foto.tipo] || "Documento"}{foto.enviada ? " (já baixado)" : ""}</span>
-              <Miniatura foto={foto} altura={150} />
-              <div className="flex flex-wrap gap-1" style={{ marginTop: 6 }}>
-                <button className="btn btn-sm" onClick={() => baixarFoto(foto)}><Download size={13} />Baixar</button>
-                {conexao.online && <button className="btn btn-sm" disabled={analisando} onClick={() => analisar(foto)}>{analisando ? <Loader2 size={13} className="girando" /> : <Sparkles size={13} />}Analisar</button>}
-                <button className="btn-icone" onClick={() => comercial.apagarFoto(pk.remessaId, cliente.id, foto.id)} aria-label="Apagar foto"><Trash2 size={14} /></button>
-              </div>
-            </div>
-          ))}
-          {!cliente.fotos.length && <p className="ajuda">Nenhuma foto ainda.</p>}
-        </div>
-        {cliente.fotos.length > 0 && (
-          <div className="flex flex-wrap gap-2" style={{ marginTop: 12 }}>
-            <button className="btn btn-primario" onClick={baixarTodas}><Download size={15} />Baixar todas e marcar como guardadas</button>
-            {cliente.fotos.some((x) => x.enviada) && <button className="btn btn-perigo" onClick={() => comercial.descartarBaixadas(pk.remessaId, cliente.id)}><Trash2 size={15} />Apagar do aparelho as já baixadas</button>}
-            <span className="ajuda" style={{ margin: 0, alignSelf: "center" }}>{naoEnviadas.length} ainda no aparelho</span>
-          </div>
-        )}
-      </Secao>
-
-      {novoCampo && (
-        <Modal titulo="Novo campo anotado" onFechar={() => setNovoCampo(null)}
-          rodape={<><button className="btn" onClick={() => setNovoCampo(null)}>Voltar</button><button className="btn btn-primario" disabled={novoCampo.rotulo.trim().length < 2 || !novoCampo.valor.trim()} onClick={() => { salvarLista("extras", [...extras, { id: uid("ex"), rotulo: novoCampo.rotulo.trim(), valor: novoCampo.valor.trim(), por: usuario.nome, data: new Date().toISOString(), validadoEm: "" }]); setNovoCampo(null); }}>Guardar</button></>}>
-          <label className="rot" htmlFor="ncr">O que é</label>
-          <input id="ncr" className="inp" value={novoCampo.rotulo} placeholder="Ex.: telefone do filho, ponto de referência" onChange={(e) => setNovoCampo((x) => ({ ...x, rotulo: e.target.value }))} />
-          <label className="rot" htmlFor="ncv" style={{ marginTop: 12 }}>Informação</label>
-          <textarea id="ncv" className="inp" rows={2} value={novoCampo.valor} onChange={(e) => setNovoCampo((x) => ({ ...x, valor: e.target.value }))} />
-          <div className="ajuda" style={{ marginTop: 8 }}>Fica guardado no aparelho. No escritório você escolhe em qual campo do cadastro essa informação entra.</div>
-        </Modal>
-      )}
-      {validando && (
-        <Modal titulo={`Validar: ${validando.rotulo}`} onFechar={() => { setValidando(null); setDestino(""); setConfirmar(false); }}
-          rodape={<><button className="btn" onClick={() => { setValidando(null); setDestino(""); setConfirmar(false); }}>Voltar</button><button className="btn btn-primario" disabled={!destino || (!!valorAtual(destino) && !confirmar)} onClick={aplicarValidacao}><Check size={15} />Aplicar ao cadastro</button></>}>
-          <p style={{ margin: "0 0 12px" }}>Anotado em campo: <strong>{validando.valor}</strong></p>
-          <label className="rot" htmlFor="vdest">Qual campo do cadastro recebe esta informação</label>
-          <select id="vdest" className="inp" value={destino} onChange={(e) => { setDestino(e.target.value); setConfirmar(false); }}>
-            <option value="">Escolha o campo</option>
-            {camposDestino.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-          </select>
-          {destino && valorAtual(destino) && (
-            <label className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "10px 12px", whiteSpace: "normal", display: "flex", alignItems: "flex-start", gap: 8 }}>
-              <input type="checkbox" checked={confirmar} onChange={(e) => setConfirmar(e.target.checked)} style={{ marginTop: 2, accentColor: "#0F5F5B" }} />
-              <span>O cadastro já tem <strong>{valorAtual(destino)}</strong> nesse campo. Marque para substituir por <strong>{validando.valor}</strong>.</span>
-            </label>
-          )}
-          {destino && !valorAtual(destino) && <div className="ajuda" style={{ marginTop: 10 }}>O campo está vazio no cadastro, nada será substituído.</div>}
-        </Modal>
-      )}
-      {resultado && (
-        <Secao titulo="O que a IA leu" acao={<button className="btn btn-sm" onClick={() => setResultado(null)}>Fechar</button>}
-          nota={`${resultado.tipo}${typeof resultado.confianca === "number" ? `, confiança ${Math.round(resultado.confianca * 100)}%` : ""}. Serve de conferência em campo: nada é gravado na ficha automaticamente.`}>
-          {resultado.linhas.map(([k, v]) => <div key={k} className="flex justify-between gap-3" style={{ padding: "4px 0", borderTop: "1px solid var(--line2)", fontSize: 14 }}><span style={{ color: "var(--muted)" }}>{ROTULOS[k] || k}</span><strong style={{ fontWeight: 650 }}>{/cpf/i.test(k) ? fmtCPF(v) : String(v)}</strong></div>)}
-          {resultado.alertas.map((a) => <div key={a} style={{ color: "var(--warning)", fontSize: 13.5, marginTop: 6 }}>{a}</div>)}
-          {!resultado.linhas.length && <p className="ajuda" style={{ margin: 0 }}>A IA não conseguiu ler dados nesta foto.</p>}
-        </Secao>
-      )}
-    </div>
-  );
-}
-
-function ComercialOffline({ db, usuario, comercial, conexao, ir, mutar, setToast }) {
-  const [remessaAberta, setRemessaAberta] = useState(null);
-  const [clienteAberto, setClienteAberto] = useState(null);
-  const [escolha, setEscolha] = useState("");
-  const [novo, setNovo] = useState(false);
-  const [nomeNovo, setNomeNovo] = useState("");
-  const [telefoneNovo, setTelefoneNovo] = useState("");
-  const [remover, setRemover] = useState(null);
-  const perm = permissoes(usuario);
-  const podeComercial = perm.campoOffline;
-  const { pacotes } = comercial;
-  const lista = Object.values(pacotes);
-  const pk = remessaAberta ? pacotes[remessaAberta] : null;
-  const todosClientes = pk ? [...(pk.novos || []), ...pk.clientes] : [];
-  const cliente = clienteAberto ? todosClientes.find((c) => c.id === clienteAberto) : null;
-
-  if (pk && cliente) return <FichaComercialOffline db={db} pk={pk} cliente={cliente} usuario={usuario} conexao={conexao} comercial={comercial} mutar={mutar} setToast={setToast} onVoltar={() => setClienteAberto(null)} />;
-
-  if (pk) {
-    const criar = async () => {
-      const id = await comercial.novoCliente(pk.remessaId, { nome: nomeNovo.trim(), telefone: telefoneNovo.trim(), cpf: "", endereco: "" });
-      setNovo(false); setNomeNovo(""); setTelefoneNovo(""); setClienteAberto(id);
-      setToast("Cliente criado no aparelho. Ele entra no sistema quando a equipe cadastrar no escritório.");
-    };
-    return (
-      <div className="flex flex-col gap-3">
-        <div className="barra-voltar">
-          <button className="btn" onClick={() => setRemessaAberta(null)}><ChevronLeft size={18} />Remessas no aparelho</button>
-          {conexao.online && <button className="btn" onClick={() => comercial.baixar(db.remessas.find((r) => r.id === pk.remessaId))}><RefreshCw size={16} />Atualizar dados</button>}
-        </div>
-        <div>
-          <h1 style={{ fontSize: 23, margin: 0 }}>{pk.remessa.nome}{pk.remessa.titulo ? `, ${pk.remessa.titulo}` : ""}</h1>
-          <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>{pk.remessa.municipio}/{pk.remessa.uf}. {todosClientes.length} clientes no aparelho, {totalFotosComercial({ x: pk })} fotos aguardando o escritório.</p>
-        </div>
-        <button className="btn btn-primario" style={{ alignSelf: "flex-start", minHeight: 46 }} onClick={() => setNovo(true)}><UserPlus size={16} />Novo cliente em campo</button>
-        <div className="grade-unidades">
-          {todosClientes.map((c) => (
-            <div key={c.id} className="cartao-unidade">
-              <button className="cartao-unidade-botao" onClick={() => setClienteAberto(c.id)}>
-                <span className="flex items-center justify-between gap-2"><strong style={{ fontSize: 16, color: "var(--titulo)" }}>{c.codigo}</strong>{c.fotos.length ? <Tag tipo={c.fotos.every((f) => f.enviada) ? "ok" : "pend"}>{c.fotos.length} foto(s)</Tag> : <Tag>sem fotos</Tag>}</span>
-                <span style={{ fontWeight: 600 }}>{c.nome || "Sem nome"}</span>
-                <span className="ajuda" style={{ margin: 0 }}>{c.telefone || "Sem telefone"}{c.endereco ? `, ${c.endereco}` : ""}</span>
-                <span className="flex flex-wrap gap-1">
-                  {(c.pendencias || []).some((x) => !x.feito) && <span className="tag tag-pend">{(c.pendencias || []).filter((x) => !x.feito).length} pendência(s)</span>}
-                  {(c.extras || []).some((x) => !x.validadoEm) && <span className="tag tag-pend">{(c.extras || []).filter((x) => !x.validadoEm).length} campo(s) a validar</span>}
-                </span>
-                {c.id.startsWith("novo_") && <span className="tag tag-neutra" style={{ alignSelf: "flex-start" }}>Criado em campo</span>}
-                {c.alterado && !c.id.startsWith("novo_") && <span className="tag tag-neutra" style={{ alignSelf: "flex-start" }}>Alterado no aparelho</span>}
-              </button>
-            </div>
-          ))}
-        </div>
-        {novo && (
-          <Modal titulo="Novo cliente em campo" onFechar={() => setNovo(false)} rodape={<><button className="btn" onClick={() => setNovo(false)}>Voltar</button><button className="btn btn-primario" disabled={nomeNovo.trim().length < 3} onClick={criar}>Criar</button></>}>
-            <label className="rot" htmlFor="cnn">Nome</label>
-            <input id="cnn" className="inp" value={nomeNovo} onChange={(e) => setNomeNovo(e.target.value)} />
-            <label className="rot" htmlFor="cnt" style={{ marginTop: 12 }}>Telefone</label>
-            <input id="cnt" className="inp" inputMode="tel" value={telefoneNovo} onChange={(e) => setTelefoneNovo(formatarTelefone(e.target.value))} />
-            <div className="ajuda" style={{ marginTop: 10 }}>O cadastro completo, com CPF e documentos, é feito no escritório. Aqui fica só o contato e as fotos.</div>
-          </Modal>
-        )}
-      </div>
-    );
-  }
-
-  const semBaixar = db.remessas.filter((r) => !pacotes[r.id] && db.processos.some((p) => p.remessaId === r.id && ativo(p)));
-  return (
-    <div className="flex flex-col gap-3">
-      <p style={{ margin: 0, color: "var(--muted)" }}>Pré-carregue a remessa antes de sair. Em campo, atualize contatos e fotografe documentos mesmo sem internet. No escritório, baixe os arquivos e guarde no servidor interno.</p>
-      <h2 style={{ fontSize: 18, margin: "8px 0 0" }}>Remessas no aparelho</h2>
-      {!lista.length && <p className="ajuda">Nenhuma remessa pré-carregada ainda.</p>}
-      <div className="grade-unidades">
-        {lista.map((p2) => {
-          const fotos = totalFotosComercial({ x: p2 });
-          return (
-            <div key={p2.remessaId} className="cartao-unidade">
-              <button className="cartao-unidade-botao" onClick={() => setRemessaAberta(p2.remessaId)}>
-                <span className="flex items-center gap-3">
-                  <span className="acao-icone" style={{ width: 44, height: 44 }}><Users size={22} /></span>
-                  <span><strong style={{ fontSize: 16, color: "var(--titulo)", display: "block" }}>{p2.remessa.nome}</strong><span className="ajuda" style={{ margin: 0 }}>{p2.remessa.municipio}, pré-carregada em {dataBR(p2.baixadoEm)}</span></span>
-                </span>
-                <span className="flex flex-wrap gap-1">
-                  <Tag>{p2.clientes.length + (p2.novos || []).length} clientes</Tag>
-                  {fotos > 0 && <Tag tipo="pend"><Camera size={12} />{fotos} foto(s) no aparelho</Tag>}
-                </span>
-              </button>
-              <div style={{ padding: "0 14px 12px" }}><button className="btn-link" style={{ color: "var(--danger)" }} onClick={() => setRemover(p2)}><Trash2 size={14} />Remover do aparelho</button></div>
-            </div>
-          );
-        })}
-      </div>
-      {podeComercial && (
-        <>
-          <h2 style={{ fontSize: 18, margin: "12px 0 0" }}>Pré-carregar remessa</h2>
-          <div className="card" style={{ padding: 16 }}>
-            {!conexao.online ? <p style={{ margin: 0, color: "var(--warning)", fontWeight: 600 }}>Precisa de internet para pré-carregar. Faça isso antes de sair.</p> : !semBaixar.length ? <p className="ajuda" style={{ margin: 0 }}>Todas as remessas com clientes ativos já estão no aparelho.</p> : (
-              <div className="flex flex-wrap gap-2">
-                <select className="inp" style={{ flex: "1 1 260px", minHeight: 48, fontSize: 16 }} value={escolha} onChange={(e) => setEscolha(e.target.value)} aria-label="Remessa para pré-carregar">
-                  <option value="">Escolha a remessa que vai visitar</option>
-                  {semBaixar.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
-                </select>
-                <button className="btn btn-primario" style={{ minHeight: 48 }} disabled={!escolha} onClick={async () => { const r = db.remessas.find((x) => x.id === escolha); if (await comercial.baixar(r)) { setEscolha(""); setRemessaAberta(r.id); } }}><HardDriveDownload size={18} />Pré-carregar</button>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-      {remover && <ModalConfirmar titulo="Remover do aparelho?" texto={totalFotosComercial({ x: remover }) ? "Há fotos que ainda não foram baixadas. Se remover agora, elas serão perdidas." : "Os dados continuam no sistema. Só saem deste aparelho."} rotuloBotao="Remover" onFechar={() => setRemover(null)} onConfirmar={() => { comercial.remover(remover.remessaId); setRemover(null); }} />}
-    </div>
-  );
 }
 
 /* ---------------- regras por município ---------------- */
@@ -8117,14 +4122,14 @@ function DashboardGeral({ db, ir }) {
     <section style={{ marginTop: 22 }}>
       <div className="flex items-center gap-2" style={{ margin: "0 0 12px" }}><BarChart3 size={20} style={{ color: "var(--primary)" }} /><h2 style={{ margin: 0, fontSize: 20 }}>Desempenho geral</h2></div>
       <div className="grade-indicadores">
-        <Indicador titulo="Moradores ativos" valor={g.moradores} />
+        <Indicador titulo="Clientes ativos" valor={g.moradores} />
         <Indicador titulo="Unidades prontas" valor={g.prontas} />
         <Indicador titulo="Núcleos em andamento" valor={g.nucleosAndamento} sufixo={g.nucleosConcluidos ? `e ${g.nucleosConcluidos} concluídos` : ""} />
         <Indicador titulo="Etapas concluídas em 30 dias" valor={g.etapas.atual} antes={g.etapas.antes} />
         <Indicador titulo="Metas vencidas" valor={g.metas.vencidas} alerta={g.metas.vencidas > 0} sufixo={`de ${g.metas.abertas + g.metas.aprovar} abertas`} />
       </div>
       <div className="grade-painel">
-        <Secao titulo="Unidades por etapa" nota="Moradores ativos, da mobilização à unidade pronta.">
+        <Secao titulo="Unidades por etapa" nota="Clientes ativos, da mobilização à unidade pronta.">
           <BarrasHorizontais itens={[...ETAPAS.map((e, i) => ({ rotulo: e.nome, valor: g.porEtapa[i], cor: COR_ETAPA[i] })), { rotulo: "Unidade pronta", valor: g.porEtapa[TOTAL], cor: COR_ETAPA[TOTAL] }]} />
         </Secao>
         <Secao titulo="Núcleos por etapa">
@@ -8180,9 +4185,9 @@ function PaginaHome({ db, usuario, ir, offline, conexao, abrirCliente }) {
     atalhos.push({ icone: <Columns3 size={22} />, titulo: "Processos", texto: `${db.nucleos.filter((n) => n.etapa < TOTAL_NUCLEO).length} núcleos em andamento`, rota: { pag: "processos" } });
   } else if (perm.setor === "comercial") {
     const docs = contar("doc_"); const grupos = pend.filter((i) => i.id.startsWith("grp_"));
-    atalhos.push({ icone: <UserPlus size={22} />, titulo: "Cadastrar morador", texto: "Escolha o município e a remessa", rota: { pag: "municipios" } });
+    atalhos.push({ icone: <UserPlus size={22} />, titulo: "Cadastrar cliente", texto: "Escolha o município e a remessa", rota: { pag: "municipios" } });
     atalhos.push({ icone: <FileText size={22} />, titulo: "Validar documentos", texto: docs.length ? `${docs.length} núcleo(s) com documentos analisados` : "Nada aguardando", rota: primeiro(docs), qtd: docs.length });
-    atalhos.push({ icone: <IconeEtapa id="documental" tamanho={26} corCheck="#0F5F5B" />, titulo: "Documental", texto: grupos.length ? `${grupos.length} grupo(s) de moradores com pendência` : "Sem pendências", rota: primeiro(grupos), qtd: grupos.length });
+    atalhos.push({ icone: <IconeEtapa id="documental" tamanho={26} corCheck="#0F5F5B" />, titulo: "Documental", texto: grupos.length ? `${grupos.length} grupo(s) de clientes com pendência` : "Sem pendências", rota: primeiro(grupos), qtd: grupos.length });
   } else if (perm.setor === "projeto") {
     const nucs = db.nucleos.filter((n) => n.etapa === 2 && db.processos.some((p) => p.nucleoId === n.id && ativo(p)));
     atalhos.push({ icone: <ScrollText size={22} />, titulo: "Gerar prévia do PRF", texto: nucs.length ? `${nucs.length} núcleo(s) em Projeto` : "Nenhum núcleo em Projeto", rota: nucs[0] ? { pag: "prf", nucleoId: nucs[0].id } : null, qtd: nucs.length });
@@ -8192,14 +4197,14 @@ function PaginaHome({ db, usuario, ir, offline, conexao, abrirCliente }) {
     atalhos.push({ icone: <IconeEtapa id="prefeitura" tamanho={26} corCheck="#0F5F5B" />, titulo: "Na prefeitura", texto: `${pref.length} núcleo(s)`, rota: pref[0] ? { pag: "nucleo", id: pref[0].id } : null, qtd: pref.length });
     atalhos.push({ icone: <IconeEtapa id="crf" tamanho={26} corCheck="#0F5F5B" />, titulo: "CRF e Matrícula", texto: `${crf.length} núcleo(s)`, rota: crf[0] ? { pag: "nucleo", id: crf[0].id } : null, qtd: crf.length });
   }
-  if (!perm.diretor) atalhos.push({ icone: <MapPin size={22} />, titulo: "Clientes", texto: "Municípios, remessas, núcleos e moradores", rota: { pag: "municipios" } });
+  if (!perm.diretor) atalhos.push({ icone: <MapPin size={22} />, titulo: "Clientes", texto: "Municípios, remessas, núcleos e clientes", rota: { pag: "municipios" } });
   const chatNovas = totalNaoLidas(db, usuario);
   if (chatNovas) atalhos.push({ icone: <MessageSquare size={22} />, titulo: "Chat", texto: `${chatNovas} mensagem(ns) sem ler`, rota: { pag: "chat" }, qtd: chatNovas });
   const agendaHoje = itensDoCalendario(db, usuario).filter((i) => i.tipo === "evento" && i.dia === new Date().toISOString().slice(0, 10) && !i.cancelado);
   if (agendaHoje.length) atalhos.push({ icone: <Calendar size={22} />, titulo: "Agenda de hoje", texto: agendaHoje.map((i) => i.titulo).slice(0, 2).join(", "), rota: { pag: "calendario" }, qtd: agendaHoje.length });
   const metricaSetor = perm.setor === "comercial" ? { titulo: "Documentos validados", par: des.docs }
     : perm.setor === "topografia" ? { titulo: "Levantamentos de campo", par: des.campo }
-    : perm.diretor ? { titulo: "Moradores cadastrados", par: des.cadastros } : null;
+    : perm.diretor ? { titulo: "Clientes cadastrados", par: des.cadastros } : null;
   const visiveis = verTodas ? pend : pend.slice(0, 8);
   return (
     <div className="contem largo pagina-home">
@@ -8258,191 +4263,6 @@ function PaginaHome({ db, usuario, ir, offline, conexao, abrirCliente }) {
   );
 }
 
-/* ---------------- unidades do cliente e memorial do núcleo ---------------- */
-function AbaUnidades({ db, p, usuario, mutar, setToast }) {
-  const perm = permissoes(usuario);
-  const inativo = !ativo(p);
-  const podeTopo = !inativo && perm.etapa("topografia");
-  const podeArea = !inativo && perm.areaUnidade;
-  const podeProjeto = !inativo && perm.loteQuadraUnidade;
-  const podeEstrutura = !inativo && perm.editarClientes;
-  const uns = unidadesDe(p);
-  const [rasc, setRasc] = useState(() => clone(uns));
-  const baseUnidades = useRef(clone(uns));
-  const [remover, setRemover] = useState(false);
-  const [salvando,setSalvando] = useState(false);
-  const salvandoRef = useRef(false);
-  const tentativaUnidades = useRef(null);
-  const [confirmacaoPendente,setConfirmacaoPendente] = useState(false);
-  const [erroSalvar,setErroSalvar] = useState("");
-  const ids = uns.map((u) => u.id).join("|");
-  useEffect(() => {
-    baseUnidades.current = uns.map(u => baseUnidades.current.find(a=>a.id===u.id) || clone(u));
-    setRasc((r) => { const porId = Object.fromEntries(r.map((u) => [u.id, u])); return uns.map((u) => porId[u.id] || clone(u)); });
-  }, [ids]); // eslint-disable-line
-  const unidadesRecebidas = JSON.stringify(uns);
-  useEffect(() => {
-    if (!tentativaUnidades.current && JSON.stringify(rasc) === JSON.stringify(baseUnidades.current) && unidadesRecebidas !== JSON.stringify(baseUnidades.current)) {
-      baseUnidades.current=clone(uns);setRasc(clone(uns));
-    }
-  }, [unidadesRecebidas,rasc,salvando,confirmacaoPendente]); // eslint-disable-line
-  const sujo = confirmacaoPendente || JSON.stringify(rasc) !== JSON.stringify(baseUnidades.current);
-  useEffect(() => { if (!sujo) return; const avisar = e => { e.preventDefault(); e.returnValue = ""; }; window.addEventListener("beforeunload", avisar); return () => window.removeEventListener("beforeunload", avisar); }, [sujo]);
-  const log = { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined };
-  const setCampo = (i, k, v) => setRasc((r) => r.map((u, j) => { if(j !== i)return u; if(k === "lote" || k === "quadra"){const separado=separarQuadraLote(u.loteQuadra);const novo={...u,lote:u.lote ?? separado.lote,quadra:u.quadra ?? separado.quadra,[k]:v};return {...novo,loteQuadra:novo.lote && novo.quadra ? `Lote ${novo.lote}, Quadra ${novo.quadra}` : ""};}return {...u,[k]:v}; }));
-  const erroArea = (u) => (u.area && !(parseNum(u.area) > 0) ? "Informe um número maior que zero" : "");
-  const salvar = async () => {
-    if (salvandoRef.current) return;
-    if (!tentativaUnidades.current?.retentar && rasc.some(erroArea)) { setToast("Corrija a área antes de salvar."); return; }
-    const tentativa = tentativaUnidades.current?.retentar ? tentativaUnidades.current : { rascunho: clone(rasc), base: clone(baseUnidades.current) };
-    const mud = [];
-    tentativa.rascunho.forEach((u, i) => {
-      const antes = tentativa.base.find((x) => x.id === u.id) || {};
-      const partes = [];
-      if ((antes.area || "") !== u.area) partes.push(`área ${u.area || "apagada"}`);
-      if ((antes.loteQuadra || "") !== u.loteQuadra) partes.push(`lote e quadra ${u.loteQuadra || "apagado"}`);
-      if ((antes.memorial || "") !== u.memorial) partes.push(`memorial com ${u.memorial.trim().length} caracteres`);
-      if (partes.length) mud.push(`${codigoUnidade(p, i)}: ${partes.join(", ")}`);
-    });
-    tentativaUnidades.current=tentativa;
-    salvandoRef.current=true;setSalvando(true);setErroSalvar("");
-    try {
-    if (tentativa.retentar) await tentativa.retentar();
-    else await mutar.confirmado((d) => { const q = d.processos.find((x) => x.id === p.id); if(!q)throw new Error("O cadastro não está mais disponível. Reabra a unidade antes de salvar."); q.unidades = unidadesDe(q).map(atual => {const editada=tentativa.rascunho.find(u=>u.id===atual.id), antes=tentativa.base.find(u=>u.id===atual.id);if(!editada || !antes)return atual;const novo={...atual};for(const k of Object.keys(editada))if(JSON.stringify(editada[k])!==JSON.stringify(antes[k])){if(JSON.stringify(atual[k])!==JSON.stringify(antes[k]))throw new Error("A unidade foi alterada. Reabra o cadastro antes de salvar.");novo[k]=clone(editada[k]);}return novo;}); return d; }, "Unidades atualizadas", { ...log, detalhe: mud.join(". ") });
-    baseUnidades.current=clone(tentativa.rascunho);
-    tentativaUnidades.current=null;setConfirmacaoPendente(false);
-    setToast("Unidades salvas.");
-    } catch(e) {
-      const retentar=e.retentarConfirmacao || tentativa.retentar;
-      tentativaUnidades.current=retentar ? {...tentativa,retentar} : null;
-      setConfirmacaoPendente(!!retentar);
-      setErroSalvar(e.message || "Não foi possível confirmar o salvamento. Suas alterações foram preservadas.");
-    }
-    finally {salvandoRef.current=false;setSalvando(false);}
-  };
-  const adicionar = () => {
-    const novo = { id: uid("un"), area: "", memorial: "", loteQuadra: "" };
-    const codigos = [...uns, novo].map((_, i) => `${p.codigo}${String.fromCharCode(65 + i)}`);
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.unidades = [...unidadesDe(q), novo]; return d; }, "Unidade adicionada ao cliente", { ...log, detalhe: `${p.codigo} agora tem ${codigos.length} unidades: ${codigos.join(", ")}` });
-    setToast(`Unidade ${codigos[codigos.length - 1]} criada.${uns.length === 1 ? ` A primeira passou a ser ${codigos[0]}.` : ""}`);
-  };
-  const removerUltima = () => {
-    const ultima = uns[uns.length - 1];
-    const codigo = codigoUnidade(p, uns.length - 1);
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.unidades = unidadesDe(q).filter((u) => u.id !== ultima.id); return d; }, "Unidade removida do cliente", { ...log, detalhe: `${codigo} removida${ultima.memorial ? ", com memorial descartado" : ""}` });
-    setRemover(false); setToast(AMBIENTE.DEMO ? `${codigo} removida.` : "Remoção da unidade aguardando confirmação.");
-  };
-  const completo = (u) => ({ area: (parseNum(u.area) || 0) > 0, memorial: (u.memorial || "").trim().length >= MIN_MEMORIAL, lote: preenchido(u.loteQuadra) });
-  return (
-    <div className="flex flex-col gap-3" data-edicao-pendente={sujo ? "true" : undefined}>
-      <Secao titulo={uns.length > 1 ? `${uns.length} unidades a regularizar` : "Unidade a regularizar"}
-        nota={uns.length > 1 ? `Cada unidade recebe uma letra no código: ${codigosUnidades(p).join(", ")}.` : `Código ${p.codigo}. Se o cliente tiver outra unidade, adicione aqui: os códigos passam a ter letras (${p.codigo}A, ${p.codigo}B).`}
-        acao={podeEstrutura && <button className="btn btn-sm" onClick={adicionar} disabled={sujo} title={sujo ? "Salve as alterações antes" : ""}><Plus size={14} />Adicionar unidade</button>}>
-        <p className="ajuda" style={{ margin: 0 }}>A área medida pode ser preenchida pela Topografia ou por Projetos. O memorial da unidade mantém a elaboração pela Topografia; lote e quadra, por Projetos. Os dados entram no PRF.</p>
-        {preenchido(p.imovel?.area) && <p className="ajuda" style={{ margin: "4px 0 0" }}>Área declarada no documento de posse: {p.imovel.area} m².</p>}
-      </Secao>
-      {rasc.map((u, i) => {
-        const c = completo(u);
-        const codigo = codigoUnidade(p, i);
-        return (
-          <section key={u.id} className="card" style={{ padding: 18 }}>
-            <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 12 }}>
-              <span className="flex items-center gap-2"><span className="codigo-unidade">{codigo}</span>{uns.length > 1 && <span className="ajuda" style={{ margin: 0 }}>Unidade {letraUnidade(p, i)}</span>}</span>
-              <span className="flex flex-wrap gap-1">
-                <Tag tipo={c.area ? "ok" : "pend"}>{c.area ? <Check size={12} /> : null}Área</Tag>
-                <Tag tipo={c.memorial ? "ok" : "pend"}>{c.memorial ? <Check size={12} /> : null}Memorial</Tag>
-                <Tag tipo={c.lote ? "ok" : undefined}>{c.lote ? <Check size={12} /> : null}Lote e quadra</Tag>
-              </span>
-            </div>
-            <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}>
-              <div>
-                <label className="rot" htmlFor={`area-${u.id}`}>Área medida (m²)</label>
-                <input id={`area-${u.id}`} className={`inp${erroArea(u) ? " erro" : ""}`} inputMode="decimal" value={u.area} disabled={!podeArea} onChange={(e) => setCampo(i, "area", e.target.value)} />
-                {erroArea(u) ? <div className="msg-erro">{erroArea(u)}</div> : !podeArea && <div className="ajuda">Preenchido pela Topografia ou por Projetos</div>}
-              </div>
-              <div>
-                <label className="rot" htmlFor={`lote-${u.id}`}>Lote no projeto</label>
-                <input id={`lote-${u.id}`} className="inp" placeholder="Ex.: 12" value={u.lote ?? separarQuadraLote(u.loteQuadra).lote} disabled={!podeProjeto} onChange={(e) => setCampo(i, "lote", e.target.value)} />
-                <label className="rot" htmlFor={`quadra-${u.id}`}>Quadra no projeto</label><input id={`quadra-${u.id}`} className="inp" value={u.quadra ?? separarQuadraLote(u.loteQuadra).quadra} disabled={!podeProjeto} onChange={e => setCampo(i, "quadra", e.target.value)} />
-                {u.loteQuadra && <p className="ajuda">Cadastro anterior: {u.loteQuadra}</p>}
-                {!podeProjeto && <div className="ajuda">Preenchido pelo Projeto</div>}
-              </div>
-            </div>
-            <label className="rot" htmlFor={`memorial-${u.id}`} style={{ marginTop: 14 }}>Memorial descritivo da unidade {codigo}</label>
-            <textarea id={`memorial-${u.id}`} className="inp memorial-texto" rows={9} value={u.memorial} disabled={!podeTopo} placeholder="Cole aqui o texto do memorial descritivo desta unidade." onChange={(e) => setCampo(i, "memorial", e.target.value)} />
-            <div className="ajuda" style={{ color: u.memorial && !c.memorial ? "var(--warning)" : undefined }}>
-              {u.memorial.trim().length.toLocaleString("pt-BR")} caracteres{u.memorial && !c.memorial ? `. Mínimo de ${MIN_MEMORIAL} para valer como memorial.` : ""}{!podeTopo ? ". Preenchido pela Topografia." : ""}
-            </div>
-          </section>
-        );
-      })}
-      {(podeTopo || podeProjeto || podeArea) && (
-        <div className="salvar-flutuante">
-          <span>{confirmacaoPendente ? "O salvamento aguarda confirmação. Suas alterações estão preservadas." : sujo ? "Há alterações não salvas nas unidades." : "Unidades salvas."}</span>
-          <span className="flex gap-2">
-            {sujo && <button className="btn" disabled={salvando || confirmacaoPendente} onClick={() => { baseUnidades.current=clone(uns);setRasc(clone(uns));setErroSalvar(""); }}>Descartar</button>}
-            <button className="btn btn-primario" disabled={!sujo || salvando} onClick={salvar}><Check size={16} />{salvando ? "Salvando..." : confirmacaoPendente ? "Confirmar salvamento" : "Salvar unidades"}</button>
-          </span>
-        </div>
-      )}
-      {erroSalvar && <p className="msg-erro" role="alert">{erroSalvar}{confirmacaoPendente ? " Confirme a tentativa anterior antes de salvar novas alterações." : ""}</p>}
-      {podeEstrutura && uns.length > 1 && <button className="btn-link" style={{ color: "var(--danger)", alignSelf: "flex-start" }} disabled={sujo} onClick={() => setRemover(true)}><Trash2 size={14} />Remover a unidade {codigoUnidade(p, uns.length - 1)}</button>}
-      {remover && <ModalConfirmar titulo={`Remover ${codigoUnidade(p, uns.length - 1)}?`} texto={`A última unidade sai do cliente${uns[uns.length - 1].memorial ? " e o memorial dela é descartado" : ""}.${uns.length === 2 ? ` Com uma unidade só, o código volta a ser ${p.codigo}, sem letra.` : ""}`} rotuloBotao="Remover unidade" onFechar={() => setRemover(false)} onConfirmar={removerUltima} />}
-    </div>
-  );
-}
-
-function AbaMemorialNucleo({ db, n, usuario, mutar, setToast }) {
-  const perm = permissoes(usuario);
-  const pode = perm.memorialNucleo;
-  const salvo = n.memorial?.texto || "";
-  const [texto,setTexto] = useState(salvo),[salvando,setSalvando] = useState(false),[previa,setPrevia] = useState(false),[erro,setErro] = useState("");
-  const base = useRef(salvo), emCurso = useRef(false);
-  const tentativaMemorial = useRef(null);
-  const [confirmacaoPendente,setConfirmacaoPendente] = useState(false);
-  const timbrado = useTimbrado(db,n.municipioId);
-  useEffect(()=>{if(!tentativaMemorial.current&&texto===base.current&&texto!==salvo){base.current=salvo;setTexto(salvo);}},[salvo,texto,salvando,confirmacaoPendente]);
-  const sujo=confirmacaoPendente||texto!==base.current;
-  useEffect(()=>{if(!sujo)return;const avisar=e=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",avisar);return()=>window.removeEventListener("beforeunload",avisar);},[sujo]);
-  const salvar=async()=>{
-    if(!pode||emCurso.current)return;
-    const tentativa=tentativaMemorial.current?.retentar ? tentativaMemorial.current : {texto:texto.trim(),original:texto,anterior:base.current};
-    const t=tentativa.texto,anterior=tentativa.anterior;
-    tentativaMemorial.current=tentativa;
-    emCurso.current=true;setSalvando(true);setErro("");
-    try {
-      if(tentativa.retentar)await tentativa.retentar();
-      else await mutar.confirmado(d=>{
-        const q=d.nucleos.find(x=>x.id===n.id);
-        if(!q||(q.memorial?.texto||"")!==anterior)throw new Error("O memorial foi alterado por outra pessoa. Confira a versão atual antes de salvar.");
-        q.memorial={...q.memorial,texto:t,atualizadoEm:new Date().toISOString(),por:usuario.nome};return d;
-      },t?"Memorial descritivo do núcleo atualizado":"Memorial descritivo do núcleo apagado",{nucleoId:n.id,remessaId:n.remessaId||undefined,municipioId:n.municipioId,detalhe:`${n.codigo}: ${t.length} caracteres`});
-      base.current=t;tentativaMemorial.current=null;setConfirmacaoPendente(false);
-      setTexto(atual=>atual===tentativa.original?t:atual);setToast("Memorial do núcleo salvo.");
-    }catch(e){
-      const retentar=e.retentarConfirmacao || tentativa.retentar;
-      tentativaMemorial.current=retentar ? {...tentativa,retentar} : null;
-      setConfirmacaoPendente(!!retentar);setErro(e.message||"Não foi possível confirmar o salvamento. O texto foi preservado.");
-    }
-    finally{emCurso.current=false;setSalvando(false);}
-  };
-  const titulo=`Memorial descritivo do núcleo ${n.codigo}`;
-  const html=`<h1>${escaparHtml(titulo)}</h1>${salvo.split(/\n\s*\n/).map(p=>`<p>${escaparHtml(p).replace(/\n/g,"<br>")}</p>`).join("")}`;
-  const exportar=async formato=>{try{await baixarMemorialNucleo(html,titulo,timbrado,`${n.codigo}-memorial.${formato}`,formato);}catch(e){setErro(e.message);}};
-  return <Secao titulo="Memorial descritivo do núcleo" nota="Cole o memorial do perímetro do núcleo. Ele fica guardado aqui e é usado no PRF.">
-    <textarea className="inp memorial-texto" rows={16} value={texto} disabled={!pode||salvando} placeholder="Cole aqui o texto do memorial descritivo do núcleo." onChange={e=>setTexto(e.target.value)} aria-label={`Memorial descritivo do ${n.codigo}`} data-edicao-pendente={sujo?"true":undefined}/>
-    <div className="flex flex-wrap items-center justify-between gap-2" style={{marginTop:8}}>
-      <span className="ajuda" style={{margin:0}}>{texto.trim().length.toLocaleString("pt-BR")} caracteres{confirmacaoPendente||salvando?". Salvamento ainda não confirmado":n.memorial?.atualizadoEm?`. Salvo em ${dataHoraBR(n.memorial.atualizadoEm)} por ${n.memorial.por}`:". Ainda não salvo"}</span>
-      <span className="flex flex-wrap gap-2">
-        {!!salvo&&!sujo&&<><button className="btn" onClick={()=>setPrevia(true)}><Eye size={15}/>Visualizar</button><button className="btn" onClick={()=>exportar("docx")}><Download size={15}/>DOCX</button><button className="btn" onClick={()=>exportar("pdf")}><Download size={15}/>PDF</button></>}
-        {pode&&<>{sujo&&<button className="btn" disabled={salvando||confirmacaoPendente} onClick={()=>{base.current=salvo;setTexto(salvo);setErro("");}}>Descartar</button>}<button className="btn btn-primario" disabled={!sujo||salvando} onClick={salvar}><Check size={16}/>{salvando?"Salvando...":confirmacaoPendente?"Confirmar salvamento":"Salvar memorial"}</button></>}
-      </span>
-    </div>
-    {erro&&<p className="msg-erro" role="alert">{erro}{confirmacaoPendente?" Confirme a tentativa anterior antes de salvar novas alterações.":""}</p>}
-    {previa&&<Modal titulo={titulo} largura={900} onFechar={()=>setPrevia(false)}><PreviaDocumento html={html} titulo={titulo} timbrado={timbrado}/></Modal>}
-  </Secao>;
-}
-
 /* ---------------- processos (kanban de núcleos) ---------------- */
 const ultimoAndamento = (n) => (n.andamentos && n.andamentos.length ? n.andamentos[0] : null);
 const responsavelDe = (db, n) => (db.usuarios || []).find((u) => normalizar(u.nome) === normalizar(n.responsavel || ""));
@@ -8464,35 +4284,11 @@ function ModalAndamento({ db, n, usuario, mutar, setToast, onFechar, protocolado
       <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="anst">Status do andamento</label><select id="anst" className="inp" value={f.status || ""} onChange={(e) => set("status", e.target.value)}><option value="">Etapa a definir</option>{opcoesStatusAndamento(protocolado ? etapaPrefeitura(n) : etapaProcesso(n)).map((s) => <option key={s} value={s}>{s}{s === (protocolado ? etapaPrefeitura(n) : etapaProcesso(n)) ? " (etapa atual)" : ""}</option>)}</select></div>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="anpv">Previsão</label><input id="anpv" type="date" className="inp" value={f.previsao} onChange={(e) => set("previsao", e.target.value)} /></div>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="ands">O que contar ao morador</label><textarea id="ands" className="inp" rows={3} value={f.descricaoCliente} onChange={(e) => set("descricaoCliente", e.target.value)} placeholder="Texto em linguagem simples, que pode ser repassado." /></div>
+        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="ands">O que contar ao cliente</label><textarea id="ands" className="inp" rows={3} value={f.descricaoCliente} onChange={(e) => set("descricaoCliente", e.target.value)} placeholder="Texto em linguagem simples, que pode ser repassado." /></div>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="anob">Observação interna</label><textarea id="anob" className="inp" rows={2} value={f.observacao} onChange={(e) => set("observacao", e.target.value)} placeholder="Fica no histórico interno do núcleo, com autor e data." /></div>
-        <div style={{ gridColumn: "1 / -1" }}><label className="flex items-center gap-2"><input type="checkbox" checked={f.visivelIA} onChange={e => set("visivelIA", e.target.checked)} />Disponibilizar andamento ao agente IA do Chatwoot</label><p className="ajuda">A IA consulta o texto para o morador quando o atendimento do núcleo está autorizado. Observações internas ficam no histórico da equipe.</p></div>
+        <div style={{ gridColumn: "1 / -1" }}><label className="flex items-center gap-2"><input type="checkbox" checked={f.visivelIA} onChange={e => set("visivelIA", e.target.checked)} />Disponibilizar andamento ao agente IA do Chatwoot</label><p className="ajuda">A IA consulta o texto para o cliente quando o atendimento do núcleo está autorizado. Observações internas ficam no histórico da equipe.</p></div>
       </div>
     </Modal>
-  );
-}
-
-function AbaAndamentos({ db, n, usuario, mutar, setToast }) {
-  const [novo, setNovo] = useState(false);
-  const perm = permissoes(usuario);
-  const lista = n.andamentos || [];
-  return (
-    <Secao titulo="Andamentos do processo" nota="Mesmo registro do kanban de processos do ERP: o que foi feito, a situação e o que contar ao morador."
-      acao={acessoCRM(usuario).pos && <button className="btn btn-sm btn-primario" onClick={() => setNovo(true)}><Plus size={14} />Novo andamento</button>}>
-      {!lista.length && <p className="ajuda" style={{ margin: 0 }}>Nenhum andamento registrado.</p>}
-      {lista.map((a, i) => (
-        <div key={a.id} style={{ padding: "12px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
-          <div className="flex flex-wrap items-center gap-2">
-            <Tag tipo="neutra">{a.status}</Tag>
-            {a.previsao && <span className="ajuda" style={{ margin: 0 }}>Previsão {dataBR(a.previsao)}</span>}
-          </div>
-          <div style={{ marginTop: 4 }}>{a.descricaoCliente}</div>
-          {a.observacao && <div style={{ fontSize: 13.5, color: "var(--warning)" }}>Interno: {a.observacao}</div>}
-          <div className="ajuda" style={{ margin: 0 }}>{dataHoraBR(a.data)}, por {a.por}</div>
-        </div>
-      ))}
-      {novo && <ModalAndamento db={db} n={n} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setNovo(false)} />}
-    </Secao>
   );
 }
 
@@ -8529,26 +4325,6 @@ function BuscaItem({ id, rotulo, itens, valor, onEscolher, placeholder = "Digite
         </>
       )}
     </div>
-  );
-}
-
-/* ---------------- senha do usuário ---------------- */
-function ModalSenha({ usuarioAlvo, onSalvar, onFechar }) {
-  const [senha, setSenha] = useState("");
-  const [confirma, setConfirma] = useState("");
-  const erros = [];
-  if (senha.length < 8) erros.push("A senha precisa ter pelo menos 8 caracteres");
-  if (senha && confirma && senha !== confirma) erros.push("As senhas não coincidem");
-  return (
-    <Modal titulo={`Alterar a senha de ${usuarioAlvo.nome}`} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0 || !confirma} onClick={() => onSalvar()}>Alterar senha</button></>}>
-      <Aviso tipo="info">A senha é guardada pela autenticação do ERP, não por este sistema. Aqui fica registrado apenas quem alterou e quando.</Aviso>
-      <label className="rot" htmlFor="sn1" style={{ marginTop: 12 }}>Nova senha</label>
-      <input id="sn1" type="password" className="inp" value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" />
-      <label className="rot" htmlFor="sn2" style={{ marginTop: 12 }}>Repita a nova senha</label>
-      <input id="sn2" type="password" className="inp" value={confirma} onChange={(e) => setConfirma(e.target.value)} autoComplete="new-password" />
-      {erros.length > 0 && senha && <div className="msg-erro" style={{ marginTop: 10 }}>{erros.join(". ")}.</div>}
-    </Modal>
   );
 }
 
@@ -8634,7 +4410,6 @@ function BarraFormato({ f, setF, area, texto, setTexto }) {
 /* ---------------- devolutivas ---------------- */
 const ORIGENS_DEVOLUTIVA = ["Prefeitura", "ORI"];
 const PREFIXO_ARQ_DEV = "integracao-devolutiva-v1-";
-const devolutivasDoNucleo = (db, nucleoId) => (db.metas || []).filter((m) => m.devolutiva && (m.associacao_id === nucleoId || (m.nucleos || []).includes(nucleoId)));
 
 function VerArquivoMeta({ arquivo }) {
   const [aberto, setAberto] = useState(false);
@@ -8671,73 +4446,6 @@ function VerArquivoMeta({ arquivo }) {
       {erro ? <div className="msg-erro">{erro}</div> : !preview ? <p>Carregando arquivo…</p> : preview.tipo === "pdf" ? <iframe title={arquivo.nome} src={preview.url} style={{width:"100%",height:"70vh",border:0}} /> : preview.tipo === "imagem" ? <img alt={arquivo.nome} src={preview.url} style={{display:"block",maxWidth:"100%",maxHeight:"70vh",margin:"auto",objectFit:"contain"}} /> : preview.tipo === "texto" ? <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:"70vh",overflow:"auto"}}>{preview.texto}</pre> : <p>Este formato não tem prévia disponível. Use a opção Baixar na lista de arquivos.</p>}
     </Modal>}
   </>;
-}
-
-function AbaDevolutivas({ db, n, usuario, ir, mutar, setToast }) {
-  const lista = devolutivasDoNucleo(db, n.id).sort((a, b) => (b.devolutiva?.chegada || "").localeCompare(a.devolutiva?.chegada || ""));
-  const hoje = diaCivilEvento(new Date());
-  const [analisando, setAnalisando] = useState(null);
-  const [editandoDev, setEditandoDev] = useState(null);
-  const [relatorio, setRelatorio] = useState(null);
-  const baixar = async (arq) => {
-    try {
-      await exigirAcao("metas","exportar"); await exigirAcao("documentos","exportar");
-      const dataUrl = await armazenamento.get(arq.chave);
-      if (!dataUrl) throw new Error("arquivo não encontrado");
-      baixarArquivo(arq.nome, await (await fetch(dataUrl)).blob(), arq.tipo);
-    } catch (e) { setToast("Não foi possível abrir o arquivo."); }
-  };
-  return (
-    <Secao titulo={`Devolutivas (${lista.length})`} nota="Toda devolutiva da prefeitura ou do cartório registrada como meta aparece aqui, com o arquivo recebido e o relatório da análise de IA.">
-      {!lista.length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma devolutiva registrada neste núcleo.</p>}
-      {lista.map((m, i) => {
-        const d = m.devolutiva;
-        const vencida = d.prazo && d.prazo < hoje && m.status !== "Concluído";
-        const etapa1 = d.analiseIA?.etapa1;
-        const etapa2 = d.analiseIA?.etapa2;
-        const { contagem: contagemEtapa2, pendentes, pronto } = resumoEtapa2(etapa2, etapa1);
-        return (
-          <div key={m.id} style={{ padding: "12px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
-            <div className="flex flex-wrap items-center gap-2">
-              <Tag tipo={d.origem === "ORI" ? "neutra" : "neutra"}><Building2 size={12} />{d.origem}</Tag>
-              <strong style={{ color: "var(--titulo)" }}>{m.titulo}</strong>
-              <Tag tipo={m.status === "Concluído" ? "ok" : vencida ? "bloq" : "pend"}>{m.status}</Tag>
-              {vencida && <Tag tipo="bloq">Prazo vencido</Tag>}
-            </div>
-            <div className="ajuda" style={{ margin: "3px 0 0" }}>
-              Chegou em {dataBR(d.chegada)}{d.prazo ? `, prazo para responder até ${dataBR(d.prazo)}` : ", sem prazo"}.
-              {(m.responsaveis || []).length ? ` Responsável: ${(m.responsaveis || []).map((id) => (db.usuarios || []).find((u) => u.id === id)?.nome).filter(Boolean).join(", ")}.` : ""}
-            </div>
-            {(etapa1 || etapa2) && (
-              <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
-                {etapa1 && <Tag tipo="neutra"><Sparkles size={12} />{etapa1.itens.length} item(ns) a corrigir</Tag>}
-                {etapa2 && (
-                  <>
-                    {pronto ? <Tag tipo="ok"><Check size={12} />Pronto para responder</Tag> : !!pendentes && <Tag tipo="bloq"><AlertTriangle size={12} />{pendentes} pendência(s)</Tag>}
-                    {!!contagemEtapa2.corrigido && <Tag tipo="ok">{contagemEtapa2.corrigido} corrigido(s)</Tag>}
-                    {!!contagemEtapa2.nao_corrigido && <Tag tipo="bloq">{contagemEtapa2.nao_corrigido} não corrigido(s)</Tag>}
-                    {!!contagemEtapa2.nao_verificavel && <Tag tipo="pend">{contagemEtapa2.nao_verificavel} não verificável(is)</Tag>}
-                  </>
-                )}
-                {(!!etapa1?.naoIdentificado?.length || !!etapa2?.naoIdentificado?.length) && <Tag tipo="bloq">Revisar manualmente</Tag>}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
-              {(m.arquivos || []).map((a) => <div key={a.id} className="flex flex-wrap items-center gap-2"><span><Paperclip size={13} /> {a.nome}</span><VerArquivoMeta arquivo={a} /><button className="btn btn-sm" onClick={() => baixar(a)}><Download size={13} />Baixar</button></div>)}
-              {!(m.arquivos || []).length && <span className="ajuda" style={{ margin: 0 }}>Sem arquivo anexado.</span>}
-              {etapa1 && <button className="btn btn-sm" onClick={() => setRelatorio(m)}><Sparkles size={13} />Ver relatório da IA</button>}
-              {podeAnalisarDevolutiva(m,usuario) && <button className="btn btn-sm" onClick={() => setAnalisando(m)}><Sparkles size={13} />{!etapa1 ? "Analisar devolutiva" : etapa2 ? "Conferir de novo" : "Conferir trabalho corrigido"}</button>}
-              {podeGerirDevolutivaPosProtocolo(m,usuario) && <button className="btn btn-sm" onClick={() => setEditandoDev(m)}>Editar devolutiva</button>}
-              <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => ir({ pag: "metas" })}>Abrir a meta</button>
-            </div>
-          </div>
-        );
-      })}
-      {analisando && <ModalAnaliseDevolutiva db={db} meta={analisando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnalisando(null)} />}
-      {editandoDev && <ModalCadastroDevolutiva db={db} meta={editandoDev} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditandoDev(null)} />}
-      {relatorio && <ModalRelatorioDevolutiva db={db} usuario={usuario} meta={relatorio} onFechar={() => setRelatorio(null)} />}
-    </Secao>
-  );
 }
 
 function ModalCadastroDevolutiva({db,meta,usuario,mutar,setToast,onFechar}) {
@@ -8928,271 +4636,14 @@ function RelatorioEtapa2({ etapa1, etapa2 }) {
   );
 }
 
-function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }) {
-  const nova = !meta;
-  const autorizado = podeAnalisarDevolutiva(meta,usuario);
-  const [nucleoId, setNucleoId] = useState(meta?.associacao_id || "");
-  const [municipioId, setMunicipioId] = useState((db.nucleos || []).find(n => n.id === meta?.associacao_id)?.municipioId || "");
-  const [chegada, setChegada] = useState(meta?.devolutiva?.chegada || diaCivilEvento(new Date()));
-  const [prazo, setPrazo] = useState(meta?.devolutiva?.prazo || "");
-  const [textoLivre, setTextoLivre] = useState(meta?.devolutiva?.textoOriginal || meta?.observacoes || "");
-  const [arquivosEtapa1, setArquivosEtapa1] = useState([]);
-  const [arquivosEtapa2, setArquivosEtapa2] = useState([]);
-  const [erro, setErro] = useState("");
-  const [carregando, setCarregando] = useState(false);
-  const [etapa1, setEtapa1] = useState(meta?.devolutiva?.analiseIA?.etapa1 || null);
-  const [etapa2, setEtapa2] = useState(meta?.devolutiva?.analiseIA?.etapa2 || null);
-  const [salvando, setSalvando] = useState(false);
-  // IA-M4: as exigências da IA podem ser corrigidas e só são gravadas depois de conferidas pela equipe.
-  const [conferido, setConferido] = useState(false);
-  const [edicaoItem, setEdicaoItem] = useState(null);
-  useEffect(() => { setConferido(false); setEdicaoItem(null); }, [etapa1]);
-  const alterarItensEtapa1 = (fn) => { setEtapa1((e) => editarItensEtapa1Devolutiva(e, fn(e?.itens || []))); setEtapa2(null); };
-  const concluirEdicaoItem = () => {
-    if (!edicaoItem.descricao.trim()) { setErro(ERRO_ITEM_DEVOLUTIVA_VAZIO); return; }
-    setErro("");
-    const item = { categoria: edicaoItem.categoria, descricao: edicaoItem.descricao.trim(), statusEsperado: edicaoItem.statusEsperado.trim() };
-    alterarItensEtapa1((itens) => itens.some((it) => it.id === edicaoItem.id) ? itens.map((it) => it.id === edicaoItem.id ? { ...it, ...item } : it) : [...itens, { ...item, id: edicaoItem.id }]);
-  };
-  const opcoesNucleo = (db.nucleos || []).filter(n => !nova || n.municipioId === municipioId).map((n) => [n.id, `${rotuloNucleo(db, n)}${n.nome ? `, ${n.nome}` : ""}${n.responsavel ? ` — ${n.responsavel}` : ""}`]).sort((a, b) => a[1].localeCompare(b[1], "pt-BR", { numeric: true, sensitivity: "base" }));
-
-  const validarArquivos = (lista, juntos = []) => {
-    const arr = Array.from(lista);
-    if (arr.length > MAX_LOTE_DEVOLUTIVA) { setErro(`Envie no máximo ${MAX_LOTE_DEVOLUTIVA} arquivos por vez.`); return null; }
-    const grande = arr.find((a) => a.size > MAX_ARQUIVO);
-    if (grande) { setErro(`"${grande.name}" passa do tamanho permitido.`); return null; }
-    const outroTipo = arr.find((a) => !arquivoDevolutivaAceito(a, EXTENSOES_ACEITAS.split(",")));
-    if (outroTipo) { setErro(`"${outroTipo.name}" não é PDF nem imagem.`); return null; }
-    // IA-M5: soma com o que vai junto na mesma análise (na etapa 2, a devolutiva original).
-    const aviso = avisoTamanhoArquivosIA([...arr, ...juntos], { nativos: TIPOS_NATIVOS_IA, maxEnvio: MAX_ENVIO_IA });
-    if (aviso?.bloqueia) { setErro(aviso.mensagem); return null; }
-    setErro(aviso ? aviso.mensagem : "");
-    return arr;
-  };
-
-  const rodarEtapa1 = async () => {
-    if (!autorizado || carregando || salvando) return;
-    if (!nucleoId || !municipioId || !(db.nucleos || []).some(n => n.id === nucleoId && n.municipioId === municipioId)) { setErro("Selecione Município e Núcleo antes de analisar."); return; }
-    setErro(""); setCarregando("etapa1");
-    try {
-      const originais = arquivosEtapa1.length ? arquivosEtapa1 : await carregarOriginais();
-      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "teor", arquivos: originais, texto: textoLivre }, () => analisarTeorDevolutivaIA(originais, textoLivre));
-      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
-      setEtapa1({ ...origemAnaliseDevolutiva("teor", resultado, usuario), resumo: resultado.resumo || "", itens: (resultado.itens || []).map((it) => ({ ...it, id: uid("iv") })), naoIdentificado: resultado.naoIdentificado || [], arquivosAnalisados: arquivosEtapa1.length ? arquivosEtapa1.map((a) => ({ nome: a.name })) : anexosOriginais().map(a=>({id:a.id,nome:a.nome,chave:a.chave})) });
-      setEtapa2(null);
-    } catch (e) { setErro(e.message); } finally { setCarregando(false); }
-  };
-
-  // Arquivos da devolutiva original: os escolhidos agora ou, numa meta já salva, os guardados com ela
-  const anexosOriginais = () => arquivosOriginaisDevolutiva(meta);
-  const carregarOriginais = async () => {
-    const anexos = anexosOriginais();
-    if (anexos.length > MAX_LOTE_DEVOLUTIVA) throw Error(`Selecione até ${MAX_LOTE_DEVOLUTIVA} arquivos originais para esta análise.`);
-    if (!anexos.length && meta?.devolutiva?.analiseIA?.etapa1?.arquivosAnalisados?.length) throw Error('O arquivo original não foi localizado. Anexe novamente a devolutiva original antes de analisar.');
-    const arquivos = await Promise.all(anexos.map(arquivoDoArmazenamento));
-    if (arquivos.some(a=>!a)) throw Error('Não foi possível carregar a devolutiva original. Reabra a meta ou anexe o original novamente.');
-    return arquivos;
-  };
-  const rodarEtapa2 = async () => {
-    if (!autorizado || carregando || salvando) return;
-    setErro(""); setCarregando("etapa2");
-    try {
-      let arquivosOriginais = arquivosEtapa1;
-      if (!arquivosOriginais.length && meta) arquivosOriginais = await carregarOriginais();
-      const textoOriginal = textoLivre.trim() || (arquivosOriginais.length ? "" : (meta?.observacoes || ""));
-      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "conferencia", arquivos: [...arquivosOriginais, ...arquivosEtapa2], grupos: [arquivosOriginais.length, arquivosEtapa2.length], texto: textoOriginal, itens: etapa1?.itens || [] }, () => analisarRespostaDevolutivaIA({ itensEtapa1: etapa1?.itens || [], arquivosOriginais, textoOriginal, arquivosResposta: arquivosEtapa2 }));
-      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
-      const itens = resultado.itens || [];
-      const pendencias = resultado.pendencias || [];
-      const pronto = prontoParaReenviarDevolutiva(resultado, etapa1?.itens || []);
-      setEtapa2({ ...origemAnaliseDevolutiva("conferencia", resultado, usuario), resumo: resultado.resumo || "", pronto, itens, pendencias, naoIdentificado: resultado.naoIdentificado || [], comOriginal: arquivosOriginais.length > 0 || !!textoOriginal, arquivosAnalisados: arquivosEtapa2.map((a) => ({ nome: a.name })) });
-    } catch (e) { setErro(e.message); } finally { setCarregando(false); }
-  };
-
-  const envio = useConfirmacaoEdicao(mutar, setToast);
-  const fechar = () => { if (!salvando && envio.fechar()) onFechar(); };
-
-  const podeSalvar = autorizado && !!municipioId && !!nucleoId && (!!etapa1 || arquivosEtapa1.length > 0 || !!textoLivre.trim()) && !salvando && !carregando && !envio.bloqueada;
-
-  const salvar = async () => {
-    if (!podeSalvar) return;
-    setSalvando(true); setErro("");
-    try {
-      let etapa1Salvar = etapa1, falhaIA = null;
-      if (!etapa1Salvar) {
-        // IA indisponível não cancela o salvamento: a devolutiva e os anexos são gravados e a análise fica pendente.
-        try {
-        const resultado = await analisarTeorDevolutivaIA(arquivosEtapa1.length ? arquivosEtapa1 : await carregarOriginais(), textoLivre);
-        etapa1Salvar = {...origemAnaliseDevolutiva("teor", resultado, usuario),resumo:resultado.resumo || "",itens:(resultado.itens || []).map(it => ({...it,id:uid("iv")})),naoIdentificado:resultado.naoIdentificado || []};
-        setEtapa1(etapa1Salvar);
-        } catch (e) { falhaIA = e; }
-        if (etapa1Salvar) { setErro("A IA listou as exigências da devolutiva. Confira, corrija se preciso e marque a conferência antes de salvar."); return; }
-      }
-      if (etapa1Salvar && !etapa1ConferidaDevolutiva(etapa1Salvar)) {
-        if (edicaoItem) { setErro("Conclua ou cancele a correção da exigência antes de salvar."); return; }
-        if (!conferido) { setErro("Confira as exigências listadas pela IA e marque a conferência antes de salvar."); return; }
-        etapa1Salvar = conferirEtapa1Devolutiva(etapa1Salvar, usuario);
-      }
-      const gravarLote = async (arquivos) => {
-        const anexos = [];
-        for (const a of arquivos) {
-          const base64 = await lerBase64(a);
-          const anexo = { id: uid("ar"), nome: a.name, tipo: a.type || "application/octet-stream", tamanho: a.size, chave: `${PREFIXO_ARQ_DEV}${uid("k")}`, por: usuario.nome, data: new Date().toISOString() };
-          await armazenamento.set(anexo.chave, `data:${anexo.tipo};base64,${base64}`);
-          anexos.push(anexo);
-        }
-        return anexos;
-      };
-      const anexosEtapa1 = await gravarLote(arquivosEtapa1);
-      const anexosEtapa2 = await gravarLote(arquivosEtapa2);
-      const nucleo = nucleoDe(db, nucleoId);
-      const devolutiva = {
-        origem: meta?.devolutiva?.origem || "Prefeitura",
-        ...meta?.devolutiva, chegada, prazo, textoOriginal: textoLivre.trim(),
-        analiseIA: {
-          ...(falhaIA ? marcarAnalisePendenteDevolutiva(null, falhaIA) : {}),
-          etapa1: etapa1Salvar ? { ...etapa1Salvar, arquivosAnalisados: anexosEtapa1.length ? anexosEtapa1.map((a) => ({ id:a.id, nome:a.nome, chave:a.chave })) : (etapa1Salvar.arquivosAnalisados || []) } : (meta?.devolutiva?.analiseIA?.etapa1 || null),
-          etapa2: etapa2 ? { ...etapa2, arquivosAnalisados: anexosEtapa2.length ? anexosEtapa2.map((a) => ({ id:a.id, nome:a.nome, chave:a.chave })) : (etapa2.arquivosAnalisados || []) } : null,
-        },
-      };
-      if (nova) {
-        const m = {
-          id: uid("mt"), erpId: null,
-          titulo: `Devolutiva - ${nucleo ? rotuloNucleo(db, nucleo) : "núcleo"} - ${dataBR(chegada)}`,
-          observacoes: textoLivre.trim(),
-          semana_inicio: semanaISO(), prazo: prazo || "", status: META_STATUS[0], setor: "",
-          associacao_tipo: "nucleo", associacao_id: nucleoId,
-          responsaveis: [], icone: "",
-          devolutiva,
-          criadoPor: usuario.id, nucleos: [nucleoId],
-          checklist: [], comentarios: [], historico: [],
-          arquivos: [...anexosEtapa1, ...anexosEtapa2],
-        };
-        await envio.executar((d) => {
-          d.metas.unshift(m);
-          registrarHistoricoMeta(d, m, "Devolutiva registrada", falhaIA ? `Registrada por ${usuario.nome}. Análise de IA pendente.` : `Análise de IA (etapa 1) gerada por ${usuario.nome}.`, usuario);
-          if (etapa2) registrarHistoricoMeta(d, m, "Análise de IA", "Etapa 2 (conferência do trabalho corrigido) gerada.", usuario);
-          return d;
-        }, "Devolutiva: análise de IA", { detalhe: m.titulo }, falhaIA ? `Devolutiva registrada.${AVISO_ANALISE_PENDENTE}` : "Devolutiva registrada com o relatório da IA.", onFechar);
-      } else {
-        await envio.executar((d) => {
-          const q = d.metas.find((x) => x.id === meta.id);
-          q.devolutiva = devolutiva;
-          q.arquivos = [...(q.arquivos || []), ...anexosEtapa1, ...anexosEtapa2];
-          registrarHistoricoMeta(d, q, "Análise de IA", etapa2 ? `Etapa 2 (conferência do trabalho corrigido) gerada por ${usuario.nome}: ${resumoEtapa2(etapa2).pronto ? "pronto para responder ao município" : `ainda falta ${resumoEtapa2(etapa2).pendentes || resumoEtapa2(etapa2).contagem.nao_corrigido || 0} ponto(s)`}.` : falhaIA ? "Devolutiva salva. Análise de IA pendente." : "Etapa 1 (teor da devolutiva) atualizada.", usuario);
-          return d;
-        }, "Devolutiva: análise de IA atualizada", { detalhe: meta.titulo }, falhaIA ? `Devolutiva salva.${AVISO_ANALISE_PENDENTE}` : "Relatório da IA atualizado.", onFechar);
-      }
-    } catch (e) { setErro(`Não foi possível salvar: ${e.message}`); } finally { setSalvando(false); }
-  };
-
-  return (
-    <Modal titulo={nova ? "Análise de Devolutivas" : `Análise de Devolutivas — ${meta.titulo}`} largura={720} onFechar={fechar}
-      rodape={<><button className="btn" onClick={fechar}>Voltar</button><button className="btn btn-primario" disabled={!podeSalvar} onClick={salvar}>{salvando ? <Loader2 size={16} className="girando" /> : null}Salvar</button></>}>
-      <EstadoConfirmacaoEdicao envio={envio} />
-      <fieldset disabled={salvando || envio.bloqueada} style={{border:0,margin:0,padding:0,minWidth:0}}>
-      <div className="card" style={{ padding: 14, marginBottom: 14 }}>
-        <h3 style={{ fontSize: 15, margin: "0 0 10px" }}>1. Devolutiva recebida</h3>
-        {nova ? (
-          <div style={{ marginBottom: 10 }}>
-            <BuscaItem id="admun" rotulo="Município (obrigatório)" mostrarTodos itens={(db.municipios || []).map(m => [m.id,m.nome])} valor={municipioId} onEscolher={id => {setMunicipioId(id);setNucleoId("");}} placeholder="Selecione o município" />
-            <BuscaItem id="adnu" mostrarTodos ajuda="Todos os núcleos cadastrados e não arquivados, mesmo sem metas." rotulo="Núcleo (obrigatório)" itens={opcoesNucleo} valor={nucleoId} onEscolher={setNucleoId} placeholder="Buscar por município, remessa ou núcleo" />
-          </div>
-        ) : (
-          <div className="ajuda" style={{ marginBottom: 10 }}>Núcleo: <strong>{nucleoDe(db, nucleoId) ? rotuloNucleo(db, nucleoDe(db, nucleoId)) : "—"}</strong></div>
-        )}
-        <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <div><label className="rot" htmlFor="adch">Data de chegada</label><input id="adch" disabled={!gerenciaMetas(usuario)} type="date" className="inp" value={chegada} onChange={(e) => setChegada(e.target.value)} /></div>
-          <div><label className="rot" htmlFor="adpz">Prazo final (opcional)</label><input id="adpz" disabled={!gerenciaMetas(usuario)} type="date" className="inp" value={prazo} onChange={(e) => setPrazo(e.target.value)} /></div>
-        </div>
-        <label className="rot" htmlFor="adarq" style={{ marginTop: 10 }}>Arquivos da devolutiva (PDF ou imagem)</label>
-        <input id="adarq" disabled={!!carregando||salvando} type="file" className="inp" multiple accept={EXTENSOES_ACEITAS} onChange={(e) => { const arr = validarArquivos(e.target.files); if (arr) {setArquivosEtapa1(arr);setEtapa1(null);setEtapa2(null);} }} />
-        <label className="rot" htmlFor="adtxt" style={{ marginTop: 10 }}>Ou cole o texto da devolutiva (opcional)</label>
-        <textarea id="adtxt" disabled={!!carregando||salvando} className="inp" rows={3} value={textoLivre} onChange={(e) => {setTextoLivre(e.target.value);setEtapa1(null);setEtapa2(null);}} placeholder="Cole aqui o texto recebido, se não houver arquivo digital" />
-        <button className="btn btn-sm btn-primario" style={{ marginTop: 10 }} disabled={!autorizado || !!carregando || salvando} onClick={rodarEtapa1}>{carregando === "etapa1" ? <Loader2 size={14} className="girando" /> : <Sparkles size={14} />}Analisar teor da devolutiva</button>
-
-        {etapa1 && (
-          <div style={{ marginTop: 14, borderTop: "1px solid var(--line2)", paddingTop: 10 }}>
-            <p style={{ margin: "0 0 8px" }}>{etapa1.resumo}</p>
-            {etapa1.itens.map((it) => edicaoItem?.id === it.id ? null : (
-              <div key={it.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Tag tipo="neutra">{CATEGORIAS_ANALISE_DEVOLUTIVA[it.categoria] || it.categoria}</Tag>
-                  {autorizado && !edicaoItem && <span className="flex gap-2" style={{ marginLeft: "auto" }}>
-                    <button type="button" className="btn btn-sm" aria-label={`Corrigir exigência: ${it.descricao}`} onClick={() => setEdicaoItem({ id: it.id, categoria: it.categoria, descricao: it.descricao || "", statusEsperado: it.statusEsperado || "" })}><Pencil size={13} />Corrigir</button>
-                    <button type="button" className="btn btn-sm" aria-label={`Remover exigência: ${it.descricao}`} onClick={() => alterarItensEtapa1((itens) => itens.filter((x) => x.id !== it.id))}><Trash2 size={13} />Remover</button>
-                  </span>}
-                </div>
-                <div style={{ marginTop: 4 }}>{it.descricao}</div>
-                {it.statusEsperado && <div className="ajuda" style={{ margin: "2px 0 0" }}>Esperado: {it.statusEsperado}</div>}
-              </div>
-            ))}
-            {edicaoItem && (
-              <div style={{ padding: "8px 0", borderTop: "1px solid var(--line2)" }}>
-                <label className="rot" htmlFor="adedcat">Categoria</label>
-                <select id="adedcat" className="inp" value={edicaoItem.categoria} onChange={(e) => setEdicaoItem((x) => ({ ...x, categoria: e.target.value }))}>{Object.entries(CATEGORIAS_ANALISE_DEVOLUTIVA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-                <label className="rot" htmlFor="adeddesc" style={{ marginTop: 8 }}>O que o município pediu</label>
-                <textarea id="adeddesc" className="inp" rows={2} value={edicaoItem.descricao} onChange={(e) => setEdicaoItem((x) => ({ ...x, descricao: e.target.value }))} />
-                <label className="rot" htmlFor="adedesp" style={{ marginTop: 8 }}>O que deve constar depois de corrigido (opcional)</label>
-                <textarea id="adedesp" className="inp" rows={2} value={edicaoItem.statusEsperado} onChange={(e) => setEdicaoItem((x) => ({ ...x, statusEsperado: e.target.value }))} />
-                <div className="flex gap-2" style={{ marginTop: 8 }}><button type="button" className="btn btn-sm" onClick={() => setEdicaoItem(null)}>Cancelar</button><button type="button" className="btn btn-sm btn-primario" onClick={concluirEdicaoItem}><Check size={13} />Concluir correção</button></div>
-              </div>
-            )}
-            {autorizado && !edicaoItem && <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setEdicaoItem({ id: uid("iv"), categoria: "outro", descricao: "", statusEsperado: "" })}><Plus size={13} />Incluir exigência</button>}
-            {etapa1ConferidaDevolutiva(etapa1)
-              ? <p className="ajuda" style={{ margin: "10px 0 0" }}>Exigências conferidas{etapa1.conferencia.por ? ` por ${etapa1.conferencia.por}` : ""} em {dataHoraBR(etapa1.conferencia.em)}.</p>
-              : autorizado && <label className="flex items-start gap-2" style={{ marginTop: 10, fontSize: 13.5 }}><input type="checkbox" checked={conferido} disabled={!!edicaoItem} onChange={(e) => setConferido(e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, accentColor: "#0F5F5B" }} /><span>Conferi as exigências listadas com a devolutiva original. Só depois disso elas são gravadas na meta.</span></label>}
-            {!!etapa1.naoIdentificado?.length && (
-              <div className="msg-erro" style={{ marginTop: 10 }}>
-                <strong>A IA não conseguiu identificar com segurança (revisar manualmente):</strong>
-                <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{etapa1.naoIdentificado.map((t, i) => <li key={i}>{t}</li>)}</ul>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {(
-        <div className="card" style={{ padding: 14 }}>
-          <h3 style={{ fontSize: 15, margin: "0 0 4px" }}>2. Anexar e conferir o material corrigido</h3>
-          <p className="ajuda" style={{ margin: "0 0 10px" }}>Anexe as plantas, memoriais e documentos já corrigidos. A mesma IA compara a devolutiva original com o material novo, confere item por item e lista o que ainda falta antes de responder ao município.{meta && !arquivosEtapa1.length ? ` A devolutiva original guardada com a meta (${anexosOriginais().length} arquivo(s)) vai junto.` : ""}</p>
-          {!etapa1 && <p role="status" className="ajuda">Você já pode selecionar o material corrigido. Primeiro conclua a análise da devolutiva na etapa 1 para liberar a comparação.</p>}
-          <label className="rot" htmlFor="adarq2">Arquivos do trabalho corrigido (PDF ou imagem)</label>
-          <input id="adarq2" disabled={!!carregando||salvando} type="file" className="inp" multiple accept={EXTENSOES_ACEITAS} onChange={(e) => { const arr = validarArquivos(e.target.files, arquivosEtapa1.length ? arquivosEtapa1 : anexosOriginais()); if (arr) {setArquivosEtapa2(arr);setEtapa2(null);} }} />
-          <button className="btn btn-sm btn-primario" style={{ marginTop: 10 }} disabled={!autorizado || !!carregando || salvando || !etapa1 || !arquivosEtapa2.length} onClick={rodarEtapa2}>{carregando === "etapa2" ? <Loader2 size={14} className="girando" /> : <Sparkles size={14} />}{etapa2 ? "Conferir de novo" : "Conferir se ainda falta algo"}</button>
-
-        </div>
-      )}
-
-      <section className="card" style={{padding:14,marginTop:14}}>
-        <h3 style={{fontSize:15,margin:"0 0 8px"}}>3. Relatório da comparação</h3>
-        {etapa2 ? <RelatorioEtapa2 etapa1={etapa1} etapa2={etapa2}/> : <p className="ajuda">Após conferir o material corrigido, o relatório aparece aqui, indicando o que foi atendido, o que ainda falta e o que a IA não conseguiu verificar.</p>}
-        <p className="ajuda">Clique em Salvar para guardar a análise na meta. Depois, abra “Ver relatório da IA” para consultá-la novamente.</p>
-      </section>
-      {erro && <div className="msg-erro" style={{ marginTop: 12 }}>{erro}</div>}
-      </fieldset>
-    </Modal>
-  );
-}
-
 /* ---------------- documentos comerciais ---------------- */
 const MODALIDADES_VENDA = ["À vista", "Entrada e parcelas", ENTRADA_PARCELADA, "Parcelado sem entrada", "Isento (REURB-S)", "Custeado pela prefeitura"];
 const REAJUSTES = ["Sem reajuste", "IPCA anual", "IGP-M anual", "INPC anual"];
 const condicoesVazias = () => ({ modalidade: "Entrada e parcelas", valorTotal: "", entrada: "", entradaTipo: "valor", entradaPercentual: "", parcelas: "", valorParcela: "", diaVencimento: "10", primeiroVencimento: "", reajuste: "Sem reajuste", observacoes: "" });
-const condicoesDoCliente = (db, p) => {
-  const n = nucleoDe(db, p.nucleoId);
-  if (condicaoVendaRegistrada(p)) return { ...condicaoVendaRegistrada(p), origem: "cliente" };
-  if (condicaoVendaRegistrada(n)) return { ...condicaoVendaRegistrada(n), origem: "nucleo" };
-  return null;
-};
 // Valor em reais a partir do texto digitado ("2.400,00")
 const reais = (v, ler = numeroDinheiro) => {
   const n = ler(v);
   return Number.isFinite(n) ? n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "____________";
-};
-const porExtensoReais = (v) => {
-  const n = numeroDinheiro(v);
-  return Number.isFinite(n) ? reaisPorExtenso(n) || `${n.toFixed(2).replace(".", ",")} reais` : "";
 };
 function resumoCondicoes(c) {
   if (!c) return "Sem condição definida";
@@ -9219,119 +4670,6 @@ function textoPagamento(c) {
   return `${texto}${reaj}`;
 }
 
-const DOCS_COMERCIAIS = [
-  { id: "contrato", nome: "Contrato de prestação de serviços", precisa: ["nome", "cpf", "endereco", "condicoes"] },
-  { id: "procuracao", nome: "Procuração", precisa: ["nome", "cpf", "endereco", "procurador"] },
-  { id: "requerimento", nome: "Requerimento de REURB", precisa: ["nome", "cpf", "endereco", "nucleo"] },
-  { id: "dec_estado_civil", nome: "Declaração de estado civil", precisa: ["nome", "cpf"] },
-  { id: "dec_renda", nome: "Declaração de renda", precisa: ["nome", "cpf", "renda"] },
-  { id: "termo_veracidade", nome: "Termo de responsabilidade pela veracidade das informações", precisa: ["nome", "cpf", "nucleo"] },
-  { id: "dec_endereco", nome: "Declaração de residência", precisa: ["nome", "cpf", "endereco"] },
-  { id: "dec_posse", nome: "Declaração de posse mansa e pacífica", precisa: ["nome", "cpf", "endereco"] },
-  { id: "distrato", nome: "Distrato do contrato", precisa: ["nome", "cpf", "distrato"] },
-];
-// Itens do termo de compromisso (Integrado: comp_energia, comp_ligacaoenergia, comp_agua, comp_ligacaoagua, comp_esgoto, comp_drenagem, comp_risco, comp_app)
-const ITENS_COMPROMISSO = [
-  { id: "energia", nome: "Instalação da rede de energia elétrica" }, { id: "ligacaoEnergia", nome: "Ligação de energia na unidade" },
-  { id: "agua", nome: "Instalação da rede de água" }, { id: "ligacaoAgua", nome: "Ligação de água na unidade" },
-  { id: "esgoto", nome: "Esgotamento sanitário" }, { id: "drenagem", nome: "Drenagem pluvial" },
-  { id: "risco", nome: "Eliminação ou mitigação da área de risco" }, { id: "app", nome: "Recuperação da área de preservação permanente" },
-];
-const compromissoVazio = () => ({ itens: {}, prazos: {}, observacao: "", atualizadoEm: "", por: "" });
-const distratoVazio = () => ({ tipo: "devolucao", dataContrato: "", valorMulta: "", vencimentoMulta: "", formaMulta: "", data: new Date().toISOString().slice(0, 10), motivo: "", valorDevolucao: "", parcelas: "", valorParcela: "", diaVencimento: "10", formaDevolucao: "pix", pixTipo: "", pixChave: "", comarca: "", por: "", registradoEm: "" });
-function textoDevolucao(dt) { return textoAcertoDistrato(dt,reais,porExtensoReais,numeroDinheiro); }
-function textoCompromissos(c, remessaPrazos) {
-  const itens = ITENS_COMPROMISSO.filter((i) => c?.itens?.[i.id]);
-  if (!itens.length) return "Nenhum compromisso de infraestrutura assumido para esta unidade.";
-  return itens.map((i) => { const prazo = c.prazos?.[i.id] || remessaPrazos?.[i.id]; return `${i.nome}${prazo ? `, no prazo de ${prazo} dias` : ""}`; }).join("; ") + ".";
-}
-// Declarações sugeridas conforme a situação de cada morador
-function documentosSugeridos(db, p) {
-  const sugestoes = { contrato: "Base do serviço com o morador", procuracao: "Para a Integral representar o morador na prefeitura e no cartório", requerimento: "Pedido formal de regularização" };
-  if (["Casado(a)", "União estável", "Separado(a)", "Divorciado(a)", "Viúvo(a)"].includes(p.social?.estadoCivil || p.requerente?.estadoCivil)) sugestoes.dec_estado_civil = "O estado civil declarado precisa de comprovação";
-  if (p.social?.modalidade === "REURB-S" || !preenchido(p.social?.rendaFamiliar)) sugestoes.dec_renda = "Necessária para enquadrar em REURB-S";
-  if (!p.docs?.some((d) => d.tipo === "comp_residencia" && d.status === "validado")) sugestoes.dec_endereco = "Sem comprovante de residência validado";
-  if (!p.docs?.some((d) => d.tipo === "comp_posse" && d.status === "validado")) sugestoes.dec_posse = "Sem documento de posse validado";
-  return sugestoes;
-}
-const enderecoLinha = (e) => `${e?.logradouro || "____________"}${e?.numero ? `, nº ${e.numero}` : ""}${e?.complemento ? `, ${e.complemento}` : ""}${e?.bairro ? `, bairro ${e.bairro}` : ""}${e?.localidade ? `, ${e.localidade}` : ""}`;
-function tempoDesde(iso) {
-  if (!iso) return "";
-  const a = idade(iso);
-  if (a === null) return "";
-  if (a >= 1) return `${a} ${a === 1 ? "ano" : "anos"}`;
-  const meses = Math.max(1, Math.round((Date.now() - new Date(`${iso}T12:00:00`).getTime()) / (30 * 864e5)));
-  return `${meses} ${meses === 1 ? "mês" : "meses"}`;
-}
-function dadosDocumento(db, p, usuario) {
-  const n = nucleoDe(db, p.nucleoId);
-  const m = municipioDe(db, p.municipioId);
-  const c = condicoesDoCliente(db, p);
-  const un = unidadesDe(p);
-  const hoje = new Date();
-  return {
-    elaboracao: empresaDoMunicipio(db, p.municipioId),
-    remessa: remessaDe(db,p.remessaId)?.titulo || (remessaDe(db,p.remessaId) ? `Remessa ${remessaDe(db,p.remessaId).numero}` : "____________"),
-    enderecoImovelContrato: `${enderecoLinha(temValor(p.enderecoImovel) ? p.enderecoImovel : p.endereco)}, ${m ? `${m.nome}/${m.uf}` : "____________"}${(p.enderecoImovel?.cep || p.endereco?.cep) ? `, CEP ${p.enderecoImovel?.cep || p.endereco?.cep}` : ""}`,
-    nome: p.requerente.nome || "____________", cpf: (ehPJ(p.requerente) ? fmtCNPJ(p.requerente.cnpj) : fmtCPF(p.requerente.cpf)) || "____________",
-    tipoDocumento: ehPJ(p.requerente) ? "CNPJ" : "CPF",
-    rg: p.requerente.rg || "____________", nacionalidade: p.requerente.nacionalidade || "brasileiro(a)", sexo: p.requerente.sexo || "",
-    estadoCivil: flexionarGenero(p.social?.estadoCivil || p.requerente?.estadoCivil || "____________", p.requerente.sexo),
-    profissao: p.requerente.profissao || "____________", telefone: p.requerente.telefone || "____________",
-    conjugeBeneficiario: p.conjuge?.beneficiario !== "nao",
-    conjuge: temConjuge(p) ? p.conjuge?.nome || "" : "", cpfConjuge: temConjuge(p) ? fmtCPF(p.conjuge?.cpf || "") || "" : "", // mesma conferência da qualificação: cônjuge de cadastro antigo não entra
-    endereco: enderecoLinha(p.endereco),
-    enderecoImovel: temValor(p.enderecoImovel) ? enderecoLinha(p.enderecoImovel) : enderecoLinha(p.endereco),
-    historicoPosse: p.imovel?.historicoPosse || "____________",
-    qualificacaoCompleta: gerarQualificacao(p, "completa", true).texto,
-    requerentes: [p.requerente.nome, ...(p.corequerentes || []).filter((c) => c.beneficiario !== "nao").map((c) => c.pessoa?.nome)].filter(Boolean).join(", ") || "____________",
-    assinantes: assinantesDocumento(p, { fmtCPF, fmtCNPJ }),
-    dataContrato: p.distrato?.dataContrato ? dataBR(p.distrato.dataContrato) : "____________", // informada no distrato; o último download do contrato não é a data de assinatura
-    motivo_distrato: p.distrato?.motivo || "____________", devolucao: textoDevolucao(p.distrato), comarca_distrato: p.distrato?.comarca || m?.comarca?.trim() || (m ? m.nome : "____________"), comarca: m?.comarca?.trim() || "",
-    qualificacaoCompromisso: p.qualificacaoRequerente?.quali_compromisso || "",
-    compromissos: textoCompromissos(p.compromisso, n?.prazosCompromisso), observacao_compromisso: p.compromisso?.observacao || "",
-    municipio: m ? `${m.nome}/${m.uf}` : "____________", cep: p.endereco?.cep || "",
-    nucleo: n ? nomeNucleo(n) : "____________", codigo: p.codigo, unidades: codigosUnidades(p).join(", "),
-    area: un[0]?.area || p.imovel?.area || "____________", listaUnidades: un.map((u, i) => ({ codigo: codigosUnidades(p)[i], area: u.area || "" })), tipoPosse: p.imovel?.tipoPosse || "posse",
-    tempoPosse: p.imovel?.tempoPosse || p.extras?.tempo_posse || tempoDesde(p.imovel?.aquisicao) || "____________",
-    renda: preenchido(p.social?.rendaFamiliar) ? reais(p.social.rendaFamiliar, parseNum) : "____________",
-    modalidade: p.social?.modalidade || "REURB-S",
-    condicoes: c, pagamento: textoPagamento(c),
-    dataExtenso: `${m ? m.nome : "____________"}, ${hoje.getDate()} de ${MESES[hoje.getMonth()]} de ${hoje.getFullYear()}`,
-    emitidoPor: usuario.nome,
-  };
-}
-function dadosDeclaranteComercial(d, op) {
-  const x=op.pessoa, pj=ehPJ(x), cpf=pj?fmtCNPJ(x.cnpj):fmtCPF(x.cpf);
-  const tipoDocumento=pj?"CNPJ":"CPF";
-  const rep=op.representante;
-  const firma=rep ? {nome:rep.nome,cpf:fmtCPF(rep.cpf),tipoDocumento:"CPF",papel:"Representante"} : {nome:x.nome,cpf,tipoDocumento};
-  const identificacao=cpf?`${tipoDocumento} nº ${cpf}`:"sem CPF informado";
-  const qual=[x.nome,pj?"pessoa jurídica":x.nacionalidade,op.estadoCivil,x.profissao,identificacao,x.rg?`RG nº ${x.rg}`:"",
-    rep?.nome?`neste ato representado(a) por ${rep.nome}${firma.cpf?`, CPF nº ${firma.cpf}`:""}`:""].filter(Boolean).join(", ");
-  return {...d,nome:x.nome,cpf,tipoDocumento,rg:x.rg||"",nacionalidade:x.nacionalidade||"",sexo:x.sexo||"",estadoCivil:flexionarGenero(op.estadoCivil,x.sexo),
-    profissao:x.profissao||"",telefone:x.telefone||"",qualificacaoCompleta:qual,conjuge:"",cpfConjuge:"",conjugeBeneficiario:false,
-    requerentes:x.nome,assinantes:[[firma.nome,firma.cpf]],firmaDeclarante:firma};
-}
-function faltandoPara(doc, d, p, declarante) {
-  const falta = [];
-  if(documentoPorDeclarante(doc.id)){
-    if(!declarante)falta.push("declarante no cadastro");
-    else falta.push(...declarante.falta);
-  }else{
-    if (doc.precisa.includes("nome") && !preenchido(p.requerente.nome)) falta.push("nome do requerente");
-    if (doc.precisa.includes("cpf") && !(!ehPJ(p.requerente) && cpfDispensado(p.requerente)) && !preenchido(ehPJ(p.requerente) ? p.requerente.cnpj : p.requerente.cpf)) falta.push(ehPJ(p.requerente) ? "CNPJ" : "CPF");
-  }
-  if (doc.precisa.includes("endereco") && !preenchido(p.endereco?.logradouro)) falta.push("endereço");
-  if (doc.precisa.includes("nucleo") && !p.nucleoId) falta.push("núcleo");
-  if (doc.precisa.includes("condicoes") && (!d.condicoes || (d.condicoes.modalidade === ENTRADA_PARCELADA && validarCondicoesVenda(d.condicoes)))) falta.push("forma de pagamento");
-  if (doc.precisa.includes("renda") && !preenchido(p.social?.rendaFamiliar)) falta.push("renda familiar");
-  if (doc.precisa.includes("procurador") && !(d.advogados || []).length) falta.push("representante cadastrado em Configurações");
-  if (doc.precisa.includes("distrato") && !p.distrato?.registradoEm) falta.push("distrato registrado na seção acima");
-  else if (doc.precisa.includes("distrato") && !p.distrato?.dataContrato) falta.push("data de assinatura do contrato no distrato");
-  if (documentoComBloqueio(doc.id)) return unirPendencias(pendenciasDocumento(doc.id, p, { condicoes: d.condicoes, qualificacao: d.qualificacaoCompleta }), falta);
-  return falta;
-}
 const paragrafo = (t) => `<p style="text-align:justify;margin:0 0 10px">${t}</p>`;
 // Modelos padrão. O texto usa marcadores entre chaves, trocados pelos dados do cliente na hora de gerar.
 const MODELOS_DOC = {
@@ -9421,23 +4759,6 @@ const MODELOS_DOC = {
 {{assinatura_todos}}`,
   },
 };
-const MARCADORES_DOC = [
-  ["qualificacao", "Qualificação completa do morador"], ["nome", "Nome"], ["cpf", "CPF"], ["rg", "RG"],
-  ["nacionalidade", "Nacionalidade"], ["estadoCivil", "Estado civil"], ["profissao", "Profissão"], ["telefone", "Telefone"],
-  ["conjuge", "Nome do cônjuge"], ["cpfConjuge", "CPF do cônjuge"], ["trecho_conjuge", "Trecho com o cônjuge, quando houver"],
-  ["endereco", "Endereço"], ["cep", "CEP"], ["trecho_cep", "Trecho com o CEP, quando houver"], ["municipio", "Município e UF"],
-  ["nucleo", "Núcleo"], ["codigo", "Código do cliente"], ["unidades", "Códigos das unidades"], ["area", "Área"],
-  ["tipoPosse", "Tipo de posse"], ["tempoPosse", "Tempo de posse"], ["renda", "Renda familiar"], ["modalidade", "Modalidade da REURB"],
-  ["remessa", "Remessa do processo"], ["contratada", "Qualificação da empresa"], ["enderecoImovelContrato", "Endereço completo do imóvel"], ["unidadesContrato", "Cláusula 1.2: unidades, áreas e endereço do imóvel"],
-  ["precoContrato", "Preço do contrato"], ["reajusteContrato", "Reajuste do contrato"], ["faturamentoContrato", "Faturamento"], ["pagamentoContrato", "Pagamento e ajuste da última parcela"], ["cobrancaContrato", "Itens 5.2 a 5.5: boleto, mora e rescisão por atraso (some no contrato gratuito)"], ["valorAlteracaoContrato", "30% do valor global"], ["assinatura_contrato", "Assinaturas das partes e testemunhas"],
-  ["pagamento", "Texto da forma de pagamento"], ["observacoes_pagamento", "Observações do contrato"],
-  ["procuradores", "Representantes escolhidos na procuração"], ["dataExtenso", "Cidade e data por extenso"],
-  ["assinatura", "Bloco de assinatura do morador"], ["assinatura_com_conjuge", "Bloco de assinatura com o cônjuge"],
-  ["enderecoImovel", "Endereço do imóvel em regularização"], ["historicoPosse", "Histórico da posse"], ["dataContrato", "Data do contrato assinado"],
-  ["motivo_distrato", "Motivo do distrato"], ["devolucao", "Texto da devolução de valores do distrato"], ["comarca_distrato", "Comarca do distrato"], ["comarca", "Comarca cadastrada no município"], ["foroContrato", "Foro do contrato: comarca do município ou da própria cidade"],
-  ["compromissos", "Lista dos compromissos assumidos, com prazos"], ["observacao_compromisso", "Observação do termo de compromisso"],
-  ["requerentes", "Nomes de todos os requerentes da unidade"], ["assinatura_todos", "Bloco de assinatura de todos os requerentes e cônjuges"],
-];
 // Representantes da empresa que recebem a procuração
 const ADVOGADOS_PADRAO = [];
 const qualificacaoAdvogado = (a) => flexionarGenero([
@@ -9551,309 +4872,6 @@ function FormaDeVenda({ titulo, nota, valor, pode, onSalvar, rodape, bloqueada =
   );
 }
 
-// Distrato: quando o morador desiste ou a Integral precisa encerrar o contrato. Fica no comercial e gera o documento pelo modelo.
-function SecaoDistrato({ db, p, usuario, pode, mutar, setToast, onGerar }) {
-  const [f, setF] = useState(() => ({ ...distratoVazio(), ...(p.distrato || {}) }));
-  const [abrir, setAbrir] = useState(!!p.distrato?.registradoEm);
-  useEffect(() => { setF({ ...distratoVazio(), ...(p.distrato || {}) }); }, [JSON.stringify(p.distrato)]); // eslint-disable-line
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const registrado = !!p.distrato?.registradoEm;
-  const sujo = JSON.stringify(f) !== JSON.stringify({ ...distratoVazio(), ...(p.distrato || {}) });
-  const log = { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId };
-  const calcular = () => { const total = numeroDinheiro(f.valorDevolucao) || 0; const qtd = parseInt(f.parcelas, 10) || 0; if (qtd > 0) set("valorParcela", (total / qtd).toFixed(2).replace(".", ",")); };
-  const salvar = () => {
-    const erroDistrato=validarDistrato(f,numeroDinheiro);if(erroDistrato){setToast(erroDistrato);return;}
-    const novo = { ...f, motivo: f.motivo.trim(), por: usuario.nome, registradoEm: p.distrato?.registradoEm || new Date().toISOString() };
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.distrato = novo; return d; }, registrado ? "Distrato alterado" : "Distrato registrado", { ...log, detalhe: `${p.codigo}: ${novo.motivo.slice(0, 60)}${tipoDistrato(novo)==="multa" ? `, multa de ${reais(novo.valorMulta)} a pagar à empresa` : tipoDistrato(novo)==="sem_acerto" ? ", sem multa e sem devolução" : numeroDinheiro(novo.valorDevolucao) > 0 ? `, devolução de ${reais(novo.valorDevolucao)}` : ""}` });
-    setToast("Distrato guardado neste aparelho e aguardando sincronização. Após confirmar o envio, gere o documento.");
-  };
-  const desfazer = () => {
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.distrato = null; return d; }, "Distrato desfeito", { ...log, detalhe: p.codigo });
-    setAbrir(false); setToast("Distrato removido.");
-  };
-  const gerado = (p.documentosGerados || []).filter((g) => g.tipo === "distrato").slice(-1)[0];
-  if (!abrir) {
-    return (
-      <Secao titulo="Distrato" nota="Use quando o morador quiser sair ou quando a Integral precisar encerrar o contrato. O sistema gera o distrato pelo modelo de Configurações." acao={pode && ativo(p) ? <button className="btn btn-sm" onClick={() => setAbrir(true)}><FileText size={13} />Registrar distrato</button> : null}>
-        <p className="ajuda" style={{ margin: 0 }}>Nenhum distrato registrado para {p.codigo}.</p>
-      </Secao>
-    );
-  }
-  return (
-    <Secao titulo="Distrato" nota="Data de assinatura do contrato, motivo, tipo de acerto e comarca entram no documento. Depois de assinado, altere a situação do morador para Cancelado com o mesmo motivo."
-      acao={registrado ? <Tag tipo="bloq">Registrado em {dataBR(p.distrato.registradoEm)} por {p.distrato.por}</Tag> : <Tag tipo="pend">Em preenchimento</Tag>}>
-      <div data-edicao-pendente={sujo} className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
-        <div><label className="rot" htmlFor="dt-data-contrato">Data de assinatura do contrato</label><input id="dt-data-contrato" type="date" className="inp" value={f.dataContrato} disabled={!pode} onChange={(e) => set("dataContrato", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="dt-data">Data</label><input id="dt-data" type="date" className="inp" value={f.data} disabled={!pode} onChange={(e) => set("data", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="dt-com">Comarca</label><input id="dt-com" className="inp" value={f.comarca} disabled={!pode} onChange={(e) => set("comarca", e.target.value)} placeholder={municipioDe(db, p.municipioId)?.comarca?.trim() || municipioDe(db, p.municipioId)?.nome || "Comarca do foro"} /></div>
-        <div><label className="rot" htmlFor="dt-tipo">Tipo de distrato</label><select id="dt-tipo" className="inp" value={tipoDistrato(f)} disabled={!pode} onChange={e=>set("tipo",e.target.value)}><option value="devolucao">Distrato com devolução</option><option value="multa">Distrato com multa</option><option value="sem_acerto">Distrato sem multa e sem devolução</option></select></div>
-        {tipoDistrato(f)==="multa"&&<><div><label className="rot" htmlFor="dt-multa">Multa a pagar à empresa (R$)</label><input id="dt-multa" className="inp" inputMode="decimal" value={f.valorMulta} disabled={!pode} onChange={e=>set("valorMulta",e.target.value)}/></div><div><label className="rot" htmlFor="dt-venc-multa">Vencimento da multa</label><input id="dt-venc-multa" className="inp" type="date" value={f.vencimentoMulta} disabled={!pode} onChange={e=>set("vencimentoMulta",e.target.value)}/></div><div><label className="rot" htmlFor="dt-forma-multa">Forma de pagamento da multa</label><input id="dt-forma-multa" className="inp" value={f.formaMulta} disabled={!pode} onChange={e=>set("formaMulta",e.target.value)} placeholder="Ex.: PIX à empresa"/></div></>}
-        {tipoDistrato(f)==="devolucao"&&<><div><label className="rot" htmlFor="dt-val">Valor a devolver (R$)</label><input id="dt-val" className="inp" inputMode="decimal" value={f.valorDevolucao} disabled={!pode} onChange={(e) => set("valorDevolucao", e.target.value)} onBlur={calcular} /></div>
-        <div><label className="rot" htmlFor="dt-par">Parcelas</label><input id="dt-par" className="inp" inputMode="numeric" value={f.parcelas} disabled={!pode} onChange={(e) => set("parcelas", e.target.value)} onBlur={calcular} /></div>
-        <div><label className="rot" htmlFor="dt-vp">Valor da parcela (R$)</label><input id="dt-vp" className="inp" inputMode="decimal" value={f.valorParcela} disabled={!pode} onChange={(e) => set("valorParcela", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="dt-dia">Dia de vencimento</label><input id="dt-dia" className="inp" inputMode="numeric" value={f.diaVencimento} disabled={!pode} onChange={(e) => set("diaVencimento", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="dt-forma">Forma de devolução</label><select id="dt-forma" className="inp" value={f.formaDevolucao} disabled={!pode} onChange={(e) => set("formaDevolucao", e.target.value)}><option value="pix">PIX</option><option value="carne">Carnê</option></select></div>
-        {f.formaDevolucao === "pix" && <div><label className="rot" htmlFor="dt-pt">Tipo da chave PIX</label><select id="dt-pt" className="inp" value={f.pixTipo} disabled={!pode} onChange={(e) => set("pixTipo", e.target.value)}><option value="">Escolha</option>{["CPF", "CNPJ", "E-mail", "Telefone", "Aleatória"].map((x) => <option key={x}>{x}</option>)}</select></div>}
-        {f.formaDevolucao === "pix" && <div><label className="rot" htmlFor="dt-pk">Chave PIX</label><input id="dt-pk" className="inp" value={f.pixChave} disabled={!pode} onChange={(e) => set("pixChave", e.target.value)} /></div>}</>}
-
-      </div>
-      <label className="rot" htmlFor="dt-mot" style={{ marginTop: 12 }}>Motivo do distrato</label>
-      <textarea id="dt-mot" className="inp" rows={3} value={f.motivo} disabled={!pode} onChange={(e) => set("motivo", e.target.value)} placeholder="Por que o contrato está sendo encerrado. Entra no documento." />
-      <div className="faixa-especifica" style={{ marginTop: 12 }}>
-        <span className="ajuda" style={{ margin: 0 }}>{textoDevolucao(f)}</span>
-        <span className="flex flex-wrap gap-2">
-          {pode && <button className="btn btn-primario" disabled={!sujo && registrado} onClick={salvar}><Check size={15} />{registrado ? "Salvar alterações" : "Registrar distrato"}</button>}
-          {registrado && <button className="btn" onClick={onGerar}><FileText size={15} />Gerar documento</button>}
-          {pode && registrado && <button className="btn btn-perigo" onClick={desfazer}>Desfazer distrato</button>}
-          {!registrado && <button className="btn" onClick={() => setAbrir(false)}>Cancelar</button>}
-        </span>
-      </div>
-      {gerado && <div className="ajuda" style={{ marginTop: 8 }}>Documento gerado em {dataHoraBR(gerado.data)} por {gerado.por}.</div>}
-    </Secao>
-  );
-}
-
-// Termo de compromisso: fica na etapa Projeto do morador. Marca os compromissos de infraestrutura e gera o termo pelo modelo, sem depender de IA.
-function TermoCompromisso({ db, p, usuario, podeEditar, mutar, setToast }) {
-  const bloqueio = p.etapa < 4 ? "Disponível quando o morador chegar à etapa Projeto." : !p.qualificacaoRequerente?.quali_compromisso?.trim() ? "Preencha a qualificação de compromisso no cadastro do morador." : "";
-  const [f, setF] = useState(() => ({ ...compromissoVazio(), ...(p.compromisso || {}) }));
-  const [previa, setPrevia] = useState(null);
-  const [gerandoArquivo,setGerandoArquivo]=useState(false);
-  useEffect(() => { setF({ ...compromissoVazio(), ...(p.compromisso || {}) }); }, [JSON.stringify(p.compromisso)]); // eslint-disable-line
-  const timbrado = useTimbrado(db, p.municipioId);
-  const n = nucleoDe(db, p.nucleoId);
-  const sujo = JSON.stringify(f) !== JSON.stringify({ ...compromissoVazio(), ...(p.compromisso || {}) });
-  const log = { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId };
-  const alternar = (id) => setF((x) => ({ ...x, itens: { ...x.itens, [id]: !x.itens?.[id] } }));
-  const prazo = (id, v) => setF((x) => ({ ...x, prazos: { ...x.prazos, [id]: so(v).slice(0, 4) } }));
-  const salvar = () => {
-    const novo = { ...f, atualizadoEm: new Date().toISOString(), por: usuario.nome };
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.compromisso = novo; return d; }, "Compromissos da unidade definidos", { ...log, detalhe: `${p.codigo}: ${ITENS_COMPROMISSO.filter((i) => novo.itens[i.id]).map((i) => i.nome).join(", ") || "nenhum"}` });
-    setToast("Compromissos salvos.");
-  };
-  const gerar = () => {
-    if (bloqueio) { setToast(bloqueio); return; }
-    const dados = dadosDocumento(db, { ...p, compromisso: f }, usuario);
-    const html = montarDocumentoComercial("termo_compromisso", dados, db, {});
-    setPrevia(html);
-  };
-  const baixar = async (formato) => {
-    if(gerandoArquivo)return;
-    setGerandoArquivo(true);
-    try {
-    const doc = MODELOS_DOC.termo_compromisso;
-    await baixarDocumentoCliente(previa,`${doc.nome} ${p.codigo}`,timbrado,`${p.codigo}-termo-compromisso`,formato);
-    const ident = await identificacaoDocumento({ html: previa, modelo: corpoDoModelo(db, "termo_compromisso"), proprio: !!db.modelosDoc?.termo_compromisso });
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); if (sujo) q.compromisso = { ...f, atualizadoEm: new Date().toISOString(), por: usuario.nome }; q.documentosGerados = [...(q.documentosGerados || []), { id: uid("dg"), tipo: "termo_compromisso", formato: formato === "pdf" ? "pdf" : "docx", nome: doc.nome, por: usuario.nome, data: new Date().toISOString(), timbrado: timbrado.temTimbre, condicoes: ITENS_COMPROMISSO.filter((i) => f.itens?.[i.id]).length + " compromisso(s)", ...ident }]; return d; },
-      "Termo de compromisso gerado", { ...log, detalhe: `${p.codigo}` });
-    setToast("Termo de compromisso baixado.");
-    } catch(e){setToast(`Não foi possível gerar o documento: ${e.message}`);} finally{setGerandoArquivo(false);}
-  };
-  const marcados = ITENS_COMPROMISSO.filter((i) => f.itens?.[i.id]).length;
-  return (
-    <div style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 12 }}>
-      <div className="flex items-center justify-between gap-2"><strong style={{ color: "var(--titulo)" }}>Termo de compromisso</strong><Tag tipo={marcados ? "neutra" : "pend"}>{marcados ? `${marcados} compromisso(s)` : "nenhum marcado"}</Tag></div>
-      <p className="ajuda" style={{ margin: "2px 0 8px" }}>Marque o que o beneficiário se compromete a fazer e o prazo em dias. O termo sai com a qualificação de todos os requerentes.{n?.prazosCompromisso ? " Prazos em branco usam os padrões do núcleo." : ""}</p>
-      {ITENS_COMPROMISSO.map((i) => (
-        <div key={i.id} className="flex items-center gap-2" style={{ padding: "4px 0" }}>
-          <input type="checkbox" id={`tc-${i.id}`} checked={!!f.itens?.[i.id]} disabled={!podeEditar} onChange={() => alternar(i.id)} style={{ width: 16, height: 16, accentColor: "#0F5F5B", flex: "none" }} />
-          <label htmlFor={`tc-${i.id}`} style={{ flex: 1, fontSize: 13.5 }}>{i.nome}</label>
-          {f.itens?.[i.id] && <input className="inp" style={{ width: 82, padding: "4px 8px" }} inputMode="numeric" placeholder="dias" value={f.prazos?.[i.id] || ""} disabled={!podeEditar} onChange={(e) => prazo(i.id, e.target.value)} aria-label={`Prazo em dias para ${i.nome}`} />}
-        </div>
-      ))}
-      <textarea className="inp" rows={2} style={{ marginTop: 8 }} value={f.observacao} disabled={!podeEditar} onChange={(e) => setF((x) => ({ ...x, observacao: e.target.value }))} placeholder="Observação que entra no termo (opcional)" aria-label="Observação do termo" />
-      <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
-        {podeEditar && <button className="btn btn-sm" disabled={!sujo} onClick={salvar}><Check size={14} />Salvar</button>}
-        <button className="btn btn-sm btn-primario" disabled={!!bloqueio} onClick={gerar}><FileText size={14} />Gerar termo</button>
-      </div>
-      {bloqueio && <p role="status" className="ajuda">{bloqueio}</p>}
-      {previa && (
-        <Modal titulo="Termo de compromisso" largura={920} onFechar={() => setPrevia(null)}
-          rodape={<><button className="btn" onClick={() => setPrevia(null)}>Fechar</button><button className="btn" disabled={gerandoArquivo || !acaoPermitida(usuario,"documentos","exportar")} onClick={() => baixar("docx")}><Download size={15} />Baixar Word</button><button className="btn btn-primario" disabled={gerandoArquivo || !acaoPermitida(usuario,"documentos","exportar")} onClick={() => baixar("pdf")}><Download size={15} />{gerandoArquivo ? "Gerando…" : "Baixar PDF"}</button></>}>
-          {lacunasDoDocumento(previa).tracos > 0 && <div style={{ marginBottom: 10 }}><Tag tipo="pend"><AlertTriangle size={12} />{lacunasDoDocumento(previa).tracos} campo(s) em branco no texto</Tag></div>}
-          <PreviaDocumento html={previa} titulo="Termo de compromisso" timbrado={timbrado} />
-        </Modal>
-      )}
-    </div>
-  );
-}
-
-function AbaComercialNucleo({ db, n, usuario, mutar, setToast }) {
-  const perm = permissoes(usuario);
-  const pode = perm.diretor || perm.setor === "comercial";
-  const ativos = db.processos.filter((p) => p.nucleoId === n.id && ativo(p));
-  const proprios = ativos.filter((p) => condicaoVendaRegistrada(p));
-  const envio = useConfirmacaoEdicao(mutar, setToast);
-  return (
-    <div className="flex flex-col gap-3">
-      <FormaDeVenda titulo="Forma de venda do núcleo" pode={pode} bloqueada={envio.bloqueada}
-        nota="Vale para todos os moradores deste núcleo. Cada morador pode ter uma condição diferente, e o contrato dele muda junto."
-        valor={condicaoVendaRegistrada(n)} onSalvar={(f) => {
-          envio.executar((d) => { const q = d.nucleos.find((x) => x.id === n.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
-            "Forma de venda do núcleo definida", { nucleoId: n.id, remessaId: n.remessaId || undefined, municipioId: n.municipioId, detalhe: `${n.codigo}: ${resumoCondicoes(f)}` },
-            "Forma de venda salva. Gravação confirmada. Os contratos passam a sair com ela.");
-        }}
-        rodape={<><EstadoConfirmacaoEdicao envio={envio} /><p className="ajuda" style={{ marginTop: 10 }}>{condicaoVendaRegistrada(n) ? `Definida por ${condicaoVendaRegistrada(n).por} em ${dataBR(condicaoVendaRegistrada(n).atualizadoEm)}. ${ativos.length - proprios.length} de ${ativos.length} moradores seguem esta regra.` : "Ainda não definida. Sem ela o contrato sai com os campos de pagamento em branco."}</p></>} />
-      {proprios.length > 0 && (
-        <Secao titulo={`Moradores com condição própria (${proprios.length})`} nota="Estes não seguem a regra do núcleo.">
-          {proprios.map((p, i) => (
-            <div key={p.id} className="flex flex-wrap items-center justify-between gap-2" style={{ padding: "9px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
-              <span><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong> {p.requerente.nome}</span>
-              <span className="ajuda" style={{ margin: 0 }}>{resumoCondicoes(condicaoVendaRegistrada(p))}</span>
-            </div>
-          ))}
-        </Secao>
-      )}
-    </div>
-  );
-}
-
-function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
-  const perm = permissoes(usuario);
-  const pode = (perm.diretor || perm.setor === "comercial") && ativo(p);
-  const n = nucleoDe(db, p.nucleoId);
-  const condicoes = condicoesDoCliente(db, p);
-  const dados = { ...dadosDocumento(db, p, usuario), advogados: (db.advogados || []).filter((a) => a.ativo !== false) };
-  const sugeridos = documentosSugeridos(db, p);
-  const [previa, setPrevia] = useState(null);
-  const [gerandoArquivo,setGerandoArquivo]=useState(false);
-  const [confirmarProprio, setConfirmarProprio] = useState(false);
-  const envioForma = useConfirmacaoEdicao(mutar, setToast);
-  const [escolherProc, setEscolherProc] = useState(null);
-  const [escolhaDeclarante,setEscolhaDeclarante] = useState({});
-  const timbrado = useTimbrado(db, p.municipioId);
-  const declarantes = doc=>opcoesDeclaracao(p,doc.id);
-  const declaranteAtual = (doc, lista=declarantes(doc)) => {
-    const escolhido=escolhaDeclarante[p.id]?.[doc.id];
-    return lista.find(x=>x.id===(escolhido||"requerente"));
-  };
-  const gerar = (doc, procuradoresEscolhidos, declarante) => {
-    const lista = (procuradoresEscolhidos || []).map((id) => (db.advogados || []).find((a) => a.id === id)).filter(Boolean);
-    const texto = lista.length ? lista.map(qualificacaoAdvogado).join("; ") : "";
-    const falta=faltandoPara(doc,dados,p,declarante);
-    if(falta.length){setToast(`Falta preencher: ${falta.join(", ")}.`);return;}
-    const html = montarDocumentoComercial(doc.id, declarante?dadosDeclaranteComercial(dados,declarante):dados, db, { procuradores: texto });
-    setPrevia({ doc, html, processoId:p.id, declarante:declarante?.pessoa?.nome, procuradores: lista.map((a) => a.nome) });
-  };
-  const abrirDoc = (doc, declarante) => {
-    if (doc.id === "procuracao") { setEscolherProc({ doc, ids: (db.advogados || []).filter((a) => a.ativo !== false).map((a) => a.id).slice(0, 1) }); return; }
-    gerar(doc,undefined,declarante);
-  };
-  const baixar = async (doc, html, formato) => {
-    if(gerandoArquivo||previa?.processoId!==p.id)return;
-    setGerandoArquivo(true);
-    try {
-    const sufixo=previa.declarante?`-${normalizar(previa.declarante).replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55)}`:"";
-    const nomeArq = `${p.codigo}-${doc.id}${sufixo}`;
-    await baixarDocumentoCliente(html,`${doc.nome} ${p.codigo}`,timbrado,nomeArq,formato);
-    const ident = await identificacaoDocumento({ html, modelo: corpoDoModelo(db, doc.id), proprio: !!db.modelosDoc?.[doc.id] });
-    mutar((d) => {
-      const q = d.processos.find((x) => x.id === p.id);
-      q.documentosGerados = [...(q.documentosGerados || []), { id: uid("dg"), tipo: doc.id, formato: formato === "pdf" ? "pdf" : "docx", nome: doc.nome, por: usuario.nome, data: new Date().toISOString(), timbrado: timbrado.temTimbre, condicoes: doc.id === "contrato" ? resumoCondicoes(condicoes) : doc.id === "procuracao" && previa?.procuradores?.length ? `para ${previa.procuradores.join(", ")}` : previa?.declarante ? `Declarante: ${previa.declarante}` : "", ...ident }];
-      return d;
-    }, "Documento comercial gerado", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${doc.nome}${doc.id === "contrato" ? `, ${resumoCondicoes(condicoes)}` : ""}` });
-    setToast(`${doc.nome} baixado.`);
-    } catch(e){setToast(`Não foi possível gerar o documento: ${e.message}`);} finally{setGerandoArquivo(false);}
-  };
-  const gerados = p.documentosGerados || [];
-  return (
-    <div className="flex flex-col gap-3">
-      <FormaDeVenda titulo={condicaoVendaRegistrada(p) ? "Forma de pagamento deste morador" : "Forma de pagamento"} pode={pode && !!condicaoVendaRegistrada(p)} bloqueada={envioForma.bloqueada}
-        nota={condicaoVendaRegistrada(p) ? "Esta condição vale só para este morador. O contrato é gerado com ela." : condicaoVendaRegistrada(n) ? `Seguindo a regra do núcleo ${n.codigo}. O contrato sai com esta condição.` : "Nenhuma condição definida no núcleo. Defina no núcleo ou crie uma só para este morador."}
-        valor={condicoes} onSalvar={(f) => {
-          envioForma.executar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
-            "Forma de pagamento do morador alterada", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${resumoCondicoes(f)}` },
-            "Forma de pagamento salva. Gravação confirmada. O contrato já sai com ela.");
-        }}
-        rodape={(<>
-          <EstadoConfirmacaoEdicao envio={envioForma} />
-          <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 10 }}>
-            {condicaoVendaRegistrada(p) ? <Tag tipo="ok">Condição própria</Tag> : <Tag>Regra do núcleo</Tag>}
-            {pode && !condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => { const restricao = erroRestricoesCondicoes(condicoes || condicoesVazias()); if (restricao) { setToast(`${restricao} Corrija a forma de pagamento do núcleo antes de copiá-la.`); return; } mutar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, condicoes || condicoesVazias(), { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; }, "Forma de pagamento própria criada", { processoId: p.id, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}: passou a ter condição própria` }); setToast("Agora dá para alterar só para este morador."); }}><Pencil size={13} />Alterar só para este morador</button>}
-            {pode && condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => setConfirmarProprio(true)}><Undo2 size={13} />{p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada" : "Voltar à regra do núcleo"}</button>}
-            {n && <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => ir({ pag: "nucleo", id: n.id, aba: "comercial" })}>Ver a regra do núcleo</button>}
-          </div>
-        </>)} />
-
-      <Secao titulo="Termo de compromisso"><TermoCompromisso db={db} p={p} usuario={usuario} podeEditar={(perm.diretor || perm.setor === "projeto") && ativo(p) && p.etapa >= 4} mutar={mutar} setToast={setToast} /></Secao>
-      <SecaoDistrato db={db} p={p} usuario={usuario} pode={perm.diretor || perm.setor === "comercial"} mutar={mutar} setToast={setToast} onGerar={() => abrirDoc(DOCS_COMERCIAIS.find((d) => d.id === "distrato"))} />
-      <Secao titulo="Documentos" nota="Baixe em Word ou PDF, com os dados do cadastro e a forma de pagamento em vigor. Se a condição mudar, o documento sai atualizado."
-        acao={<Tag tipo={timbrado.temTimbre ? "ok" : "pend"}>{timbrado.temTimbre ? <><Check size={12} />Com papel timbrado</> : "Sem papel timbrado"}</Tag>}>
-        <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))" }}>
-          {DOCS_COMERCIAIS.map((doc) => {
-            const opcoes=declarantes(doc), declarante=declaranteAtual(doc,opcoes);
-            const falta = faltandoPara(doc, dados, p,declarante);
-            const sugerido = sugeridos[doc.id];
-            const jaGerado = gerados.filter((g) => g.tipo === doc.id).slice(-1)[0];
-            return (
-              <div key={doc.id} className="card" style={{ padding: 14 }}>
-                <div className="flex items-start justify-between gap-2">
-                  <strong style={{ color: "var(--titulo)" }}>{doc.nome}</strong>
-                  {sugerido ? <Tag tipo="pend">Sugerido</Tag> : <Tag>Opcional</Tag>}
-                </div>
-                <div className="ajuda" style={{ margin: "3px 0 8px" }}>{sugerido || "Gere quando for necessário."}</div>
-                {opcoes.length>0 && <label className="rot" style={{display:"block",marginBottom:8}}>Declarante
-                  <select className="inp" aria-label={`Declarante para ${doc.nome}`} value={declarante?.id||""}
-                    onChange={e=>{const id=e.target.value;setEscolhaDeclarante(x=>({...x,[p.id]:{...x[p.id],[doc.id]:id}}));}}>
-                    <option value="" disabled>Selecione o declarante</option>
-                    {opcoes.map(x=><option key={x.id} value={x.id}>{x.rotulo}: {x.pessoa.nome}</option>)}
-                  </select>
-                </label>}
-                {falta.length > 0 ? <div style={{ fontSize: 13, color: "var(--warning)" }}>Falta preencher: {falta.join(", ")}.</div> : (
-                  <button className="btn btn-sm btn-primario" onClick={() => abrirDoc(doc,declarante)}><FileText size={13} />Ver e baixar</button>
-                )}
-                {jaGerado && <div className="ajuda" style={{ margin: "8px 0 0" }}>Último: {dataBR(jaGerado.data)}, por {jaGerado.por}{jaGerado.condicoes ? `, ${jaGerado.condicoes}` : ""}</div>}
-              </div>
-            );
-          })}
-        </div>
-      </Secao>
-
-      {gerados.length > 0 && (
-        <Secao titulo={`Histórico de documentos (${gerados.length})`}>
-          {[...gerados].reverse().map((g, i) => (
-            <div key={g.id} className="flex flex-wrap items-center justify-between gap-2" style={{ padding: "8px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
-              <span><strong style={{ fontWeight: 650 }}>{g.nome}</strong>{g.condicoes ? <span className="ajuda" style={{ display: "block", margin: 0 }}>{g.condicoes}</span> : null}{g.codigo ? <span className="ajuda" style={{ display: "block", margin: 0 }}>{textoIdentificacao(g)}</span> : null}</span>
-              <span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(g.data)}, por {g.por}</span>
-            </div>
-          ))}
-        </Secao>
-      )}
-
-      {escolherProc && (
-        <Modal titulo="Quem representa a Integral nesta procuração" onFechar={() => setEscolherProc(null)}
-          rodape={<><button className="btn" onClick={() => setEscolherProc(null)}>Voltar</button><button className="btn btn-primario" disabled={!escolherProc.ids.length} onClick={() => { gerar(escolherProc.doc, escolherProc.ids); setEscolherProc(null); }}>Gerar procuração</button></>}>
-          <p style={{ margin: "0 0 12px", color: "var(--muted)" }}>A qualificação de quem você escolher entra no texto. Dá para marcar mais de um.</p>
-          {!(db.advogados || []).filter((a) => a.ativo !== false).length && <Aviso>Nenhum representante cadastrado. Peça à Diretoria para cadastrar em Configurações, aba Modelos e representantes.</Aviso>}
-          <div className="flex flex-col gap-2">
-            {(db.advogados || []).filter((a) => a.ativo !== false).map((a) => (
-              <label key={a.id} className="opcao-representante">
-                <input type="checkbox" checked={escolherProc.ids.includes(a.id)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }}
-                  onChange={() => setEscolherProc((x) => ({ ...x, ids: x.ids.includes(a.id) ? x.ids.filter((y) => y !== a.id) : [...x.ids, a.id] }))} />
-                <span><strong style={{ color: "var(--titulo)" }}>{a.nome}</strong><span className="ajuda" style={{ display: "block", margin: 0 }}>{qualificacaoAdvogado(a)}</span></span>
-              </label>
-            ))}
-          </div>
-        </Modal>
-      )}
-      {previa?.processoId===p.id && (
-        <Modal titulo={previa.doc.nome} largura={920} onFechar={() => setPrevia(null)}
-          rodape={<><button className="btn" onClick={() => setPrevia(null)}>Fechar</button><button className="btn" disabled={gerandoArquivo || !acaoPermitida(usuario,"documentos","exportar")} onClick={() => baixar(previa.doc, previa.html, "docx")}><Download size={15} />Baixar Word</button><button className="btn btn-primario" disabled={gerandoArquivo || !acaoPermitida(usuario,"documentos","exportar")} onClick={() => baixar(previa.doc, previa.html, "pdf")}><Download size={15} />{gerandoArquivo ? "Gerando…" : "Baixar PDF"}</button></>}>
-          {previa.doc.id === "procuracao" && previa.procuradores?.length > 0 && <div style={{ marginBottom: 10 }}><Tag tipo="neutra">Representantes: {previa.procuradores.join(", ")}</Tag></div>}
-          {previa.declarante && <div style={{ marginBottom: 10 }}><Tag tipo="neutra">Declarante: {previa.declarante}</Tag></div>}
-          {lacunasDoDocumento(previa.html).tracos > 0 && <div style={{ marginBottom: 10 }}><Tag tipo="pend"><AlertTriangle size={12} />{lacunasDoDocumento(previa.html).tracos} campo(s) em branco no texto</Tag></div>}
-          {previa.doc.id === "contrato" && <div style={{ marginBottom: 10 }}><Tag tipo="neutra">{resumoCondicoes(condicoes)}</Tag> <span className="ajuda" style={{ margin: 0 }}>{condicaoVendaRegistrada(p) ? "condição própria deste morador" : `regra do núcleo ${n?.codigo || ""}`}</span></div>}
-          <PreviaDocumento html={previa.html} titulo={previa.doc.nome} timbrado={timbrado} />
-        </Modal>
-      )}
-      {confirmarProprio && <ModalConfirmar titulo={p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada?" : "Voltar à regra do núcleo?"} texto={p.planoEntradaParcelada && p.comercial ? "O contrato volta a usar a condição anterior do morador. Não altera os dados do Financeiro." : `A condição própria deste morador será apagada e ele volta a seguir ${n ? `a regra do ${n.codigo}` : "a regra do núcleo"}. O contrato muda junto.`} rotuloBotao={p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada" : "Voltar à regra"} onFechar={() => setConfirmarProprio(false)} onConfirmar={() => {
-        mutar((d) => { const q = d.processos.find((x) => x.id === p.id); if(q.planoEntradaParcelada)q.planoEntradaParcelada=null;else q.comercial=null; return d; }, "Morador voltou à forma de pagamento do núcleo", { processoId: p.id, nucleoId: p.nucleoId || undefined, detalhe: p.codigo });
-        setConfirmarProprio(false); setToast(p.planoEntradaParcelada && p.comercial ? "Voltou à condição anterior, sem mudar o Financeiro." : "Voltou a seguir a regra do núcleo.");
-      }} />}
-    </div>
-  );
-}
-
 /* ---------------- presença e janela do chat ---------------- */
 const MINUTOS_ONLINE = 5;
 const estaOnline = (u) => !!u && u.online === true && (!u.ultimaAtividade || Date.now() - new Date(u.ultimaAtividade).getTime() < MINUTOS_ONLINE * 60000);
@@ -9947,68 +4965,6 @@ function JanelaChat({ db, usuario, conversaId, minimizada, onMinimizar, onFechar
   );
 }
 
-function ComercialEmCampoNucleo({ db, n, usuario, comercial, ir, setToast }) {
-  const pk = (comercial?.pacotes || {})[n.remessaId] || null;
-  const doNucleo = db.processos.filter((p) => p.nucleoId === n.id);
-  const clientes = pk ? [...(pk.novos || []), ...pk.clientes].filter((c) => c.id.startsWith("novo_") || doNucleo.some((p) => p.id === c.id)) : [];
-  const comAlgo = clientes.filter((c) => (c.pendencias || []).some((x) => !x.feito) || (c.extras || []).some((x) => !x.validadoEm) || (c.fotos || []).some((f) => !f.enviada) || c.alterado);
-  const pendentes = clientes.reduce((soma, c) => soma + (c.pendencias || []).filter((x) => !x.feito).length, 0);
-  const aValidar = clientes.reduce((soma, c) => soma + (c.extras || []).filter((x) => !x.validadoEm).length, 0);
-  const fotos = clientes.reduce((soma, c) => soma + (c.fotos || []).filter((f) => !f.enviada).length, 0);
-  const marcar = (c, item) => {
-    comercial.salvarCliente(pk.remessaId, c.id, { pendencias: (c.pendencias || []).map((y) => (y.id === item.id ? { ...y, feito: !y.feito, feitoEm: y.feito ? "" : new Date().toISOString() } : y)) });
-    if (!item.feito) setToast(`"${item.titulo}" marcado como feito.`);
-  };
-  return (
-    <Secao titulo="Comercial em campo" nota="O que a equipe registrou na visita, neste aparelho. As pendências ficam marcadas até alguém concluir."
-      acao={<button className="btn btn-sm" onClick={() => ir({ pag: "campoOffline", aba: "comercial" })}><Users size={13} />Abrir campo offline</button>}>
-      {!pk && <p className="ajuda" style={{ margin: 0 }}>A remessa deste núcleo ainda não foi pré-carregada no comercial deste aparelho.</p>}
-      {pk && (
-        <>
-          <div className="flex flex-wrap gap-2" style={{ marginBottom: 12 }}>
-            <Tag tipo={pendentes ? "pend" : "ok"}>{pendentes ? <AlertCircle size={12} /> : <Check size={12} />}{pendentes} ação(ões) pendente(s)</Tag>
-            <Tag tipo={aValidar ? "pend" : "ok"}>{aValidar} campo(s) a validar</Tag>
-            <Tag tipo={fotos ? "pend" : "ok"}>{fotos} foto(s) no aparelho</Tag>
-            <span className="ajuda" style={{ margin: 0, alignSelf: "center" }}>{pk.remessa.nome}, pré-carregada em {dataBR(pk.baixadoEm)} por {pk.baixadoPor}</span>
-          </div>
-          {!comAlgo.length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma visita com pendência neste núcleo.</p>}
-          {comAlgo.map((c, i) => {
-            const abertos = (c.pendencias || []).filter((x) => !x.feito);
-            return (
-              <div key={c.id} style={{ padding: "12px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
-                <div className="flex flex-wrap items-center gap-2">
-                  {abertos.length > 0 && <span className="sinal-pendente" title={`${abertos.length} ação(ões) pendente(s)`} aria-label="pendente">!</span>}
-                  <strong style={{ color: "var(--titulo)" }}>{c.codigo}</strong>
-                  <span>{c.nome || "Sem nome"}</span>
-                  {c.id.startsWith("novo_") && <Tag tipo="neutra">Criado em campo</Tag>}
-                  {(c.fotos || []).filter((f) => !f.enviada).length > 0 && <Tag tipo="pend"><Camera size={12} />{(c.fotos || []).filter((f) => !f.enviada).length}</Tag>}
-                  {(c.extras || []).filter((x) => !x.validadoEm).length > 0 && <Tag tipo="pend">{(c.extras || []).filter((x) => !x.validadoEm).length} a validar</Tag>}
-                  <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => ir({ pag: "campoOffline", aba: "comercial" })}>Abrir ficha</button>
-                </div>
-                {c.anotacao && <p className="obs-modal" style={{ marginTop: 8 }}>{c.anotacao}</p>}
-                {(c.pendencias || []).length > 0 && (
-                  <div style={{ marginTop: 8 }}>
-                    {(c.pendencias || []).map((x) => (
-                      <label key={x.id} className="linha-pendencia">
-                        <input type="checkbox" checked={!!x.feito} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} onChange={() => marcar(c, x)} />
-                        <span style={{ flex: 1, textDecoration: x.feito ? "line-through" : "none", color: x.feito ? "var(--muted)" : "var(--text)" }}>{x.titulo}</span>
-                        {x.feito ? <Tag tipo="ok"><Check size={11} />feito</Tag> : <span className="sinal-pendente pequeno" aria-hidden="true">!</span>}
-                      </label>
-                    ))}
-                  </div>
-                )}
-                {(c.extras || []).filter((x) => !x.validadoEm).length > 0 && (
-                  <div className="ajuda" style={{ margin: "6px 0 0" }}>Anotado em campo, aguardando validação: {(c.extras || []).filter((x) => !x.validadoEm).map((x) => `${x.rotulo} (${x.valor})`).join("; ")}</div>
-                )}
-              </div>
-            );
-          })}
-        </>
-      )}
-    </Secao>
-  );
-}
-
 /* ---------------- papel timbrado ---------------- */
 const CHAVE_TIMBRE = "integracao-timbrado-v1-";
 // O modelo incluído fica pronto imediatamente, inclusive para exportação offline.
@@ -10041,17 +4997,6 @@ function useTimbrado(db, municipioId) {
   return { ...config, empresa:empresaDoMunicipio(db || {},municipioId), imagens, temTimbre: config.ativo !== false && !!(imagens.cabecalho || imagens.rodape) };
 }
 
-const TEMAS = [
-  ["claro", "Claro", "Fundo claro, o padrão da Integral"],
-  ["escuro", "Escuro", "Turquesa escuro no lugar do branco, texto claro"],
-];
-const CORES_CHAT_PADRAO = { fundo: "", meu: "", outro: "", textoMeu: "", textoOutro: "" };
-const PALETAS_CHAT = [
-  { nome: "Padrão", cores: { fundo: "", meu: "", outro: "", textoMeu: "", textoOutro: "" } },
-  { nome: "Turquesa", cores: { fundo: "#F2FAF9", meu: "#147A74", outro: "#DDF0EE", textoMeu: "#FFFFFF", textoOutro: "#18302E" } },
-  { nome: "Areia", cores: { fundo: "#FAF7F1", meu: "#8A6A2F", outro: "#F0E7D5", textoMeu: "#FFFFFF", textoOutro: "#2C2416" } },
-  { nome: "Noite", cores: { fundo: "#0E2523", meu: "#2FB3A8", outro: "#17403C", textoMeu: "#07201E", textoOutro: "#E8F3F1" } },
-];
 // As cores escolhidas entram como uma folha de estilo, para valerem em todo o sistema
 function cssDoTema(tema, escopo = ".rb") {
   const c = tema?.chat || {};
@@ -10078,195 +5023,6 @@ const FUNCAO_POR_TIPO_ERP = {
   Comercial: "Analista", Topografia: "Técnico", Projetos: "Analista", "Pós-protocolo": "Analista",
   "Jurídico": "Advogado", Financeiro: "Analista", Marketing: "Analista", Administrativo: "Assistente",
 };
-async function lerTabelaERP(tabela, campos, filtro = "") {
-  return lerTabelaCompartilhada(tabela, campos, filtro);
-}
-
-// Separa "Ibirama 2 (Dalbérgia) - NUI03" em remessa e núcleo
-function separarNomeERP(nome, municipio) {
-  const bruto = String(nome || "").trim();
-  const partes = bruto.split(/\s+[-–]\s+/);
-  const cabeca = partes[0] || bruto;
-  const cauda = partes.slice(1).join(" - ");
-  const numero = /(\d{1,2})\s*(\(|$)/.exec(cabeca.replace(new RegExp(`^${municipio}\\s*`, "i"), ""));
-  const apelido = /\(([^)]+)\)/.exec(cabeca);
-  return {
-    remessaNumero: numero ? parseInt(numero[1], 10) : 1,
-    remessaTitulo: apelido ? apelido[1] : "",
-    nucleoCodigo: (cauda || cabeca).replace(/\s+/g, " ").trim(),
-    original: bruto,
-  };
-}
-async function montarPreviaERP(db, usuario) {
-  const [perfis, prefixos, kanban, andamentos, observacoes, historico] = await Promise.all([
-    lerTabelaERP("profiles", "id,nome,email,tipo,setor,ativo"),
-    lerTabelaERP("fin_receb_municipios", "nome,uf,prefixo"),
-    lerTabelaERP("processos_kanban", "id,municipio,estado,nucleo,etapa_atual,ativo,prioridade,pendencia,responsavel_id,etapa_iniciada_em,sla_prazo,excluido_erp,observacao_interna"),
-    lerTabelaERP("processos_kanban_andamentos", "processo_id,status,status_operacional,descricao_cliente,observacao_interna,previsao,data_atualizacao,origem,crm_andamento_id,created_at").catch(() => []),
-    lerTabelaERP("processos_kanban_observacoes", "processo_id,autor_nome,autor_setor,texto,created_at").catch(() => []),
-    lerTabelaERP("processos_kanban_historico", "processo_id,etapa_anterior,etapa_nova,alterado_por,observacao,created_at").catch(() => []),
-  ]);
-  // Agrupa por processo do kanban: cada núcleo do Integração recebe os seus
-  const porProcesso = (lista) => lista.reduce((m, x) => { (m[x.processo_id] = m[x.processo_id] || []).push(x); return m; }, {});
-  const andPorProc = porProcesso(andamentos);
-  const obsPorProc = porProcesso(observacoes);
-  const histPorProc = porProcesso(historico);
-  const novo = clone(db);
-  const agora = new Date().toISOString();
-
-  // Usuários
-  const porPerfil = {};
-  novo.usuarios = perfis.filter((p) => p.nome).map((p) => {
-    const id = uid("u");
-    porPerfil[p.id] = { id, nome: p.nome };
-    return {
-      id, nome: p.nome, email: p.email || "", setor: setorDoPerfilERP(p, SETOR_POR_TIPO_ERP), setorERP: p.setor || "",
-      funcao: FUNCAO_POR_TIPO_ERP[p.tipo] || "Analista", ativo: p.ativo !== false, origem: "ERP", tipoERP: p.tipo,
-      erpRef: p.id, online: false, ultimaAtividade: "", agendaPessoal: [], calendarioOculto: [],
-    };
-  });
-  const eu = novo.usuarios.find((u) => normalizar(u.nome).includes(normalizar(usuario.nome).split(" ")[0])) || novo.usuarios.find((u) => u.setor === "diretoria") || novo.usuarios[0];
-  if (eu) { eu.online = true; eu.ultimaAtividade = agora; }
-
-  // Municípios, remessas e núcleos
-  const prefixoDe = {};
-  prefixos.forEach((p) => { if (p.prefixo) prefixoDe[normalizar(p.nome)] = p.prefixo; });
-  const usados = new Set(Object.values(prefixoDe));
-  const municipios = []; const nucleos = [];
-  const mapaMunicipio = {};
-  kanban.filter((k) => !k.excluido_erp && k.municipio && k.nucleo).forEach((k) => {
-    const chaveM = `${normalizar(k.municipio)}_${k.estado || "SC"}`;
-    let m = mapaMunicipio[chaveM];
-    if (!m) {
-      const prefixo = prefixoDe[normalizar(k.municipio)] || gerarPrefixo(k.municipio, usados);
-      usados.add(prefixo);
-      m = { id: uid("m"), nome: k.municipio, uf: k.estado || "SC", prefixo, origem: ["ERP"], criado: agora.slice(0, 10) };
-      mapaMunicipio[chaveM] = m; municipios.push(m);
-    }
-    const info = separarNomeERP(k.nucleo, k.municipio);
-    const etapaKanban = ETAPAS_PROCESSO.includes(k.etapa_atual) ? k.etapa_atual : "Comercial";
-    const etapaReurb = { Comercial: 0, "Coleta Documental": 0, "Análise Documental": 0, Topografia: 1, Projetos: 2, Protocolo: 3, Andamento: 3, "Concluído": TOTAL_NUCLEO }[etapaKanban] ?? 0;
-    nucleos.push({
-      id: uid("n"), municipioId: m.id, remessaId: null, codigo: info.nucleoCodigo || `NUI${pad2(nucleos.length + 1)}`, nome: info.original !== info.nucleoCodigo ? info.original : "",
-      etapa: etapaReurb, campos: {}, checks: {}, analiseMatricula: "", ambiental: "", risco: "",
-      responsavel: porPerfil[k.responsavel_id]?.nome || "", criterio: { salarioMinimo: "1518,00", rendaMaxima: "5" },
-      origem: ["ERP"], externo: { erp: info.original, kanbanId: k.id },
-      prioridade: k.prioridade || "Normal", pendencia: k.pendencia || "", prazoSLA: k.sla_prazo || "",
-      etapaProcesso: etapaKanban, etapaIniciadaEm: k.etapa_iniciada_em || "",
-      andamentos: (andPorProc[k.id] || [])
-        .sort((a, b) => String(b.data_atualizacao || b.created_at || "").localeCompare(String(a.data_atualizacao || a.created_at || "")))
-        .map((a) => ({
-          id: uid("an"), status: a.status || "", operacional: a.status_operacional || "",
-          descricaoCliente: a.descricao_cliente || "", observacao: a.observacao_interna || "",
-          previsao: a.previsao || "", data: a.data_atualizacao || a.created_at || agora,
-          por: a.origem === "CRM" || a.crm_andamento_id ? "CRM Integral" : "ERP Integral",
-          origem: a.crm_andamento_id ? "CRM" : a.origem || "ERP",
-        })),
-      observacoes: (obsPorProc[k.id] || [])
-        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
-        .map((o) => ({ id: uid("ob"), texto: o.texto || "", por: o.autor_nome || "ERP", setor: o.autor_setor || "", data: o.created_at || agora })),
-      historicoEtapas: (histPorProc[k.id] || [])
-        .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))
-        .map((h) => ({ id: uid("he"), de: h.etapa_anterior || "", para: h.etapa_nova || "", por: h.alterado_por || "ERP", observacao: h.observacao || "", data: h.created_at || agora })),
-      observacaoInterna: k.observacao_interna || "",
-      comercial: null, geo: null, memorial: null,
-    });
-  });
-  novo.municipios = municipios.sort((a, b) => compararTextos(a.nome, b.nome));
-  novo.remessas = [];
-  novo.nucleos = nucleos;
-  novo.processos = [];
-  novo.metas = []; novo.ordensServico = []; novo.planos = []; novo.conversas = []; novo.eventos = [];
-  novo.notificacoes = [];
-  novo.auditoria = [{ id: uid("a"), data: agora, usuarioId: eu?.id, usuario: eu?.nome || usuario.nome, papel: "Prévia", setor: eu?.setor || "diretoria", acao: "Prévia carregada com dados do ERP", detalhe: `${municipios.length} municípios e ${nucleos.length} núcleos lidos em ${dataHoraBR(agora)}, ainda sem remessa` }];
-  novo.previaERP = { em: agora, municipios: municipios.length, remessas: 0, nucleos: nucleos.length, usuarios: novo.usuarios.length, andamentos: nucleos.reduce((t, x) => t + x.andamentos.length, 0), observacoes: nucleos.reduce((t, x) => t + x.observacoes.length, 0) };
-  return { db: novo, entrarComo: eu };
-}
-
-function ConfigPreviaERP({ db, usuario, mutar, setToast, trocarUsuario }) {
-  const [carregando, setCarregando] = useState(false);
-  const [erro, setErro] = useState("");
-  const [confirmar, setConfirmar] = useState(false);
-  const [testando, setTestando] = useState("");
-  const [testes, setTestes] = useState({});
-  const perm = permissoes(usuario);
-  const previa = db.previaERP;
-  const testar = async (qual) => {
-    setTestando(qual);
-    try {
-      if (qual === "erp") {
-        const linhas = await lerTabelaERP("profiles", "id");
-        setTestes((x) => ({ ...x, erp: { ok: true, msg: `respondeu com ${linhas.length} usuário(s).` } }));
-      } else {
-        const resp = await fetch(URL_IA_TESTE, { method: "POST", headers: await cabecalhosIA(), body: JSON.stringify({ max_tokens: 16, messages: [{ role: "user", content: "Responda apenas: ok" }] }) });
-        if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw new Error(j.erro || `código ${resp.status}`); }
-        setTestes((x) => ({ ...x, ia: { ok: true, msg: "respondeu normalmente. A análise de documentos está pronta." } }));
-      }
-    } catch (e) {
-      setTestes((x) => ({ ...x, [qual]: { ok: false, msg: `${e.message}.` } }));
-    } finally { setTestando(""); }
-  };
-  const carregar = async () => {
-    if (!AMBIENTE.DEMO) { window.dispatchEvent(new Event("focus")); setToast("Atualizando os registros compartilhados, sem substituir dados locais."); setConfirmar(false); return; }
-    setErro(""); setCarregando(true);
-    try {
-      const { db: novo, entrarComo } = await montarPreviaERP(db, usuario);
-      mutar(() => novo, "Prévia carregada com dados do ERP", { detalhe: `${novo.previaERP.nucleos} núcleos, ${novo.previaERP.usuarios} usuários` });
-      if (entrarComo && trocarUsuario) trocarUsuario(entrarComo.id);
-      setToast(`Prévia pronta: ${novo.previaERP.nucleos} núcleos de ${novo.previaERP.municipios} municípios.`);
-    } catch (e) { setErro(`Não foi possível ler o ERP: ${e.message}. Confira se há internet e se o Supabase está acessível deste endereço.`); }
-    finally { setCarregando(false); setConfirmar(false); }
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      <Secao titulo={AMBIENTE.DEMO ? "Prévia com os dados do ERP" : "Dados compartilhados da Integral"} nota="ERP e Integração utilizam os mesmos registros do Supabase. As alterações são gravadas no registro correspondente, respeitando as permissões da sua conta.">
-        {previa ? (
-          <div className="faixa-especifica">
-            <span className="ajuda" style={{ margin: 0 }}>
-        Carregada em {dataHoraBR(previa.em)}: {previa.municipios} municípios, {previa.nucleos} núcleos, {previa.usuarios} usuários{previa.andamentos ? `, ${previa.andamentos} andamento(s) do CRM` : ""}{previa.observacoes ? ` e ${previa.observacoes} observação(ões)` : ""}.
-            </span>
-            {perm.importar && <button className="btn btn-sm" disabled={carregando} onClick={() => setConfirmar(true)}><RefreshCw size={13} />Atualizar</button>}
-          </div>
-        ) : (
-          <p className="ajuda" style={{ margin: 0 }}>Os dados compartilhados são carregados ao entrar e atualizados automaticamente.</p>
-        )}
-        {erro && <div className="msg-erro" role="alert">{erro}</div>}
-        {perm.importar && !previa && (
-          <button className="btn btn-primario" style={{ marginTop: 12 }} disabled={carregando} onClick={() => setConfirmar(true)}>
-            {carregando ? <Loader2 size={16} className="girando" /> : <DatabaseZap size={16} />}Carregar dados do ERP
-          </button>
-        )}
-      </Secao>
-      <Secao titulo="Ligações do sistema" nota="Confira aqui se o Supabase do ERP e o agente de IA estão respondendo neste endereço.">
-        <div className="flex flex-wrap gap-2">
-          <button className="btn btn-sm" disabled={testando} onClick={() => testar("erp")}>{testando === "erp" ? <Loader2 size={13} className="girando" /> : <DatabaseZap size={13} />}Testar o Supabase do ERP</button>
-          <button className="btn btn-sm" disabled={testando} onClick={() => testar("ia")}>{testando === "ia" ? <Loader2 size={13} className="girando" /> : <Sparkles size={13} />}Testar o agente de IA</button>
-        </div>
-        {Object.entries(testes).map(([k, r]) => (
-          <div key={k} className="linha-analise" style={{ marginTop: 8 }}>
-            {r.ok ? <Check size={14} style={{ color: "var(--ok)" }} /> : <AlertTriangle size={14} style={{ color: "var(--danger)" }} />}
-            <span><strong style={{ fontWeight: 650 }}>{k === "erp" ? "Supabase do ERP" : "Agente de IA"}:</strong> {r.msg}</span>
-          </div>
-        ))}
-        <div className="ajuda" style={{ marginTop: 8 }}>Lendo de {ERP_SUPABASE.url}.</div>
-      </Secao>
-
-      <Secao titulo="Registros compartilhados" nota="A abertura consulta os dados existentes. Somente as edições feitas após entrar geram gravações.">
-        <ul className="lista-orientacoes">
-          <li><strong>Cadastros:</strong> usuários, municípios, remessas e moradores cadastrados no financeiro, além dos núcleos e seus responsáveis.</li>
-          <li><strong>Sem remessa:</strong> os núcleos entram direto no município, porque o ERP não guarda a remessa. Crie as remessas depois e mova cada núcleo para a sua.</li>
-          <li><strong>Andamentos:</strong> os registros do CRM, já espelhados no ERP, entram na aba Andamentos de cada núcleo, com status, texto para o cliente, observação interna e previsão. As observações por setor e o histórico de etapas vêm junto.</li>
-          <li><strong>Trabalho em equipe:</strong> metas, planos, entregáveis, ordens de serviço, agendas, eventos e conversas são consultados com as permissões da sua conta.</li>
-          <li><strong>Campos próprios:</strong> as informações específicas do Integração são guardadas como complementos no Supabase.</li>
-          <li><strong>Conflitos:</strong> alterações simultâneas no mesmo campo ficam pendentes para revisão. O rascunho permanece neste aparelho.</li>
-        </ul>
-      </Secao>
-      {confirmar && (
-        <ModalConfirmar titulo="Carregar os dados do ERP?" texto={AMBIENTE.DEMO ? "Os dados de demonstração serão substituídos pela prévia." : "Consultar novamente os registros compartilhados, preservando os dados locais e as alterações pendentes?"} rotuloBotao="Carregar" onFechar={() => setConfirmar(false)} onConfirmar={carregar} />
-      )}
-    </div>
-  );
-}
 
 function ConfigRequisitos({ db, usuario, mutar, setToast }) {
   const perm = permissoes(usuario);
@@ -10340,7 +5096,7 @@ function ConfigRequisitos({ db, usuario, mutar, setToast }) {
     <div className="flex flex-col gap-3">
       <Secao titulo="Requisitos das etapas" nota={"O que cada etapa exige antes de liberar a próxima. A Diretoria pode desligar, renomear, tornar opcional ou criar requisitos próprios. "+(db._municipioRegras ? "Vale apenas para este município." : "Vale para todo o sistema.")}>
         {!pode && <Aviso>Só a Diretoria altera os requisitos. Você pode conferir o que está valendo.</Aviso>}
-        <label className="rot">Regras de aprovação para<select className="inp" aria-label="Regras de aprovação para" style={{maxWidth:280,marginBottom:12}} value={alvo} onChange={e=>{const destino=e.target.value;setAlvo(destino);setEtapa((destino==="nucleos"?NUCLEO_ETAPAS:ETAPAS)[0].id)}}><option value="moradores">Moradores</option><option value="nucleos">Núcleos</option></select></label>
+        <label className="rot">Regras de aprovação para<select className="inp" aria-label="Regras de aprovação para" style={{maxWidth:280,marginBottom:12}} value={alvo} onChange={e=>{const destino=e.target.value;setAlvo(destino);setEtapa((destino==="nucleos"?NUCLEO_ETAPAS:ETAPAS)[0].id)}}><option value="moradores">Clientes</option><option value="nucleos">Núcleos</option></select></label>
         <div className="flex flex-wrap gap-1">
           {etapasEditor.map((e) => {
             const q = (db.ajustesRequisitos || {})[alvo==="nucleos"?"nucleo:"+e.id:e.id];
@@ -10355,7 +5111,7 @@ function ConfigRequisitos({ db, usuario, mutar, setToast }) {
         acao={pode && <span className="flex gap-2">{mudou > 0 && <button className="btn btn-sm" onClick={() => setRestaurar(true)}><Undo2 size={13} />Voltar ao padrão</button>}<button className="btn btn-sm btn-primario" onClick={() => setNovo({ id: `extra_${uid("rq")}`, label: "", tipo: "manual", opcional: false, ajuda: "" })}><Plus size={13} />Novo requisito</button></span>}>
         {padrao.map((r) => linha(r, false))}
         {extras.map((r) => linha(r, true))}
-        {!padrao.length && <p className="ajuda" style={{ margin: 0 }}>Sem moradores nesta etapa para montar a lista. Escolha outra etapa.</p>}
+        {!padrao.length && <p className="ajuda" style={{ margin: 0 }}>Sem clientes nesta etapa para montar a lista. Escolha outra etapa.</p>}
       </Secao>
 
       {novo && (
@@ -10375,67 +5131,10 @@ function ConfigRequisitos({ db, usuario, mutar, setToast }) {
           <input id="rqa" className="inp" value={novo.ajuda} onChange={(e) => setNovo((x) => ({ ...x, ajuda: e.target.value }))} />
         </Modal>
       )}
-      {restaurar && <ModalConfirmar titulo="Voltar ao padrão?" texto="Os ajustes desta etapa serão descartados, inclusive os requisitos criados aqui. O que já foi marcado nos moradores não muda." rotuloBotao="Voltar ao padrão" onFechar={() => setRestaurar(false)} onConfirmar={() => {
+      {restaurar && <ModalConfirmar titulo="Voltar ao padrão?" texto="Os ajustes desta etapa serão descartados, inclusive os requisitos criados aqui. O que já foi marcado nos clientes não muda." rotuloBotao="Voltar ao padrão" onFechar={() => setRestaurar(false)} onConfirmar={() => {
         mutar((d) => { const novoMapa = { ...(d.ajustesRequisitos || {}) }; delete novoMapa[chaveEtapa]; d.ajustesRequisitos = novoMapa; return d; }, "Requisitos da etapa restaurados", etapasEditor.find((e) => e.id === etapa)?.nome);
         setRestaurar(false); setToast("Etapa de volta ao padrão.");
       }} />}
-    </div>
-  );
-}
-
-function ConfigTemas({ db, usuario, mutar, setToast }) {
-  const tema = usuario.tema || { modo: "claro", chat: { ...CORES_CHAT_PADRAO } };
-  const salvar = (fn, acao, detalhe) => mutar((d) => {
-    const q = d.usuarios.find((x) => x.id === usuario.id);
-    q.tema = { modo: "claro", chat: { ...CORES_CHAT_PADRAO }, ...(q.tema || {}) };
-    fn(q.tema);
-    return d;
-  }, acao, { detalhe });
-  const cor = (chave, rotulo) => (
-    <div key={chave}>
-      <label className="rot" htmlFor={`cor-${chave}`}>{rotulo}</label>
-      <span className="linha-cor">
-        <input id={`cor-${chave}`} type="color" className="entrada-cor" value={(tema.chat || {})[chave] || "#147A74"}
-          onChange={(e) => salvar((t) => { t.chat = { ...t.chat, [chave]: e.target.value }; }, "Cor do chat alterada", `${rotulo}: ${e.target.value}`)} />
-        <span className="ajuda" style={{ margin: 0 }}>{(tema.chat || {})[chave] || "padrão"}</span>
-        {(tema.chat || {})[chave] && <button className="btn-link" onClick={() => salvar((t) => { t.chat = { ...t.chat, [chave]: "" }; }, "Cor do chat restaurada", rotulo)}>limpar</button>}
-      </span>
-    </div>
-  );
-  return (
-    <div className="flex flex-col gap-3">
-      <Secao titulo="Tema do sistema" nota="A escolha vale só para você. Cada pessoa da equipe pode usar o tema que preferir.">
-        <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}>
-          {TEMAS.map(([id, nome, desc]) => (
-            <button key={id} className={`card cartao-tema${tema.modo === id ? " ativo" : ""}`} onClick={() => { salvar((t) => { t.modo = id; }, "Tema alterado", nome); setToast(`Tema ${nome.toLowerCase()} aplicado.`); }} aria-pressed={tema.modo === id}>
-              <span className={`amostra-tema ${id}`}><span className="amostra-menu" /><span className="amostra-corpo"><span /><span /></span></span>
-              <strong style={{ color: "var(--titulo)" }}>{nome}</strong>
-              <span className="ajuda" style={{ margin: 0 }}>{desc}</span>
-              {tema.modo === id && <Tag tipo="ok"><Check size={12} />Em uso</Tag>}
-            </button>
-          ))}
-        </div>
-      </Secao>
-
-      <Secao titulo="Cores do chat" nota="Fundo da conversa e cor dos balões. Deixe em branco para seguir o tema.">
-        <div className="flex flex-wrap gap-2" style={{ marginBottom: 14 }}>
-          {PALETAS_CHAT.map((p) => (
-            <button key={p.nome} className="btn btn-sm" onClick={() => { salvar((t) => { t.chat = { ...p.cores }; }, "Paleta do chat aplicada", p.nome); setToast(`Paleta ${p.nome.toLowerCase()} aplicada ao chat.`); }}>{p.nome}</button>
-          ))}
-        </div>
-        <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))" }}>
-          {cor("fundo", "Fundo da conversa")}
-          {cor("meu", "Balão das suas mensagens")}
-          {cor("textoMeu", "Texto das suas mensagens")}
-          {cor("outro", "Balão dos outros")}
-          {cor("textoOutro", "Texto dos outros")}
-        </div>
-        <h3 style={{ fontSize: 14.5, margin: "18px 0 6px" }}>Como fica</h3>
-        <div className="mensagens previa-chat" style={{ background: tema.chat?.fundo || undefined, borderRadius: 12, border: "1px solid var(--line)", maxHeight: "none" }}>
-          <div className="mensagem" style={{ background: tema.chat?.outro || undefined, color: tema.chat?.textoOutro || undefined }}><span className="ajuda" style={{ margin: 0 }}>Bruno Kraus</span><span>Terminei as três unidades que faltavam.</span><span className="hora-msg">09:12</span></div>
-          <div className="mensagem minha" style={{ background: tema.chat?.meu || undefined, color: tema.chat?.textoMeu || undefined }}><span>Perfeito, já sigo com a análise.</span><span className="hora-msg">09:15</span></div>
-        </div>
-      </Secao>
     </div>
   );
 }
@@ -10567,203 +5266,14 @@ function ConfigTimbrado({ db, usuario, mutar, setToast }) {
   );
 }
 
-function ConfigModelos({ db, usuario, mutar, setToast }) {
-  const perm = permissoes(usuario);
-  const pode = perm.diretor;
-  const [aberto, setAberto] = useState("contrato");
-  const [rascunho, setRascunho] = useState(null);
-  const [advogado, setAdvogado] = useState(null);
-  const [restaurar, setRestaurar] = useState(null);
-  const corpo = aberto === "oficio" ? "" : corpoDoModelo(db, aberto);
-  const proprio = !!(db.modelosDoc || {})[aberto];
-  const texto = rascunho !== null ? rascunho : corpo;
-  const sujo = rascunho !== null && rascunho !== corpo;
-  const salvarModelo = () => {
-    mutar((d) => { d.modelosDoc = { ...(d.modelosDoc || {}), [aberto]: rascunho }; return d; }, "Modelo de documento alterado", { detalhe: `${MODELOS_DOC[aberto].nome}, ${rascunho.length} caracteres` });
-    setRascunho(null); setToast("Modelo salvo. Os próximos documentos saem com ele.");
-  };
-  const salvarAdvogado = (a) => {
-    const existe = (db.advogados || []).some((x) => x.id === a.id);
-    mutar((d) => { d.advogados = existe ? d.advogados.map((x) => (x.id === a.id ? a : x)) : [...(d.advogados || []), a]; return d; },
-      existe ? "Representante alterado" : "Representante cadastrado", { detalhe: `${a.nome}${a.oab ? `, OAB/${a.oabUf || "SC"} ${a.oab}` : ""}` });
-    setAdvogado(null); setToast("Representante salvo.");
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      <ModelosTermosMunicipais municipios={db.municipios} podeGerenciar={pode} ui={{Secao,Modal}} />
-      <Secao titulo="Modelos dos documentos" nota="O texto é preenchido pelo próprio sistema com os dados do cadastro, sem depender de IA. Use os marcadores entre chaves para indicar onde cada informação entra.">
-        {!pode && <Aviso>Só a Diretoria altera os modelos. Você pode conferir o texto aqui.</Aviso>}
-        <div className="flex flex-wrap gap-1" style={{ marginBottom: 12 }}>
-          {Object.entries(MODELOS_DOC).map(([id, m]) => (
-            <button key={id} className={`btn btn-sm${aberto === id ? " btn-primario" : ""}`} onClick={() => { setAberto(id); setRascunho(null); }}>
-              {m.nome}{(db.modelosDoc || {})[id] ? " ✎" : ""}
-            </button>
-          ))}
-          <button className={`btn btn-sm${aberto === "oficio" ? " btn-primario" : ""}`} onClick={() => { setAberto("oficio"); setRascunho(null); }}>Ofício{db.modelosDoc?.oficio ? " ✎" : ""}</button>
-        </div>
-        {aberto === "oficio" ? (
-      <ConfigModeloOficio modelo={db.modelosDoc?.oficio} pode={pode} salvar={modelo=>{mutar(d=>{d.modelosDoc={...(d.modelosDoc||{}),oficio:modelo};return d;},"Modelo de ofício alterado");setToast("Modelo de ofício salvo.");}}/>
-        ) : <>
-        <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 8 }}>
-          <Tag tipo={proprio ? "ok" : "neutra"}>{proprio ? "Modelo alterado pela equipe" : "Modelo padrão"}</Tag>
-          {pode && proprio && <button className="btn btn-sm" onClick={() => setRestaurar(aberto)}><Undo2 size={13} />Voltar ao padrão</button>}
-        </div>
-        <textarea className="inp memorial-texto" rows={16} value={texto} disabled={!pode} onChange={(e) => setRascunho(e.target.value)} aria-label={`Texto do modelo ${MODELOS_DOC[aberto].nome}`} />
-        {pode && (
-          <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginTop: 8 }}>
-            <span className="ajuda" style={{ margin: 0 }}>{texto.length.toLocaleString("pt-BR")} caracteres</span>
-            <span className="flex gap-2">
-              {sujo && <button className="btn" onClick={() => setRascunho(null)}>Descartar</button>}
-              <button className="btn btn-primario" disabled={!sujo} onClick={salvarModelo}><Check size={15} />Salvar modelo</button>
-            </span>
-          </div>
-        )}
-        <h3 style={{ fontSize: 14.5, margin: "18px 0 6px" }}>Marcadores disponíveis</h3>
-        <div className="grade-marcadores">
-          {[...MARCADORES_DOC, ["levantamento.nome", "Nome do núcleo ou via levantada"], ...MARCADORES_MEMORIAL.map(({ chave, ajuda }) => [chave, ajuda])].map(([chave, desc]) => (
-            <span key={chave} className="marcador"><code>{`{{${chave}}}`}</code><span className="ajuda" style={{ margin: 0 }}>{desc}</span></span>
-          ))}
-        </div>
-        <p className="ajuda">Use também {"{{titulo:TEXTO}}"} para o título e {"{{p:TEXTO}}"} para cada parágrafo.</p>
-        </>}
-      </Secao>
-
-      <Secao titulo={`Representantes da empresa (${(db.advogados || []).length})`} nota="Quem pode receber a procuração dos moradores. Na hora de gerar, o comercial escolhe quem representa a Integral naquele documento."
-        acao={pode && <button className="btn btn-sm btn-primario" onClick={() => setAdvogado({ id: uid("adv"), nome: "", nacionalidade: "brasileiro(a)", estadoCivil: "", profissao: "advogado(a)", oab: "", oabUf: "SC", cpf: "", endereco: "", ativo: true })}><Plus size={14} />Novo representante</button>}>
-        {!(db.advogados || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhum representante cadastrado. Sem isso a procuração não pode ser gerada.</p>}
-        {(db.advogados || []).map((a, i) => (
-          <div key={a.id} className="flex flex-wrap items-center gap-2" style={{ padding: "10px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
-            <span style={{ flex: 1, minWidth: 220 }}>
-              <strong style={{ color: "var(--titulo)" }}>{a.nome}</strong>{a.ativo === false && <Tag>Inativo</Tag>}
-              <span className="ajuda" style={{ display: "block", margin: 0 }}>{qualificacaoAdvogado(a)}</span>
-            </span>
-            {pode && <button className="btn btn-sm" onClick={() => setAdvogado({ ...a })}><Pencil size={13} />Editar</button>}
-          </div>
-        ))}
-      </Secao>
-
-      {advogado && (
-        <Modal titulo={(db.advogados || []).some((x) => x.id === advogado.id) ? "Editar representante" : "Novo representante"} largura={620} onFechar={() => setAdvogado(null)}
-          rodape={<><button className="btn" onClick={() => setAdvogado(null)}>Voltar</button><button className="btn btn-primario" disabled={advogado.nome.trim().length < 3} onClick={() => salvarAdvogado({ ...advogado, nome: advogado.nome.trim() })}>Salvar</button></>}>
-          <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
-            <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="advn">Nome completo</label><input id="advn" className="inp" value={advogado.nome} onChange={(e) => setAdvogado((x) => ({ ...x, nome: e.target.value }))} /></div>
-            <div><label className="rot" htmlFor="advsx">Sexo</label><select id="advsx" className="inp" value={advogado.sexo || ""} onChange={(e) => setAdvogado((x) => ({ ...x, sexo: e.target.value }))}><option value="">Não informado</option><option>Feminino</option><option>Masculino</option></select></div>
-            <div><label className="rot" htmlFor="advna">Nacionalidade</label><input id="advna" className="inp" value={advogado.nacionalidade} onChange={(e) => setAdvogado((x) => ({ ...x, nacionalidade: e.target.value }))} /></div>
-            <div><label className="rot" htmlFor="advec">Estado civil</label><input id="advec" className="inp" value={advogado.estadoCivil} onChange={(e) => setAdvogado((x) => ({ ...x, estadoCivil: e.target.value }))} /></div>
-            <div><label className="rot" htmlFor="advpr">Profissão</label><input id="advpr" className="inp" value={advogado.profissao} onChange={(e) => setAdvogado((x) => ({ ...x, profissao: e.target.value }))} /></div>
-            <div><label className="rot" htmlFor="advoab">OAB</label><input id="advoab" className="inp" value={advogado.oab} onChange={(e) => setAdvogado((x) => ({ ...x, oab: e.target.value }))} /></div>
-            <div><label className="rot" htmlFor="advuf">UF da OAB</label><select id="advuf" className="inp" value={advogado.oabUf} onChange={(e) => setAdvogado((x) => ({ ...x, oabUf: e.target.value }))}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></div>
-            <div><label className="rot" htmlFor="advcpf">CPF</label><input id="advcpf" className="inp" inputMode="numeric" value={advogado.cpf} onChange={(e) => setAdvogado((x) => ({ ...x, cpf: fmtCPF(e.target.value) }))} /></div>
-            <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="advend">Endereço profissional</label><input id="advend" className="inp" value={advogado.endereco} onChange={(e) => setAdvogado((x) => ({ ...x, endereco: e.target.value }))} /></div>
-          </div>
-          <label className="flex items-center gap-2" style={{ marginTop: 12 }}><span className="chave"><input type="checkbox" checked={advogado.ativo !== false} onChange={(e) => setAdvogado((x) => ({ ...x, ativo: e.target.checked }))} /><span /></span>Disponível para novas procurações</label>
-          <div className="faixa-especifica" style={{ marginTop: 14 }}><span className="ajuda" style={{ margin: 0 }}>Como vai aparecer: {qualificacaoAdvogado(advogado)}</span></div>
-        </Modal>
-      )}
-      {restaurar && <ModalConfirmar titulo="Voltar ao modelo padrão?" texto="O texto alterado pela equipe será descartado. Os documentos já baixados não mudam." rotuloBotao="Voltar ao padrão" onFechar={() => setRestaurar(null)} onConfirmar={() => {
-        mutar((d) => { const novo = { ...(d.modelosDoc || {}) }; delete novo[restaurar]; d.modelosDoc = novo; return d; }, "Modelo de documento restaurado", { detalhe: MODELOS_DOC[restaurar].nome });
-        setRestaurar(null); setRascunho(null); setToast("Modelo voltou ao padrão.");
-      }} />}
-    </div>
-  );
-}
-
-/* ---------------- mapa e geolocalização ---------------- */
-// Mapa de satélite montado com blocos de imagem, sem depender de biblioteca externa.
-// Fonte das imagens: World Imagery (Esri). Dá para trocar por Google adicionando a chave em CAMADAS.
-const CAMADAS = {
-  satelite: { nome: "Satélite", url: (x, y, z) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, credito: "Imagens: Esri, Maxar, Earthstar Geographics" },
-  ruas: { nome: "Ruas", url: (x, y, z) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, credito: "Mapa: OpenStreetMap" },
-};
-const TAMANHO_BLOCO = 256;
-const ZOOM_MIN = 3;
-const ZOOM_MAX = 19;
 const CHAVE_KML = "integracao-kml-v1-";
 const URL_IA_TESTE = URL_IA;
-const lngParaX = (lng, z) => ((lng + 180) / 360) * Math.pow(2, z);
-const latParaY = (lat, z) => {
-  const r = (lat * Math.PI) / 180;
-  return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * Math.pow(2, z);
-};
-const xParaLng = (x, z) => (x / Math.pow(2, z)) * 360 - 180;
-const yParaLat = (y, z) => {
-  const n = Math.PI - 2 * Math.PI * (y / Math.pow(2, z));
-  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-};
 const coordBR = (v) => (typeof v === "number" ? v.toFixed(6).replace(".", ",") : "");
 
 // Alguns navegadores antigos não têm arquivo.text() nem arquivo.arrayBuffer()
 function lerTexto(arquivo) {
   if (typeof arquivo.text === "function") return arquivo.text();
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error("não foi possível ler o arquivo")); r.readAsText(arquivo); });
-}
-function lerBytes(arquivo) {
-  if (typeof arquivo.arrayBuffer === "function") return arquivo.arrayBuffer();
-  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error("não foi possível ler o arquivo")); r.readAsArrayBuffer(arquivo); });
-}
-// KMZ é um arquivo zip com um KML dentro. Lemos o zip sem biblioteca, usando o descompactador do navegador.
-async function extrairKMLdoKMZ(arquivo) {
-  const limite = LIMITES_GEOGRAFIA.bytes;
-  const excedido = () => new Error("O KMZ e o KML descompactado devem ter no máximo 10 MB.");
-  if (arquivo.size > limite) throw excedido();
-  const buf = new Uint8Array(await lerBytes(arquivo));
-  if (buf.byteLength > limite) throw excedido();
-  const invalido = () => new Error("O KMZ está incompleto ou tem uma estrutura inválida. Exporte o KML e tente novamente.");
-  const ver = (p, n) => { if (!Number.isInteger(p) || p < 0 || p + n > buf.length) throw invalido(); let v = 0; for (let i = n - 1; i >= 0; i--) v = v * 256 + buf[p + i]; return v; };
-  let fim = -1;
-  for (let i = buf.length - 22; i >= 0 && i >= buf.length - 65557; i--) { if (ver(i, 4) === 0x06054b50 && i + 22 + ver(i + 20, 2) === buf.length) { fim = i; break; } }
-  if (fim < 0) throw new Error("o arquivo não parece um KMZ");
-  const total = ver(fim + 10, 2);
-  if (ver(fim + 4, 2) || ver(fim + 6, 2) || ver(fim + 8, 2) !== total || total === 0xffff) throw invalido();
-  let ponteiro = ver(fim + 16, 4);
-  const inicioDiretorio = ponteiro, fimDiretorio = ponteiro + ver(fim + 12, 4);
-  if (fimDiretorio > fim) throw invalido();
-  for (let k = 0; k < total; k++) {
-    if (ponteiro + 46 > fimDiretorio || ver(ponteiro, 4) !== 0x02014b50) throw invalido();
-    const nomeTam = ver(ponteiro + 28, 2); const extraTam = ver(ponteiro + 30, 2); const comentTam = ver(ponteiro + 32, 2);
-    const metodo = ver(ponteiro + 10, 2), flags = ver(ponteiro + 8, 2);
-    const tamComp = ver(ponteiro + 20, 4), tamAberto = ver(ponteiro + 24, 4);
-    const inicio = ver(ponteiro + 42, 4);
-    if (ponteiro + 46 + nomeTam + extraTam + comentTam > fimDiretorio) throw invalido();
-    const nome = new TextDecoder().decode(buf.slice(ponteiro + 46, ponteiro + 46 + nomeTam));
-    if (/\.kml$/i.test(nome)) {
-      if (tamAberto > limite || tamComp > limite) throw excedido();
-      if (flags & 0x41) throw new Error("O KMZ está protegido. Envie uma cópia sem senha ou o KML.");
-      if (metodo !== 0 && metodo !== 8) throw new Error("A compactação deste KMZ não é suportada. Envie o KML.");
-      if (inicio + 30 > inicioDiretorio || ver(inicio, 4) !== 0x04034b50 || ver(inicio + 8, 2) !== metodo || ver(inicio + 6, 2) !== flags) throw invalido();
-      const nomeLocal = ver(inicio + 26, 2); const extraLocal = ver(inicio + 28, 2);
-      const dadosInicio = inicio + 30 + nomeLocal + extraLocal;
-      if (dadosInicio + tamComp > inicioDiretorio) throw invalido();
-      const dados = buf.subarray(dadosInicio, dadosInicio + tamComp);
-      if (metodo === 0) {
-        if (dados.byteLength !== tamAberto) throw invalido();
-        return new TextDecoder().decode(dados);
-      }
-      if (typeof DecompressionStream === "undefined") throw new Error("este navegador não abre KMZ compactado; envie o KML");
-      const fluxo = new Blob([dados]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-      const leitor = fluxo.getReader(), partes = [];
-      let tamanho = 0;
-      try {
-        for (;;) {
-          const {value,done} = await leitor.read();
-          if (done) break;
-          tamanho += value.byteLength;
-          if (tamanho > limite) throw excedido();
-          partes.push(value);
-        }
-        if (tamanho !== tamAberto) throw invalido();
-      } catch (e) {
-        await leitor.cancel().catch(() => {});
-        throw e;
-      } finally { leitor.releaseLock(); }
-      const aberto = new Uint8Array(tamanho);
-      let posicao = 0;
-      for (const parte of partes) { aberto.set(parte, posicao); posicao += parte.byteLength; }
-      return new TextDecoder().decode(aberto);
-    }
-    ponteiro += 46 + nomeTam + extraTam + comentTam;
-  }
-  throw new Error("não encontrei um KML dentro do KMZ");
 }
 function lerCoordenadas(texto) {
   return String(texto).trim().split(/\s+/).map((par) => {
@@ -10794,241 +5304,16 @@ function areaAproximada(poligono) {
   }
   return Math.abs(soma / 2);
 }
-function zoomParaLimites(limites, largura, altura) {
-  for (let z = ZOOM_MAX; z >= ZOOM_MIN; z--) {
-    const px = (lngParaX(limites.leste, z) - lngParaX(limites.oeste, z)) * TAMANHO_BLOCO;
-    const py = (latParaY(limites.sul, z) - latParaY(limites.norte, z)) * TAMANHO_BLOCO;
-    if (px < largura * 0.85 && py < altura * 0.85) return z;
-  }
-  return ZOOM_MIN;
-}
-
-function Mapa({ centro, zoom, camada = "satelite", poligonos = [], aneis = null, feicoes = [], pinos = [], altura = 460, modoPino = false, onMover, onZoom, onClicarMapa, onClicarPino }) {
-  const caixa = useRef(null);
-  const [tamanho, setTamanho] = useState({ largura: 800, altura });
-  const arrasto = useRef(null);
-  useEffect(() => {
-    const medir = () => { if (caixa.current) setTamanho({ largura: caixa.current.clientWidth || 800, altura }); };
-    medir();
-    window.addEventListener("resize", medir);
-    return () => window.removeEventListener("resize", medir);
-  }, [altura]);
-  const { largura } = tamanho;
-  const centroX = lngParaX(centro.lng, zoom) * TAMANHO_BLOCO;
-  const centroY = latParaY(centro.lat, zoom) * TAMANHO_BLOCO;
-  const paraTela = ([lng, lat]) => [lngParaX(lng, zoom) * TAMANHO_BLOCO - centroX + largura / 2, latParaY(lat, zoom) * TAMANHO_BLOCO - centroY + altura / 2];
-  const paraMundo = (px, py) => ({
-    lng: xParaLng((centroX + px - largura / 2) / TAMANHO_BLOCO, zoom),
-    lat: yParaLat((centroY + py - altura / 2) / TAMANHO_BLOCO, zoom),
-  });
-  const max = Math.pow(2, zoom);
-  const x0 = Math.floor((centroX - largura / 2) / TAMANHO_BLOCO);
-  const x1 = Math.floor((centroX + largura / 2) / TAMANHO_BLOCO);
-  const y0 = Math.max(0, Math.floor((centroY - altura / 2) / TAMANHO_BLOCO));
-  const y1 = Math.min(max - 1, Math.floor((centroY + altura / 2) / TAMANHO_BLOCO));
-  const blocos = [];
-  for (let x = x0; x <= x1; x++) {
-    for (let y = y0; y <= y1; y++) {
-      const xr = ((x % max) + max) % max;
-      blocos.push({ chave: `${zoom}_${x}_${y}`, url: CAMADAS[camada].url(xr, y, zoom), esq: x * TAMANHO_BLOCO - centroX + largura / 2, topo: y * TAMANHO_BLOCO - centroY + altura / 2 });
-    }
-  }
-  const inicio = (e) => {
-    if (modoPino) return;
-    arrasto.current = { x: e.clientX, y: e.clientY, movido: false };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-  };
-  const mover = (e) => {
-    if (!arrasto.current) return;
-    const dx = e.clientX - arrasto.current.x; const dy = e.clientY - arrasto.current.y;
-    if (Math.abs(dx) + Math.abs(dy) < 2) return;
-    arrasto.current = { x: e.clientX, y: e.clientY, movido: true };
-    onMover?.({ lng: xParaLng((centroX - dx) / TAMANHO_BLOCO, zoom), lat: yParaLat((centroY - dy) / TAMANHO_BLOCO, zoom) });
-  };
-  const soltar = () => { arrasto.current = null; };
-  const clicar = (e) => {
-    if (!modoPino || !onClicarMapa) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    onClicarMapa(paraMundo(e.clientX - r.left, e.clientY - r.top));
-  };
-  return (
-    <div className="mapa" style={{ height: altura }}>
-      <div ref={caixa} className={`mapa-tela${modoPino ? " colocando" : ""}`} style={{ height: altura }}
-        onPointerDown={inicio} onPointerMove={mover} onPointerUp={soltar} onPointerLeave={soltar} onClick={clicar}>
-        {blocos.map((b) => <img key={b.chave} src={b.url} alt="" draggable={false} style={{ position: "absolute", left: b.esq, top: b.topo, width: TAMANHO_BLOCO, height: TAMANHO_BLOCO }} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />)}
-        <svg width={largura} height={altura} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden="true">
-          {(aneis || poligonos.map(p=>[p])).map((p,i)=><path key={i} d={caminhoPoligonoSVG(p,paraTela)} fillRule="evenodd" fill="rgba(26,154,146,.22)" stroke="#5FD3BF" strokeWidth="3" strokeLinejoin="round" />)}
-          {feicoes.map(f=>{const partes=poligonosDaGeometria(geometriaDaFeicao(f));const pontos=(partes[0]?.[0]||[]).map(paraTela);if(!pontos.length)return null;const x=pontos.reduce((s,p)=>s+p[0],0)/pontos.length,y=pontos.reduce((s,p)=>s+p[1],0)/pontos.length;return <g key={f.id}>{partes.map((p,i)=><path key={i} d={caminhoPoligonoSVG(p,paraTela)} fillRule="evenodd" fill={f.vinculo?'rgba(26,154,146,.25)':'rgba(240,185,60,.18)'} stroke={f.vinculo?'#0F766E':'#947422'} strokeWidth="2"/>)}<text x={x} y={y} textAnchor="middle" fill="#073b37" stroke="white" strokeWidth="3" paintOrder="stroke" fontSize="12" fontWeight="700">{f.codigo}</text>{zoom>=18&&pontos.map(([vx,vy],i)=>f.vertices?.[i]?.nome?<g key={i}><circle cx={vx} cy={vy} r="3" fill="#0f766e"/><text x={vx+5} y={vy-5} fontSize="10" stroke="white" strokeWidth="2" paintOrder="stroke">{f.vertices[i].nome}</text></g>:null)}</g>;})}
-        </svg>
-        {pinos.map((p) => {
-          const [x, y] = paraTela([p.lng, p.lat]);
-          if (x < -40 || y < -50 || x > largura + 40 || y > altura + 50) return null;
-          return (
-            <button key={p.id} className={`pino${p.destacado ? " destacado" : ""}`} style={{ left: x, top: y }} title={p.titulo} aria-label={p.titulo}
-              onClick={(e) => { e.stopPropagation(); onClicarPino?.(p); }}>
-              <MapPin size={18} />
-              <span className="rotulo-pino">{p.rotulo}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="controles-mapa">
-        <button className="btn btn-sm" onClick={() => onZoom?.(Math.min(ZOOM_MAX, zoom + 1))} aria-label="Aproximar"><Plus size={15} /></button>
-        <button className="btn btn-sm" onClick={() => onZoom?.(Math.max(ZOOM_MIN, zoom - 1))} aria-label="Afastar"><span style={{ fontWeight: 800, lineHeight: 1 }}>−</span></button>
-      </div>
-      <span className="credito-mapa">{CAMADAS[camada].credito}</span>
-    </div>
-  );
-}
-
-function AbaMapaNucleo({ db, n, usuario, ir, mutar, setToast }) {
-  const perm = permissoes(usuario);
-  const pode = perm.diretor || perm.campo || perm.estrutura;
-  const podeImportar = perm.mapaNucleo;
-  const geo = n.geo || null;
-  const ativos = db.processos.filter((p) => p.nucleoId === n.id && ativo(p));
-  const padrao = geo?.centro || { lat: -27.0575, lng: -49.5178 };
-  const [centro, setCentro] = useState(padrao);
-  const [zoom, setZoom] = useState(geo ? 16 : 13);
-  const [camada, setCamada] = useState("satelite");
-  const [modoPino, setModoPino] = useState("");
-  const [erro, setErro] = useState("");
-  const [removerGeo, setRemoverGeo] = useState(null);
-  const [removendoGeo, setRemovendoGeo] = useState(false);
-  const removendoGeoRef = useRef(false);
-  const caixaRef = useRef(null);
-  useEffect(() => { if (geo?.centro) { setCentro(geo.centro); setZoom(zoomParaLimites(geo.limites, caixaRef.current?.clientWidth || 900, 460)); } }, [geo?.importadoEm]); // eslint-disable-line
-  useEffect(() => {
-    const pontos=n.levantamentoGeoJSON?.feicoes?.flatMap(f=>f.poligono) || [];
-    if(!pontos.length)return;
-    const limites=pontos.reduce((b,[lng,lat])=>({sul:Math.min(b.sul,lat),norte:Math.max(b.norte,lat),oeste:Math.min(b.oeste,lng),leste:Math.max(b.leste,lng)}),{sul:Infinity,norte:-Infinity,oeste:Infinity,leste:-Infinity});
-    setCentro({lat:(limites.sul+limites.norte)/2,lng:(limites.oeste+limites.leste)/2});
-    setZoom(zoomParaLimites(limites,caixaRef.current?.clientWidth || 900,460));
-  }, [n.levantamentoGeoJSON?.importadoEm]); // eslint-disable-line
-  const baixarKML = async () => {
-    try {
-      await exigirAcao("nucleos","exportar");
-      const texto = geo.geojson ? gerarKMLGeografico(geo) : (geo.chave ? await armazenamento.get(geo.chave) : null) || gerarKMLGeografico(geo);
-      baixarArquivo(geo.arquivo?.replace(/\.kmz$/i, ".kml") || `${n.codigo}.kml`, texto, "application/vnd.google-earth.kml+xml");
-    } catch (e) { setToast(e.message||"O arquivo não está mais guardado neste aparelho."); }
-  };
-  const dentroDoNucleo = (ponto) => {
-    if (!geo) return true;
-    const { sul, norte, oeste, leste } = geo.limites;
-    const folga = 0.002;
-    return ponto.lat >= sul - folga && ponto.lat <= norte + folga && ponto.lng >= oeste - folga && ponto.lng <= leste + folga;
-  };
-  const colocarPino = (ponto) => {
-    const p = ativos.find((x) => x.id === modoPino);
-    if (!p) return;
-    if (!dentroDoNucleo(ponto)) { setErro("O ponto ficou fora da área do núcleo. Aproxime o mapa e tente de novo."); return; }
-    setErro("");
-    mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.geo = { lat: ponto.lat, lng: ponto.lng, por: usuario.nome, data: new Date().toISOString() }; return d; },
-      "Pino do morador definido no mapa", { processoId: p.id, nucleoId: n.id, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${coordBR(ponto.lat)}, ${coordBR(ponto.lng)}` });
-    setModoPino("");
-    setToast(`${p.codigo} marcado no mapa.`);
-  };
-  const tirarPino = (p) => mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.geo = null; return d; }, "Pino do morador removido", { processoId: p.id, nucleoId: n.id, detalhe: p.codigo });
-  const fecharRemocao = () => { if (!removendoGeoRef.current) setRemoverGeo(t => t?.retentar ? {...t,aberto:false} : null); };
-  const removerDelimitacao = async () => {
-    if (!podeImportar || !removerGeo || removendoGeoRef.current) return;
-    const tentativa = removerGeo;
-    removendoGeoRef.current=true;setRemovendoGeo(true);
-    try {
-      if (tentativa.retentar) await tentativa.retentar();
-      else await mutar.confirmado(d => {
-        const q=d.nucleos.find(x=>x.id===n.id);
-        if(!q || JSON.stringify(q.geo)!==tentativa.anterior) throw new Error("O perímetro mudou. Reabra a confirmação antes de remover.");
-        q.geo=null;return d;
-      },"Delimitação do núcleo removida",{nucleoId:n.id,municipioId:n.municipioId,detalhe:n.codigo+": "+tentativa.arquivo});
-      setRemoverGeo(null);setErro("");setToast("Delimitação removida.");
-    } catch(e) {
-      setRemoverGeo({...tentativa,retentar:e.retentarConfirmacao||tentativa.retentar,erro:e.message||"Não foi possível confirmar a remoção. Tente novamente."});
-    } finally { removendoGeoRef.current=false;setRemovendoGeo(false); }
-  };
-  const pinos = ativos.filter((p) => p.geo).map((p) => ({ id: p.id, lat: p.geo.lat, lng: p.geo.lng, rotulo: p.codigo, titulo: `${p.codigo} ${p.requerente.nome || ""}`.trim(), destacado: false, processo: p }));
-  const semPino = ativos.filter((p) => !p.geo);
-  const alvo = modoPino ? ativos.find((p) => p.id === modoPino) : null;
-  return (
-    <div className="flex flex-col gap-3" ref={caixaRef}>
-      <ImportadorGeoJSON onMemoriais={()=>ir({pag:"nucleo",id:n.id,aba:"memoriais"})} db={db} n={n} perm={perm} mutar={mutar.confirmado} por={usuario.nome} setToast={setToast} onVer={f=>{setCentro({lng:f.poligono.reduce((s,p)=>s+p[0],0)/f.poligono.length,lat:f.poligono.reduce((s,p)=>s+p[1],0)/f.poligono.length});setZoom(19);}} />
-      <Secao titulo="Área do núcleo" nota="Importe o perímetro e confira os contornos antes de salvar. Os pinos identificam os moradores no mapa."
-        acao={geo&&<button className="btn btn-sm" onClick={baixarKML}><Download size={13} />Baixar KML</button>}>
-        {podeImportar&&<ImportadorPerimetro n={n} podeImportar={podeImportar&&!removendoGeo&&!removerGeo?.retentar} mutar={mutar.confirmado} por={usuario.nome} setToast={setToast} extrairKMZ={extrairKMLdoKMZ} />}
-        {geo ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Tag tipo="ok"><Check size={12} />{geo.arquivo}</Tag>
-            <span className="ajuda" style={{ margin: 0 }}>
-              {poligonosParaMapa(geo).length} contorno(s){Number.isFinite(geo.area) ? `, área registrada de ${(geo.area / 10000).toFixed(2).replace(".", ",")} ha` : ""}. Centro em {coordBR(geo.centro.lat)}, {coordBR(geo.centro.lng)}. Enviado por {geo.por} em {dataBR(geo.importadoEm)}.
-            </span>
-            {podeImportar && <button className="btn-link" style={{ color: "var(--danger)", marginLeft: "auto" }} disabled={removendoGeo||!!removerGeo?.retentar} onClick={() => setRemoverGeo({aberto:true,anterior:JSON.stringify(geo),arquivo:geo.arquivo||n.codigo})}><Trash2 size={13} />Remover delimitação</button>}
-          </div>
-        ) : <p className="ajuda" style={{ margin: 0 }}>Nenhuma delimitação carregada. Sem ela o mapa abre na região do município e os pinos podem ser marcados assim mesmo.</p>}
-        {erro && <div className="msg-erro" role="alert">{erro}</div>}
-        {removerGeo?.retentar && !removerGeo.aberto && <div className="msg-erro" role="alert">A remoção da delimitação ainda aguarda confirmação. <button className="btn-link" onClick={()=>setRemoverGeo(t=>({...t,aberto:true}))}>Confirmar remoção pendente</button></div>}
-      </Secao>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="flex gap-1" role="group" aria-label="Tipo de imagem">
-          {Object.entries(CAMADAS).map(([k, c]) => <button key={k} className={`btn btn-sm${camada === k ? " btn-primario" : ""}`} onClick={() => setCamada(k)}>{c.nome}</button>)}
-        </span>
-        {geo && <button className="btn btn-sm" onClick={() => { setCentro(geo.centro); setZoom(zoomParaLimites(geo.limites, caixaRef.current?.clientWidth || 900, 460)); }}><Search size={13} />Enquadrar o núcleo</button>}
-        <span className="ajuda" style={{ margin: 0, marginLeft: "auto" }}>{pinos.length} de {ativos.length} moradores marcados</span>
-      </div>
-
-      {alvo && <Aviso tipo="info">Clique no mapa para marcar onde fica {alvo.codigo}, {alvo.requerente.nome || "sem nome"}. <button className="btn-link" onClick={() => setModoPino("")}>Cancelar</button></Aviso>}
-
-      <Mapa centro={centro} zoom={zoom} camada={camada} aneis={poligonosParaMapa(geo)} feicoes={n.levantamentoGeoJSON?.feicoes || []} pinos={pinos} modoPino={!!modoPino}
-        onMover={setCentro} onZoom={setZoom} onClicarMapa={colocarPino} onClicarPino={(p) => ir({ pag: "processo", id: p.id })} />
-
-      <Secao titulo="Moradores no mapa" nota="Clique em Marcar e depois no ponto onde fica a unidade. O pino abre a ficha do morador.">
-        <div className="rolagem">
-          <table className="tab">
-            <thead><tr><th>Código</th><th>Morador</th><th>Endereço</th><th>Coordenadas</th><th><span className="sr-only">Ações</span></th></tr></thead>
-            <tbody>
-              {ativos.map((p) => (
-                <tr key={p.id}>
-                  <td><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong></td>
-                  <td>{p.requerente.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</td>
-                  <td>{p.endereco.logradouro || <span style={{ color: "var(--muted)" }}>não informado</span>}{p.endereco.numero ? `, ${p.endereco.numero}` : ""}</td>
-                  <td>{p.geo ? <span style={{ whiteSpace: "nowrap" }}>{coordBR(p.geo.lat)}, {coordBR(p.geo.lng)}</span> : <Tag tipo="pend">sem pino</Tag>}</td>
-                  <td>
-                    <span className="flex gap-1">
-                      {p.geo && <button className="btn btn-sm" onClick={() => { setCentro({ lat: p.geo.lat, lng: p.geo.lng }); setZoom(18); }}>Ver</button>}
-                      {pode && <button className={`btn btn-sm${modoPino === p.id ? " btn-primario" : ""}`} onClick={() => setModoPino(modoPino === p.id ? "" : p.id)}>{p.geo ? "Mover" : "Marcar"}</button>}
-                      {pode && p.geo && <button className="btn-icone" onClick={() => tirarPino(p)} aria-label={`Tirar o pino de ${p.codigo}`}><Trash2 size={13} /></button>}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-              {!ativos.length && <tr><td colSpan={5} style={{ color: "var(--muted)" }}>Nenhum morador ativo neste núcleo.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        {semPino.length > 0 && <p className="ajuda">Faltam marcar: {semPino.slice(0, 8).map((p) => p.codigo).join(", ")}{semPino.length > 8 ? ` e mais ${semPino.length - 8}` : ""}.</p>}
-      </Secao>
-
-      {removerGeo?.aberto && <Modal titulo="Remover a delimitação?" onFechar={fecharRemocao}
-        rodape={<><button className="btn" disabled={removendoGeo} onClick={fecharRemocao}>Voltar</button><button className="btn btn-perigo" disabled={removendoGeo} onClick={removerDelimitacao}>{removendoGeo?"Confirmando...":removerGeo.retentar?"Confirmar remoção":"Remover"}</button></>}>
-        <p style={{margin:0,color:"var(--muted)"}}>O contorno de {removerGeo.arquivo} sai do mapa. Os pinos dos moradores continuam onde estão.</p>
-        {removerGeo.erro && <p className="msg-erro" role="alert">{removerGeo.erro}{removerGeo.retentar?" A remoção ainda aguarda confirmação; tentar novamente verifica a mesma solicitação.":""}</p>}
-      </Modal>}
-    </div>
-  );
-}
 
 /* ---------------- Metas, no fluxo do ERP ---------------- */
 // Portado de metas-v2.js: semana, setores, ordens de serviço, checklist, comentários,
 // histórico e o fluxo "Concluir" do responsável seguido de "Aprovar conclusão" do aprovador.
 const META_STATUS = ["Em andamento", "Aguardando aprovação", "Concluído", "Cancelado"];
-const TAG_META = { Concluído: "ok", Cancelado: "bloq", "Aguardando aprovação": "pend" };
 const SETORES_META_PADRAO = ["Atendimentos", "Topografia", "Projetos", "Pós-protocolo", "Jurídico", "Diligencia Documental", "Diligencia Topografia", "Diligencia Projetos", "Diligencia Pós Protocolo", "Diligencia Jurídico"];
-const ASSOC_TIPOS = [["plano", "Plano de Trabalho"], ["nucleo", "Processo"], ["ordem_servico", "Ordem de Serviço"], ["avulsa", "Meta avulsa"]];
 // No ERP quem gerencia e aprova metas são Administrador, Diretor Técnico, Diretor de Projetos e Pós-protocolo
 // A gerência geral de Metas não inclui a edição específica de devolutivas.
 const gerenciaMetas = (u) => u.setor === "diretoria";
-const aprovaMetas = (u) => acaoPermitida(u,"metas","aprovar",gerenciaMetas(u));
-const gerenciaOS = (u) => ["diretoria", "posprotocolo"].includes(u.setor);
+const aprovaMetas = aprovaConclusaoMetas; // USO-M3: qualquer diretor ativo aprova qualquer meta
 const respMeta = responsavelMeta;
 const vePendenteAprovacao = (m) => m.status === "Aguardando aprovação";
 const podeSolicitarConclusao = podeSolicitarConclusaoMeta;
@@ -11038,10 +5323,6 @@ const podeColaborarMeta = (m, u) => gerenciaMetas(u) || m.criadoPor === u.id || 
 const segundaDaSemana = (d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); x.setHours(12, 0, 0, 0); return x; };
 const semanaISO = (offset = 0) => { const d = segundaDaSemana(); d.setDate(d.getDate() + offset * 7); return d.toISOString().slice(0, 10); };
 const fimDaSemana = (inicio) => { const d = new Date(`${inicio}T12:00:00`); d.setDate(d.getDate() + 6); return d.toISOString().slice(0, 10); };
-function rotuloSemana(inicio) {
-  const a = new Date(`${inicio}T12:00:00`); const b = new Date(`${fimDaSemana(inicio)}T12:00:00`);
-  return `${a.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })} – ${b.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })}`;
-}
 function rotuloAssociacao(db, m) {
   if (m.associacao_tipo === "plano") return `Plano · ${(db.planos || []).find((p) => p.id === m.associacao_id)?.titulo || "Plano de trabalho"}`;
   if (m.associacao_tipo === "nucleo") { const n = nucleoDe(db, m.associacao_id); return `Processo · ${n ? rotuloNucleo(db, n) : "Processo"}`; }
@@ -11110,536 +5391,6 @@ function EstadoConfirmacaoEdicao({ envio }) {
   </div>;
 }
 
-function ModalSetorMeta({ db, inicial, onSalvar, onFechar, envio }) {
-  const [nome, setNome] = useState(inicial?.nome || "");
-  const [cor, setCor] = useState(corSetor(inicial?.nome, db.setoresMeta));
-  const [ativo, setAtivo] = useState(inicial ? inicial.ativo !== false : true);
-  const dup = (db.setoresMeta || []).some((s) => s.nome !== inicial?.nome && normalizar(s.nome) === normalizar(nome));
-  return (
-    <Modal titulo={inicial ? "Editar setor" : "Novo setor"} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={envio?.bloqueada || nome.trim().length < 2 || dup} onClick={() => onSalvar({ nome: nome.trim(), ativo, cor })}>Salvar setor</button></>}>
-      {envio && <EstadoConfirmacaoEdicao envio={envio} />}
-      <fieldset disabled={envio?.bloqueada} style={{border:0,margin:0,padding:0,minWidth:0}}>
-      <label className="rot" htmlFor="stn">Nome do setor</label>
-      <input id="stn" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} /><label className="rot" htmlFor="stcor">Cor do setor (cards e calendário)</label><input id="stcor" type="color" value={cor} onChange={e => setCor(e.target.value)} />
-      {dup && <div className="msg-erro">Já existe um setor com esse nome.</div>}
-      <label className="flex items-center gap-2" style={{ marginTop: 14 }}><span className="chave"><input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} /><span /></span>Setor ativo</label>
-      </fieldset>
-    </Modal>
-  );
-}
-
-function ModalOrdemServico({ db, inicial, onSalvar, onFechar, envio }) {
-  const [f, setF] = useState(() => inicial ? clone(inicial) : { nome: "", nucleoReferente: "", etapaAtual: "", municipio: "", estado: "SC", observacoes: "" });
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  return (
-    <Modal titulo={inicial ? "Editar Ordem de Serviço" : "Nova Ordem de Serviço"} largura={560} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={envio?.bloqueada || f.nome.trim().length < 3} onClick={() => onSalvar({ ...f, nome: f.nome.trim() })}>Salvar</button></>}>
-      {envio && <EstadoConfirmacaoEdicao envio={envio} />}
-      <fieldset disabled={envio?.bloqueada} style={{border:0,margin:0,padding:0,minWidth:0}}>
-      <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="osn">Nome</label><input id="osn" className="inp" value={f.nome} onChange={(e) => set("nome", e.target.value)} placeholder="Ex.: Major Vieira - Alteração NUI Otávio Tabalipa" /></div>
-        <div><label className="rot" htmlFor="osm">Município</label><input id="osm" className="inp" value={f.municipio} onChange={(e) => set("municipio", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="ose">Estado</label><input id="ose" className="inp" value={f.estado} maxLength={2} onChange={(e) => set("estado", e.target.value.toUpperCase())} /></div>
-        <div><label className="rot" htmlFor="osnu">Núcleo referente</label><input id="osnu" className="inp" value={f.nucleoReferente} onChange={(e) => set("nucleoReferente", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="oset">Etapa atual</label><select id="oset" className="inp" value={f.etapaAtual} onChange={(e) => set("etapaAtual", e.target.value)}><option value="">Não definida</option>{ETAPAS_PROCESSO.map((s) => <option key={s}>{s}</option>)}</select></div>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="oso">Observações</label><textarea id="oso" className="inp" rows={3} value={f.observacoes} onChange={(e) => set("observacoes", e.target.value)} /></div>
-      </div>
-      </fieldset>
-    </Modal>
-  );
-}
-
-function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, onDetalhe }) {
-  const nova = !meta;
-  const [f, setF] = useState(() => nova
-    ? { devolutiva: false, origemDev: "Prefeitura", chegadaDev: diaCivilEvento(new Date()), prazoDev: "", titulo: "", observacoes: "", checklistItens: [], semana_inicio: semanaISO(), prazo: prazoSugeridoMeta(), status: "Em andamento", setor: prefill?.setor || "", associacao_tipo: prefill?.associacao_tipo || "avulsa", associacao_id: prefill?.associacao_id || "", responsaveis: prefill?.responsaveis || [], icone: "" }
-    : { devolutiva: !!meta.devolutiva, origemDev: meta.devolutiva?.origem || "Prefeitura", chegadaDev: meta.devolutiva?.chegada || "", prazoDev: meta.devolutiva?.prazo || "", titulo: meta.titulo, observacoes: meta.observacoes || "", checklistItens: (meta.checklist || []).map((c) => ({ id: c.id, titulo: c.titulo, concluido: !!c.concluido })), semana_inicio: meta.semana_inicio || semanaISO(), prazo: meta.prazo || "", status: meta.status, setor: meta.setor || "", associacao_tipo: meta.associacao_tipo || "avulsa", associacao_id: meta.associacao_id || "", responsaveis: [...(meta.responsaveis || [])], icone: meta.icone || "" });
-  const camposIniciais = useRef(f);
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const [arquivosDev, setArquivosDev] = useState([]);
-  const [confirmarDesmarcarDev, setConfirmarDesmarcarDev] = useState(null);
-  const [registroDevId, setRegistroDevId] = useState("");
-  const registroDev = (db.metas || []).find(m => m.id === registroDevId && m.devolutiva);
-  const [salvando, setSalvando] = useState(false);
-  const tentativaMeta = useRef(null), preparandoMeta = useRef(false), avisoAnalisePendente = useRef(""), anexosTentativa = useRef([]);
-  // One operation (and one goal id) per opening of the form: saving again
-  // resumes the same request instead of creating a second goal.
-  const idOperacaoMeta = useRef(null), idMetaNova = useRef(null);
-  if (!idOperacaoMeta.current) idOperacaoMeta.current = uid("a");
-  if (nova && !idMetaNova.current) idMetaNova.current = uid("mt");
-  const rascunhoSujo = JSON.stringify(camposIniciais.current) !== JSON.stringify(f) || arquivosDev.length > 0 || !!registroDevId;
-  const confirmarCriacao = async () => {
-    setSalvando(true); setErroDev("");
-    try {
-      await tentativaMeta.current.executar();
-      setToast((nova ? (AMBIENTE.DEMO ? "Meta criada na demonstração." : "Meta criada e atribuída. Gravação confirmada.") : (AMBIENTE.DEMO ? "Meta atualizada na demonstração." : "Dados da meta atualizados. Gravação confirmada.")) + avisoAnalisePendente.current);
-      onFechar(); if (nova && onDetalhe) onDetalhe();
-    } catch (e) {
-      // Still queued and not in review: not a failure, and no new goal may be created.
-      if (emSegundoPlano(e)) { setToast(MENSAGEM_SEGUNDO_PLANO); onFechar(); return; }
-      // Nothing was sent: release the form (as the client record does) so the next
-      // save uses what is on screen; files kept for this attempt are discarded.
-      const naoEnviada = tentativaMeta.current.naoEnviada();
-      if (naoEnviada) { const soltos = anexosTentativa.current; anexosTentativa.current = []; tentativaMeta.current = null; Promise.allSettled(soltos.map(a => armazenamento.del(a.chave))); }
-      setErroDev(naoEnviada ? `${e.message} Nada foi enviado. O formulário continua aberto; depois de resolver o aviso, tente novamente.` : `${e.message || "Não foi possível confirmar a gravação."} ${nova ? "Não crie outra meta. " : ""}Confira Pendências de sincronização ou confirme novamente este mesmo pedido.`);
-    } finally { preparandoMeta.current=false; setSalvando(false); }
-  };
-  const estadoEdicao = salvando ? "enviando" : tentativaMeta.current && !tentativaMeta.current.naoEnviada() ? "pendente" : rascunhoSujo ? "rascunho" : undefined;
-  const fechar = () => {
-    if (!preparandoMeta.current && confirmarSaidaEdicao(estadoEdicao)) onFechar();
-  };
-  const [erroDev, setErroDev] = useState("");
-  const addItemChecklist = () => setF((x) => (x.checklistItens.some((y) => !y.titulo.trim()) ? x : { ...x, checklistItens: [...x.checklistItens, { id: uid("c"), titulo: "", concluido: false }] }));
-  // USO-M6: checklist vazio ganha como modelo o da meta mais recente do mesmo tipo.
-  const modeloChecklist = f.checklistItens.some((x) => x.titulo.trim()) ? null : checklistModeloMeta(db.metas, { titulo: f.titulo, setor: f.setor, associacao_tipo: f.associacao_tipo, devolutiva: f.devolutiva, excluirId: meta?.id });
-  const usarModeloChecklist = () => setF((x) => ({ ...x, checklistItens: modeloChecklist.itens.map((titulo) => ({ id: uid("c"), titulo, concluido: false })) }));
-  const erros = [];
-  if (f.titulo.trim().length < 3) erros.push("Informe o título da meta");
-  if (!f.responsaveis.length) erros.push("Selecione ao menos um responsável");
-  // USO-M10: 16 metas estavam sem setor; com setores cadastrados, a meta precisa de um.
-  const setoresAtivosMeta = setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false);
-  if (setoresAtivosMeta.length && !f.setor) erros.push("Selecione o setor da meta");
-  if (f.associacao_tipo !== "avulsa" && !f.associacao_id) erros.push("Selecione o item que será associado à meta");
-  // EDI-M6: prazo antes da segunda-feira da semana não é aceito (a devolutiva segue a regra da chegada).
-  if (!f.devolutiva && erroPrazoSemanaMeta({ prazo: f.prazo, semana: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), semanaDigitada: f.semana_inicio }, nova ? null : camposIniciais.current)) erros.push("O prazo não pode ser antes do início da semana");
-  if (f.devolutiva) {
-    if (nova && !registroDev) erros.push("Cadastre a devolutiva em Metas > Devolutivas e selecione o registro acima");
-    if (registroDev && f.associacao_id !== registroDev.associacao_id) erros.push("O núcleo deve ser o mesmo da devolutiva vinculada");
-    if (nova && !(db.nucleos || []).some(n => n.id === f.associacao_id && (db.municipios || []).some(m => m.id === n.municipioId))) erros.push("A devolutiva precisa de Município e Núcleo válidos");
-    if (f.associacao_tipo !== "nucleo" || !f.associacao_id) erros.push("Uma devolutiva precisa estar ligada a um processo");
-    if (!f.chegadaDev) erros.push("Informe a data de chegada da devolutiva");
-    if (!f.prazoDev) erros.push("Informe o prazo final para responder");
-    if (f.prazoDev && f.chegadaDev && f.prazoDev < f.chegadaDev) erros.push("O prazo não pode ser antes da chegada");
-    if (!registroDev && !arquivosDev.length && !devolutivaRestaurada(meta)?.textoOriginal?.trim() && !(meta && (meta.arquivos || []).length)) erros.push("Envie o arquivo da devolutiva");
-  }
-  const [tocados, setTocados] = useState({}), [tentouSalvar, setTentouSalvar] = useState(false);
-  const tocar = (campo) => setTocados((t) => (t[campo] ? t : { ...t, [campo]: true }));
-  const ev = errosVisiveisMeta(erros, tocados, tentouSalvar);
-  const opcoesAssoc = f.associacao_tipo === "plano" ? (db.planos || []).map((p) => [p.id, p.titulo])
-    : f.associacao_tipo === "nucleo" ? (db.nucleos || []).map((n) => [n.id, `${rotuloNucleo(db, n)}${n.nome ? `, ${n.nome}` : ""}${n.responsavel ? ` — ${n.responsavel}` : ""}`])
-    : f.associacao_tipo === "ordem_servico" ? (db.ordensServico || []).map((o) => [o.id, o.nome]) : [];
-  const salvar = async () => {
-    if (preparandoMeta.current || salvando) return;
-    if (tentativaMeta.current) { preparandoMeta.current=true; await confirmarCriacao(); return; }
-    if (erros.length) { setTentouSalvar(true); setTimeout(() => document.querySelector(".meta-formulario .msg-erro")?.scrollIntoView?.({ block: "center" }), 0); return; }
-    preparandoMeta.current=true;
-    setSalvando(true); setErroDev("");
-    const anexos = registroDev ? clone(arquivosOriginaisDevolutiva(registroDev)) : [];
-    let novaAnalise = null, falhaIA = null;
-    try {
-      if (f.devolutiva && arquivosDev.length) {
-        // IA indisponível não cancela o salvamento: a meta e os anexos são gravados e a análise fica pendente.
-        try {
-        const resultado = await analisarTeorDevolutivaIA(arquivosDev, f.observacoes);
-        novaAnalise = { ...origemAnaliseDevolutiva("teor", resultado, usuario), resumo: resultado.resumo || "", itens: (resultado.itens || []).map(it => ({...it,id:uid("iv")})), naoIdentificado: resultado.naoIdentificado || [] };
-        } catch (e) { falhaIA = e; }
-      }
-      for (const arquivo of f.devolutiva ? arquivosDev : []) {
-        const base64 = await lerBase64(arquivo);
-        const anexo = { id: uid("ar"), nome: arquivo.name, tipo: arquivo.type || "application/octet-stream", tamanho: arquivo.size, chave: `${PREFIXO_ARQ_DEV}${uid("k")}`, por: usuario.nome, data: new Date().toISOString() };
-        await armazenamento.set(anexo.chave, `data:${anexo.tipo};base64,${base64}`);
-        anexos.push(anexo);
-      }
-    } catch (e) {
-      await Promise.allSettled(anexos.filter(a => !registroDev || !arquivosOriginaisDevolutiva(registroDev).some(original => original.chave === a.chave)).map(a => armazenamento.del(a.chave)));
-      setErroDev(`Não foi possível guardar os arquivos: ${e.message}. Tente novamente.`);
-      preparandoMeta.current=false; setSalvando(false); return;
-    }
-    avisoAnalisePendente.current = falhaIA ? AVISO_ANALISE_PENDENTE : "";
-    anexosTentativa.current = anexos.filter(a => !registroDev || !arquivosOriginaisDevolutiva(registroDev).some(original => original.chave === a.chave));
-    const itens = f.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo);
-    const base = { titulo: f.titulo.trim(), observacoes: f.observacoes.trim(), semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), prazo: f.devolutiva ? f.prazoDev : f.prazo, status: f.status, setor: f.setor, associacao_tipo: f.associacao_tipo, associacao_id: f.associacao_tipo === "avulsa" ? "" : f.associacao_id, responsaveis: f.responsaveis, icone: f.icone,
-      devolutiva: f.devolutiva ? { ...devolutivaRestaurada(meta), ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
-    if (nova) {
-      const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => { const c = { id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido }; return c.concluido ? comAutoriaChecklist(c, { por: usuario.nome, em: new Date().toISOString() }) : c; }), comentarios: [], historico: [], arquivos: anexos };
-      tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
-        d.metas.unshift(m);
-        registrarHistoricoMeta(d, m, "Criada", `${m.devolutiva ? `Devolutiva da ${m.devolutiva.origem} recebida em ${dataBR(m.devolutiva.chegada)}` : "Meta"} criada por ${usuario.nome}.`, usuario);
-        anexos.forEach(anexo => registrarHistoricoMeta(d, m, "Arquivo enviado", `${anexo.nome}, ${(anexo.tamanho / 1024).toFixed(0)} KB`, usuario));
-        const outros = m.responsaveis.filter((id) => id !== usuario.id);
-        if (outros.length) novaNotificacao(d, { titulo: `Nova meta: ${m.titulo}`, texto: `${usuario.nome} atribuiu a você. Semana de ${dataBR(m.semana_inicio)}${m.prazo ? `, prazo ${dataBR(m.prazo)}` : ""}.`, rota: { pag: "metas" }, usuarios: outros, metaId: m.id });
-        return d;
-      }, "Meta criada", { id: idOperacaoMeta.current, detalhe: `${m.titulo}, ${rotuloAssociacao(db, m)}` }, { permitirOffline: true }));
-      await confirmarCriacao();
-      return;
-    } else {
-      // Apply only what this form changed since it was opened; fields another
-      // user changed meanwhile stay as they are.
-      const fi = camposIniciais.current;
-      const inicial = { titulo: fi.titulo.trim(), observacoes: fi.observacoes.trim(), semana_inicio: fi.semana_inicio, prazo: fi.devolutiva ? fi.prazoDev : fi.prazo, status: fi.status, setor: fi.setor, associacao_tipo: fi.associacao_tipo, associacao_id: fi.associacao_tipo === "avulsa" ? "" : fi.associacao_id, responsaveis: fi.responsaveis, icone: fi.icone,
-        devolutiva: fi.devolutiva ? { ...meta.devolutiva, origem: fi.origemDev, chegada: fi.chegadaDev, prazo: fi.prazoDev } : null };
-      const alterado = camposAlterados(inicial, base);
-      // Histórico com o valor anterior e o novo de cada campo alterado.
-      const opcoesMudanca = { campos: alterado, nomeUsuario: (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "usuário removido", rotuloAssociacao: (x) => (x.associacao_tipo && x.associacao_tipo !== "avulsa" ? rotuloAssociacao(db, x) : "") };
-      const checklistAlterado = JSON.stringify(fi.checklistItens.map((x) => ({ ...x, titulo: x.titulo.trim() })).filter((x) => x.titulo)) !== JSON.stringify(itens);
-      // The history describes exactly what is written below, not a comparison with the copy on screen (COD-M6):
-      // "de X para Y" for each written field (EDI-M4), plus what that description does not cover
-      // (icon, checklist and devolutiva data other than its deadline, already shown as the goal deadline).
-      const devolutivaDadosMudaram = !!(inicial.devolutiva && base.devolutiva) && ["origem", "chegada"].some((k) => (inicial.devolutiva[k] || "") !== (base.devolutiva[k] || ""));
-      const extrasMud = resumoEdicaoMeta(alterado, base, dataBR, checklistAlterado).filter((x) => x === "ícone" || x === "checklist" || (x === "dados da devolutiva" && devolutivaDadosMudaram));
-      const mud = descreverMudancasMeta(inicial, base, opcoesMudanca);
-      mud.push(...extrasMud);
-      tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
-        const q = d.metas.find((x) => x.id === meta.id);
-        const antesQ = { ...q };
-        if (alterado.status) {
-          if (q.status === "Aguardando aprovação" && base.status === "Em andamento") recusarConclusaoMeta(q,usuario,"Conclusão devolvida para ajustes pela edição da meta.",uid("h"),new Date().toISOString(),d.usuarios);
-          if (base.status !== "Aguardando aprovação") q.solicitacaoConclusao = null;
-        }
-        for (const k of Object.keys(alterado)) if (k !== "devolutiva") q[k] = base[k];
-        // Desmarcar a devolutiva guarda os dados (análise da IA inclusive) em vez de apagá-los (EDI-M3);
-        // editada, grava só os campos dela que este formulário mudou (COD-M9).
-        if (alterado.devolutiva) aplicarDevolutivaEditada(q, devolutivaAoSalvar(q.devolutiva, inicial.devolutiva, base.devolutiva), usuario, new Date().toISOString());
-        if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : [];
-        const antesChecklist = q.checklist || [];
-        if (checklistAlterado) {
-          // EDI-M8: marcar ou desmarcar aqui grava quem e quando, como no detalhe da meta.
-          const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"), { por: usuario.nome, em: new Date().toISOString() });
-          q.checklist = checklistMesclado.checklist;
-          checklistMesclado.alternados.forEach((c) => registrarHistoricoMeta(d, q, c.concluido ? "Checklist concluído" : "Checklist reaberto", c.titulo, usuario));
-          checklistMesclado.adicionados.forEach((x) => registrarHistoricoMeta(d, q, "Checklist adicionado", x.titulo, usuario));
-          checklistMesclado.removidos.forEach((c) => registrarHistoricoMeta(d, q, "Checklist removido", c.titulo, usuario));
-        }
-        if (anexos.length) { q.arquivos = [...(q.arquivos || []), ...anexos]; anexos.forEach(anexo => registrarHistoricoMeta(d, q, "Arquivo enviado", `${anexo.nome}, ${(anexo.tamanho / 1024).toFixed(0)} KB`, usuario)); }
-        const mudQ = [...descreverMudancasMeta(antesQ, base, opcoesMudanca), ...extrasMud];
-        registrarHistoricoMeta(d, q, "Editada", `Dados da meta atualizados: ${mudQ.join("; ") || "sem mudanças"}.`, usuario);
-        return d;
-      }, "Meta editada", { id: idOperacaoMeta.current, detalhe: `${meta.titulo}: ${mud.join("; ") || "sem mudanças"}` }, { permitirOffline: true }));
-      await confirmarCriacao();
-    }
-  };
-  // Directors creating a goal get three suggestions from the AI agent beside the form.
-  const sugerir = nova && podeUsarAgentes(usuario);
-  const usarSugestao = (s) => {
-    const prazo = new Date(); prazo.setDate(prazo.getDate() + s.prazoDias);
-    setF((x) => ({ ...x, titulo: s.titulo, observacoes: s.motivo ? `${s.motivo}${x.observacoes.trim() ? `\n\n${x.observacoes.trim()}` : ""}` : x.observacoes,
-      prazo: x.devolutiva ? x.prazo : `${prazo.getFullYear()}-${String(prazo.getMonth() + 1).padStart(2, "0")}-${String(prazo.getDate()).padStart(2, "0")}`,
-      checklistItens: [...x.checklistItens.filter((c) => c.titulo.trim()), ...s.checklist.map((titulo) => ({ id: uid("c"), titulo, concluido: false }))] }));
-    setToast("Sugestão aplicada. Revise e escolha os responsáveis.");
-  };
-  return (
-    <Modal titulo={nova ? "Nova Meta" : "Editar meta"} largura={sugerir ? 1040 : 640} onFechar={fechar}
-      rodape={<><button className="btn" disabled={salvando} onClick={fechar}>Cancelar</button><button className="btn btn-primario" disabled={salvando || (!!tentativaMeta.current && !tentativaMeta.current.podeRetentar())} onClick={salvar}>{salvando ? "Confirmando…" : tentativaMeta.current ? "Confirmar mesmo pedido" : "Salvar"}</button></>}>
-      {erroDev && <div className="msg-erro" role="alert">{erroDev}</div>}
-      {tentativaMeta.current && <p role="status">Formulário preservado. Uma nova tentativa acompanha este mesmo pedido.</p>}
-      <fieldset data-estado-edicao={estadoEdicao} disabled={salvando || !!tentativaMeta.current} style={{border:0,padding:0,margin:0,minWidth:0}}>
-      <div className={sugerir ? "meta-com-sugestoes" : undefined}>
-      <div className="meta-formulario">
-      <label className="tag" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", display: "flex", alignItems: "center", gap: 8, marginBottom: 12, whiteSpace: "normal" }}>
-        <span className="chave"><input type="checkbox" checked={f.devolutiva} onChange={(e) => {
-          if (!e.target.checked) { const pergunta = !nova && confirmacaoDesmarcarDevolutiva(meta); if (pergunta) { setConfirmarDesmarcarDev(pergunta); return; } }
-          set("devolutiva", e.target.checked);
-          if (e.target.checked) { set("associacao_tipo", "nucleo"); const guardada = !meta?.devolutiva && devolutivaRestaurada(meta); if (guardada) setF((x) => ({ ...x, origemDev: guardada.origem || x.origemDev, chegadaDev: guardada.chegada || x.chegadaDev, prazoDev: guardada.prazo || x.prazoDev })); }
-        }} /><span /></span>
-        Esta meta é uma devolutiva
-      </label>
-      {f.devolutiva && <BuscaItem id="devregistrada" rotulo="Vincular devolutiva cadastrada" mostrarTodos itens={catalogoDevolutivas(db.metas).filter(r => r.meta.id !== meta?.id).map(({meta:m}) => [m.id, m.titulo + " — " + rotuloAssociacao(db,m)])} valor={registroDevId} onEscolher={id => { const m = db.metas.find(x => x.id === id); setRegistroDevId(id); if(m) {setArquivosDev([]);setF(x => ({...x, associacao_tipo:"nucleo", associacao_id:m.associacao_id, origemDev:m.devolutiva.origem, chegadaDev:m.devolutiva.chegada, prazoDev:m.devolutiva.prazo || m.prazo}));} }} placeholder="Buscar por título, município ou núcleo" />}
-      {f.devolutiva && ev.registroDev && <div className="msg-erro" role="alert" style={{ marginBottom: 10 }}>{ev.registroDev}</div>}
-      {f.devolutiva && (
-        <div className="card" style={{ padding: 14, marginBottom: 12 }}>
-          <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))" }}>
-            <div><label className="rot" htmlFor="mtdo">Origem</label><select id="mtdo" className="inp" value={f.origemDev} onChange={(e) => set("origemDev", e.target.value)}>{ORIGENS_DEVOLUTIVA.map((o) => <option key={o}>{o}</option>)}</select></div>
-            <div><label className="rot" htmlFor="mtdc">Data de chegada</label><input id="mtdc" type="date" className={`inp${ev.chegadaDev ? " erro" : ""}`} value={f.chegadaDev} onBlur={() => tocar("chegadaDev")} onChange={(e) => set("chegadaDev", e.target.value)} />{ev.chegadaDev && <div className="msg-erro" role="alert">{ev.chegadaDev}</div>}</div>
-            <div><label className="rot" htmlFor="mtdp">Prazo final</label><input id="mtdp" type="date" className={`inp${ev.prazoDev ? " erro" : ""}`} value={f.prazoDev} onBlur={() => tocar("prazoDev")} onChange={(e) => set("prazoDev", e.target.value)} />{ev.prazoDev && <div className="msg-erro" role="alert">{ev.prazoDev}</div>}</div>
-          </div>
-          <label className="rot" htmlFor="mtda" style={{ marginTop: 12 }}>Arquivos da devolutiva (até 5)</label>
-          <input id="mtda" type="file" multiple accept={EXTENSOES_ACEITAS} disabled={salvando} className="inp" onChange={(e) => {
-            const novos = Array.from(e.target.files || []); e.target.value = "";
-            if (novos.length + arquivosDev.length + (meta?.arquivos || []).length > 5) { setErroDev("Cada devolutiva permite até 5 arquivos. Remova um arquivo antes de adicionar outro."); return; }
-            const invalido = validarLoteDevolutiva(novos, arquivosDev.length + (meta?.arquivos || []).length, EXTENSOES_ACEITAS.split(","), MAX_ARQUIVO);
-            if (invalido) { setErroDev(invalido); return; }
-            setErroDev(""); setArquivosDev(atuais => [...atuais, ...novos]);
-          }} />
-          {arquivosDev.map((a, i) => <div key={i} className="flex items-center gap-2" style={{marginTop:6}}><span style={{flex:1}}>{a.name}</span><button className="btn-icone" disabled={salvando} aria-label={`Remover ${a.name}`} onClick={() => {setArquivosDev(atual => atual.filter((_,j) => j !== i));setErroDev("");}}><Trash2 size={14} /></button></div>)}
-          {!nova && erroDev && <div className="msg-erro" role="alert">{erroDev}</div>}
-          {ev.arquivosDev && <div className="msg-erro" role="alert">{ev.arquivosDev}</div>}
-          <div className="ajuda">Os arquivos ficam guardados com a meta e aparecem na aba Devolutivas do processo. O prazo da meta passa a ser o prazo final da devolutiva.</div>
-          {meta && (meta.arquivos || []).length > 0 && <div className="ajuda">Já anexado: {(meta.arquivos || []).map((a) => a.nome).join(", ")}</div>}
-        </div>
-      )}
-      <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtt">Título da meta (obrigatório)</label><input id="mtt" className={`inp${ev.titulo ? " erro" : ""}`} value={f.titulo} aria-required="true" aria-invalid={!!ev.titulo} onBlur={() => tocar("titulo")} onChange={(e) => set("titulo", e.target.value)} />{ev.titulo && <div className="msg-erro" role="alert">{ev.titulo}</div>}</div>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mto">Observações</label><textarea id="mto" className="inp" rows={2} value={f.observacoes} placeholder="Contexto, instruções ou observações da meta" onChange={(e) => set("observacoes", e.target.value)} /></div>
-        <div style={{ gridColumn: "1 / -1" }}>
-          <span className="rot">Checklist ({f.checklistItens.filter((x) => x.concluido).length} de {f.checklistItens.length})</span>
-          {f.checklistItens.map((x, i) => (
-            <div key={x.id || i} className="item-checklist">
-              <input type="checkbox" checked={!!x.concluido} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} aria-label={`Concluir ${x.titulo || "item"}`}
-                onChange={() => set("checklistItens", f.checklistItens.map((y, j) => (j === i ? { ...y, concluido: !y.concluido } : y)))} />
-              <input className="inp" value={x.titulo} placeholder="Descreva o item" aria-label={`Item ${i + 1} do checklist`}
-                onChange={(e) => set("checklistItens", f.checklistItens.map((y, j) => (j === i ? { ...y, titulo: e.target.value } : y)))}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addItemChecklist(); } }} />
-              <button className="btn-icone" onClick={() => set("checklistItens", f.checklistItens.filter((y, j) => j !== i))} aria-label={`Remover item ${i + 1}`}><Trash2 size={14} /></button>
-            </div>
-          ))}
-          <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={addItemChecklist}><Plus size={14} />Adicionar item</button>
-          {modeloChecklist && <button className="btn btn-sm" style={{ marginTop: 8, marginLeft: 8 }} onClick={usarModeloChecklist} title={`Meta de ${modeloChecklist.motivo}. Os itens entram desmarcados e podem ser editados antes de salvar.`}><Copy size={14} />Usar o checklist de “{modeloChecklist.titulo}” ({modeloChecklist.itens.length} {modeloChecklist.itens.length === 1 ? "item" : "itens"})</button>}
-          <div className="ajuda">Marque os que já estão feitos. O Enter cria o próximo item.</div>
-        </div>
-        <div><label className="rot" htmlFor="mts">Semana</label><input id="mts" type="date" className="inp" value={f.semana_inicio} onChange={(e) => set("semana_inicio", e.target.value)} />{semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) !== f.semana_inicio && <div className="ajuda">A semana começa na segunda-feira: será gravada como {dataBR(semanaAoSalvar(f.semana_inicio, meta?.semana_inicio))}.</div>}</div>
-        <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className={`inp${ev.prazo ? " erro" : ""}`} min={f.devolutiva ? undefined : semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) || undefined} value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onBlur={() => tocar("prazo")} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}{ev.prazo && <div className="msg-erro" role="alert">{ev.prazo}</div>}</div>
-        <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x} disabled={statusMetaBloqueadoNaEdicao(x, nova ? "" : camposIniciais.current.status, aprovaMetas(usuario))}>{x}</option>)}</select></div>
-        <div><label className="rot" htmlFor="mtse">{setoresAtivosMeta.length ? "Setor (obrigatório)" : "Setor"}</label><select id="mtse" className={`inp${ev.setor ? " erro" : ""}`} value={f.setor} aria-invalid={!!ev.setor} onBlur={() => tocar("setor")} onChange={(e) => { tocar("setor"); set("setor", e.target.value); }}><option value="">{setoresAtivosMeta.length ? "Selecione o setor" : "Sem setor"}</option>{setoresAtivosMeta.map((s) => <option key={s.id}>{s.nome}</option>)}</select>{ev.setor && <div className="msg-erro" role="alert">{ev.setor}</div>}</div>
-        <div style={{ gridColumn: "1 / -1" }}>
-          <label className="rot" htmlFor="mta">Associar meta a</label>
-          <select id="mta" className="inp" value={f.associacao_tipo} onChange={(e) => { set("associacao_tipo", e.target.value); set("associacao_id", ""); }}>{ASSOC_TIPOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
-          {ev.associacao && <div className="msg-erro" role="alert">{ev.associacao}</div>}
-        </div>
-        {f.associacao_tipo !== "avulsa" && (
-          <div style={{ gridColumn: "1 / -1" }}>
-            <BuscaItem id="mtai" rotulo="Item associado" itens={opcoesAssoc} valor={f.associacao_id} onEscolher={(v) => set("associacao_id", v)}
-              placeholder={f.associacao_tipo === "nucleo" ? "Buscar por município, remessa ou núcleo" : f.associacao_tipo === "ordem_servico" ? "Buscar pelo nome da ordem de serviço" : "Buscar pelo nome do plano"} />
-          </div>
-        )}
-      </div>
-      {/* USO-M10: nenhuma das 180 metas escolheu ícone; a escolha fica recolhida e o card usa o sugerido. */}
-      <details style={{ marginTop: 14 }} open={camposIniciais.current.icone ? true : undefined}><summary className="rot" style={{ cursor: "pointer", display: "list-item" }}>Ícone do card (opcional)</summary><SeletorIcone valor={f.icone} sugestao={sugerirIcone(f.titulo)} onEscolher={(v) => set("icone", v)} rotulo="Escolha um ícone ou deixe em auto (o card usa o sugerido)" /></details>
-      <span className="rot" style={{ marginTop: 14 }}>Responsáveis (obrigatório)</span>
-      <div className="flex flex-wrap gap-2">
-        {/* EDI-M10: quem já estava atribuído aparece mesmo inativo, com etiqueta, para poder ser desmarcado. */}
-        {opcoesResponsaveisMeta(db.usuarios, nova ? [] : camposIniciais.current.responsaveis).map((u) => (
-          <label key={u.id} className={`tag ${f.responsaveis.includes(u.id) ? "tag-neutra" : ""}`} style={{ border: "1px solid var(--line)", padding: "5px 10px", cursor: "pointer" }}>
-            <input type="checkbox" checked={f.responsaveis.includes(u.id)} onChange={() => { tocar("responsaveis"); set("responsaveis", f.responsaveis.includes(u.id) ? f.responsaveis.filter((x) => x !== u.id) : [...f.responsaveis, u.id]); }} style={{ accentColor: "#0F5F5B" }} />{u.nome}{u.etiqueta && <span className="ajuda" style={{ margin: "0 0 0 4px" }}>({u.etiqueta})</span>}
-          </label>
-        ))}
-      </div>
-      {ev.responsaveis && <div className="msg-erro" role="alert">{ev.responsaveis}</div>}
-      {tentouSalvar && erros.length > 0 && <div className="msg-erro" role="alert" style={{ marginTop: 10 }}>Confira os campos destacados acima antes de salvar.{ev.geral ? ` ${ev.geral}` : ""}</div>}
-      {/* USO-M7: o que o Salvar vai gravar, visível antes de salvar. */}
-      {(() => { const resumo = resumoAntesDeSalvarMeta(nova ? null : camposIniciais.current, { ...f, semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) }, (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "Usuário removido"); return resumo.length > 0 && <div className="card" role="status" style={{ padding: "10px 14px", marginTop: 12, background: "var(--soft)" }}><strong style={{ color: "var(--titulo)" }}>{nova ? "Ao salvar, a meta será criada" : "Ao salvar, muda"}</strong><ul style={{ margin: "4px 0 0 18px", padding: 0 }}>{resumo.map((l) => <li key={l}>{l}</li>)}</ul></div>; })()}
-      </div>
-      {sugerir && <SugestoesMetas setorMeta={f.setor} onUsar={usarSugestao} />}
-      </div>
-      </fieldset>
-      {confirmarDesmarcarDev && <div onKeyDown={(e) => e.stopPropagation()}><ModalConfirmar {...confirmarDesmarcarDev} onFechar={() => setConfirmarDesmarcarDev(null)} onConfirmar={() => { setConfirmarDesmarcarDev(null); set("devolutiva", false); }} /></div>}
-    </Modal>
-  );
-}
-
-function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar, focarComentario = false }) {
-  const [item, setItem] = useState("");
-  const [comentario, setComentario] = useState("");
-  const [comentarioEditado, setComentarioEditado] = useState(null);
-  const [excluir, setExcluir] = useState(false);
-  const [remocao, setRemocao] = useState(null);
-  const [recusando, setRecusando] = useState(false);
-  const [motivoRecusa, setMotivoRecusa] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [erroArquivo, setErroArquivo] = useState("");
-  const [analiseIA, setAnaliseIA] = useState(false);
-  const [confirmarRevisao, setConfirmarRevisao] = useState(false);
-  const [relatorioIA, setRelatorioIA] = useState(false);
-  const entradaArquivo = useRef(null);
-  // USO-M12: aberta pelo "Comentar" do cartão, a meta já mostra a caixa de comentário com o cursor nela.
-  const campoComentario = useRef(null);
-  useEffect(() => { if (!focarComentario) return; const el = campoComentario.current; el?.scrollIntoView?.({ block: "center" }); el?.focus?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const envio = useConfirmacaoEdicao(mutar, setToast);
-  // EDI-M5: com aviso adiado desta meta, Editar primeiro carrega a versão atual
-  // (nenhum formulário está aberto ainda) e, se ela mudou, mostra o que mudou.
-  const adiadas = useAtualizacoesAdiadas();
-  const [mudancaMeta, setMudancaMeta] = useState(null), [carregandoVersao, setCarregandoVersao] = useState(false), [versaoCarregada, setVersaoCarregada] = useState(0);
-  const versaoVista = useRef(null);
-  useEffect(() => {
-    if (!versaoVista.current) return;
-    const { antes, carregada } = versaoVista.current; versaoVista.current = null;
-    const campos = carregada ? camposMetaAlterados(antes, (db.metas || []).find((x) => x.id === metaId)) : [];
-    if (carregada && !campos.length) { onEditar(); return; }
-    setMudancaMeta(campos);
-  }, [versaoCarregada]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || comentarioEditado || motivoRecusa) && "rascunho"))) onFechar(); };
-  const m = (db.metas || []).find((x) => x.id === metaId);
-  const editar = async () => {
-    if (AMBIENTE.DEMO || mudancaMeta || !adiadaParaMeta(adiadas, metaId)) { onEditar(); return; }
-    const antes = clone(m); setCarregandoVersao(true);
-    const carregada = await aplicarAdiadas();
-    setCarregandoVersao(false); versaoVista.current = { antes, carregada }; setVersaoCarregada((n) => n + 1);
-  };
-  if (!m) return null;
-  const gerencia = gerenciaMetas(usuario);
-  const colabora = podeColaborarMeta(m, usuario);
-  const nomeUsuario = (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "Usuário removido";
-  const alterar = (fn, acao, descricao) => mutar((d) => { const q = d.metas.find((x) => x.id === m.id); fn(q, d); registrarHistoricoMeta(d, q, acao, descricao, usuario); return d; }, `Meta: ${acao.toLowerCase()}`, { detalhe: `${m.titulo}${descricao ? `: ${descricao}` : ""}` });
-  const concluir = (semRevisao = false) => {
-    if (m.devolutiva && semRevisao !== true) {setConfirmarRevisao(true);return;}
-    setConfirmarRevisao(false);
-    const id = uid("h"), data = new Date().toISOString();
-    envio.executar(d => { const q=d.metas.find(x=>x.id===m.id); if (!q || !solicitarConclusaoMeta(q,usuario,id,data)) return d;
-      novaNotificacao(d,{titulo:`Conclusão solicitada: ${q.titulo}`,texto:`${usuario.nome} enviou para aprovação.`,rota:{pag:"metas"},...destinatariosPedidoConclusao(d.usuarios,aprovaMetas,usuario.id),metaId:q.id});return d;
-    }, "Meta: conclusão solicitada", {detalhe:m.titulo}, "Meta enviada para aprovação.", onFechar);
-  };
-  const recusar = () => {
-    const id = uid("h"), data = new Date().toISOString();
-    envio.executar(d => { const q=d.metas.find(x=>x.id===m.id); if (!q || !recusarConclusaoMeta(q,usuario,motivoRecusa,id,data,d.usuarios)) return d;
-      const solicitante=q.recusasConclusao.at(-1).solicitanteId;
-      novaNotificacao(d,{titulo:`Conclusão recusada: ${q.titulo}`,texto:motivoRecusa.trim(),rota:{pag:"metas"},usuarios:[...new Set([...(q.responsaveis||[]),...(solicitante?[solicitante]:[])])],metaId:q.id});return d;
-    }, "Meta: conclusão recusada", {detalhe:`${m.titulo}: ${motivoRecusa.trim()}`}, "Recusa registrada. A meta voltou para Em andamento.", onFechar);
-  };
-  const aprovar = () => envio.executar(d => aprovarConclusaoMeta(d, m.id, usuario), "Meta: conclusão aprovada", { detalhe: m.titulo }, "Conclusão aprovada.", onFechar);
-  const enviarAnexo = async (arq) => {
-    setErroArquivo("");
-    if (!arq || enviando || envio.bloqueada) return;
-    if (m.devolutiva && (m.arquivos || []).length >= 5) { setErroArquivo("Cada devolutiva permite até 5 arquivos."); return; }
-    if (arq.size > MAX_ARQUIVO) { setErroArquivo(`"${arq.name}" passa do tamanho permitido.`); return; }
-    setEnviando(true);
-    try {
-      const base64 = await lerBase64(arq);
-      const anexo = { id: uid("ar"), nome: arq.name, tipo: arq.type || "application/octet-stream", tamanho: arq.size, chave: `${PREFIXO_ARQ_META}${uid("k")}`, por: usuario.nome, data: new Date().toISOString() };
-      await armazenamento.set(anexo.chave, `data:${anexo.tipo};base64,${base64}`);
-      alterar((q) => { q.arquivos = [...(q.arquivos || []), anexo]; }, "Arquivo enviado", `${arq.name}, ${(arq.size / 1024).toFixed(0)} KB`);
-      setToast(AMBIENTE.DEMO ? "Arquivo anexado na demonstração." : "Anexo preparado neste aparelho. Acompanhe a confirmação do envio.");
-    } catch (e) { setErroArquivo(`Não foi possível enviar: ${e.message}.`); }
-    finally { setEnviando(false); if (entradaArquivo.current) entradaArquivo.current.value = ""; }
-  };
-  const baixarAnexo = async (a) => {
-    try {
-      await exigirAcao("metas","exportar"); await exigirAcao("documentos","exportar");
-      const dataUrl = await armazenamento.get(a.chave);
-      if (!dataUrl) throw new Error("arquivo não encontrado");
-      baixarArquivo(a.nome, await (await fetch(dataUrl)).blob(), a.tipo);
-    } catch (e) { setToast("Não foi possível abrir o arquivo."); }
-  };
-  const removerAnexo = async (a) => {
-    // Earlier durable intentions can still reference this local payload.
-    // Remove metadata only; preserve bytes until reachability can be proven.
-    alterar((q) => { q.arquivos = (q.arquivos || []).filter((x) => x.id !== a.id); }, "Arquivo removido", a.nome);
-    setToast(AMBIENTE.DEMO ? "Anexo removido na demonstração." : "Remoção do anexo aguardando confirmação.");
-  };
-  // EDI-M7: o autor corrige ou apaga o próprio comentário; o histórico guarda o antes e o depois.
-  const salvarComentarioEditado = () => {
-    const c = (m.comentarios || []).find((x) => x.id === comentarioEditado?.id), texto = comentarioEditado?.texto.trim();
-    if (!c || !texto) return;
-    if (texto !== c.texto) alterar((q) => { const x = (q.comentarios || []).find((y) => y.id === c.id); if (x) x.texto = texto; }, "Comentário editado", historicoComentarioEditado(c.texto, texto));
-    setComentarioEditado(null);
-  };
-  const apagarComentario = (c) => setRemocao({ ...confirmacaoRemocaoMeta("comentario", c.texto), onConfirmar: () => alterar((q) => { q.comentarios = (q.comentarios || []).filter((y) => y.id !== c.id); }, "Comentário apagado", historicoComentarioApagado(c.texto)) });
-  const nucleo = nucleoDaMeta(db, m);
-  const acaoConclusao = podeSolicitarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={concluir}>Enviar para aprovação</button>
-    : podeAprovarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={aprovar}><Check size={15} />Aprovar conclusão</button>
-    : vePendenteAprovacao(m) && respMeta(m, usuario) ? <Tag tipo="pend">Aguardando aprovação</Tag> : null;
-  return (
-    <Modal titulo={m.titulo} largura={680} onFechar={fechar}
-      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{podeEditarDadosMeta(m, usuario, gerencia) && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
-      <EstadoConfirmacaoEdicao envio={envio} />
-      {mudancaMeta && <div role="status" style={{ marginBottom: 12 }}><Aviso tipo="info">{mudancaMeta.length ? `Outra pessoa alterou esta meta enquanto você a via (${listaEmPortugues(mudancaMeta)}). Os dados desta janela já são os atuais; toque em Editar para continuar.` : "Outra pessoa alterou Metas enquanto esta janela estava aberta, e a versão atual ainda não pôde ser carregada. Feche e abra a meta de novo antes de editar, ou toque em Editar para continuar assim mesmo."}</Aviso></div>}
-      {recusando && <section className="bloco-modal" aria-label="Recusar conclusão">
-        <label className="rot" htmlFor="motivo-recusa-meta">Motivo da recusa</label>
-        <textarea id="motivo-recusa-meta" className="inp" rows={3} autoFocus value={motivoRecusa} onChange={e=>setMotivoRecusa(e.target.value)} />
-        <p className="ajuda">A meta voltará para Em andamento. Esta recusa contará uma vez para a meta e para quem solicitou a aprovação.</p>
-        <div className="flex gap-2"><button className="btn" onClick={()=>setRecusando(false)}>Cancelar recusa</button><button className="btn btn-perigo" disabled={envio.bloqueada || !motivoRecusa.trim()} onClick={recusar}>Confirmar recusa</button></div>
-      </section>}
-      <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 12 }}>
-        <Tag>{rotuloAssociacao(db, m)}</Tag><Tag tipo={TAG_META[m.status]}>{m.status}</Tag><Tag>{m.setor || "Sem setor"}</Tag><Tag tipo={totalRecusasMeta(m) ? "pend" : "neutra"}>{totalRecusasMeta(m)} recusa(s) de aprovação</Tag>
-        {m.devolutiva && <Tag tipo="pend"><Reply size={12} />Devolutiva {m.devolutiva.origem}, chegou em {dataBR(m.devolutiva.chegada)}</Tag>}
-        {nucleo && <button className="btn btn-sm" onClick={() => { onFechar(); ir({ pag: "nucleo", id: nucleo.id }); }}>Abrir processo</button>}
-      </div>
-      <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))" }}>
-        <div className="indicador"><span className="indicador-titulo">Semana</span><span style={{ fontWeight: 650 }}>{dataBR(m.semana_inicio)} a {dataBR(fimDaSemana(m.semana_inicio))}</span></div>
-        <div className="indicador"><span className="indicador-titulo">Prazo</span><span style={{ fontWeight: 650 }}>{m.prazo ? dataBR(m.prazo) : "Sem prazo"}</span></div>
-        <div className="indicador"><span className="indicador-titulo">Responsáveis</span><span style={{ fontWeight: 650 }}>{(m.responsaveis || []).map(nomeUsuario).join(", ") || "Sem responsável"}</span></div>
-      </div>
-      <p className="obs-modal">{m.observacoes || "Sem observações."}</p>
-
-      {confirmarRevisao && <Modal titulo="Revisão altamente recomendada" onFechar={() => setConfirmarRevisao(false)} rodape={<><button className="btn" onClick={() => concluir(true)}>Enviar sem revisão</button><button className="btn btn-primario" onClick={() => {setConfirmarRevisao(false);setAnaliseIA(true);}}>Enviar material corrigido à IA</button></>}><p>Antes de enviar a meta para aprovação, recomendamos conferir o material corrigido com a devolutiva original. Essa revisão é opcional.</p></Modal>}
-      {m.devolutiva && (() => {
-        const etapa1 = m.devolutiva.analiseIA?.etapa1;
-        const etapa2 = m.devolutiva.analiseIA?.etapa2;
-        const { contagem, pendentes, pronto } = resumoEtapa2(etapa2, etapa1);
-        return (
-          <section className="bloco-modal">
-            <h3 className="titulo-bloco">Análise de IA da devolutiva</h3>
-            {etapa1?.resumo && <p>{etapa1.resumo}</p>}
-            {!etapa1 && <p className="ajuda" style={{ margin: "0 0 8px" }}>A devolutiva ainda não foi analisada pela IA.</p>}
-            {analisePendenteDevolutiva(m.devolutiva) && <p className="msg-erro" role="status" style={{ margin: "0 0 8px" }}>Análise de IA pendente{analisePendenteDevolutiva(m.devolutiva).desde ? ` desde ${dataHoraBR(analisePendenteDevolutiva(m.devolutiva).desde)}` : ""}: a devolutiva e os anexos foram salvos, mas a IA não respondeu ({analisePendenteDevolutiva(m.devolutiva).motivo || "serviço indisponível"}).</p>}
-            {etapa1 && (
-              <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 8 }}>
-                <Tag tipo="neutra"><Sparkles size={12} />Etapa 1: {etapa1.itens.length} item(ns) a corrigir</Tag>
-                {etapa2 ? (pronto ? <Tag tipo="ok"><Check size={12} />Etapa 2: pronto para responder</Tag> : <Tag tipo="bloq"><AlertTriangle size={12} />Etapa 2: ainda falta {pendentes || contagem.nao_corrigido || 0} ponto(s)</Tag>) : <Tag tipo="pend">Etapa 2 pendente: conferir o trabalho corrigido</Tag>}
-                {!!contagem.nao_verificavel && <Tag tipo="pend">{contagem.nao_verificavel} não verificável(is)</Tag>}
-              </div>
-            )}
-            {etapa1 && !etapa2 && <p className="ajuda" style={{ margin: "0 0 8px" }}>Altamente recomendado antes de concluir: envie o material corrigido para revisão pela IA. A revisão é opcional e compara o material com a devolutiva original.</p>}
-            <div className="flex flex-wrap gap-2">
-              {etapa1 && <button className="btn btn-sm" onClick={() => setRelatorioIA(true)}><Sparkles size={13} />Ver relatório da IA</button>}
-              {podeAnalisarDevolutiva(m,usuario) && <button className="btn btn-sm btn-primario" onClick={() => setAnaliseIA(true)}><Sparkles size={13} />{!etapa1 ? "Analisar devolutiva" : etapa2 ? "Conferir de novo" : "Conferir trabalho corrigido"}</button>}
-            </div>
-          </section>
-        );
-      })()}
-
-      <section className="bloco-modal">
-      <h3 className="titulo-bloco">Checklist <span className="conta-bloco">{(m.checklist || []).filter((c) => c.concluido).length} de {(m.checklist || []).length}</span></h3>
-      {(m.checklist || []).map((c) => (
-        <div key={c.id} className="flex items-center gap-2 linha-checklist" style={{ padding: "4px 0" }}>
-          <input id={`ck-${c.id}`} type="checkbox" checked={!!c.concluido} disabled={!colabora} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} aria-label={c.titulo}
-            onChange={() => alterar((q) => { const x = q.checklist.find((y) => y.id === c.id); x.concluido = !x.concluido; x.concluido_por = x.concluido ? usuario.nome : ""; x.concluido_em = x.concluido ? new Date().toISOString() : ""; }, c.concluido ? "Checklist reaberto" : "Checklist concluído", c.titulo)} />
-          <label htmlFor={`ck-${c.id}`} style={{ flex: 1, cursor: colabora ? "pointer" : "default", textDecoration: c.concluido ? "line-through" : "none", color: c.concluido ? "var(--muted)" : "var(--text)" }}>{c.titulo}{c.concluido && c.concluido_por ? <span className="ajuda" style={{ margin: "0 0 0 6px" }}>por {c.concluido_por}</span> : null}</label>
-          {colabora && <button className="btn-icone" onClick={() => setRemocao({ ...confirmacaoRemocaoMeta("checklist", c.titulo), onConfirmar: () => alterar((q) => { q.checklist = q.checklist.filter((y) => y.id !== c.id); }, "Checklist removido", c.titulo) })} aria-label={`Remover ${c.titulo}`}><Trash2 size={13} /></button>}
-        </div>
-      ))}
-      {colabora && (
-        <div className="flex gap-2" style={{ marginTop: 6 }}>
-          <input className="inp" value={item} placeholder="Novo item do checklist" onChange={(e) => setItem(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && item.trim()) { alterar((q) => { q.checklist = [...(q.checklist || []), { id: uid("c"), titulo: item.trim(), concluido: false }]; }, "Checklist adicionado", item.trim()); setItem(""); } }} />
-          <button className="btn btn-sm" disabled={!item.trim()} onClick={() => { alterar((q) => { q.checklist = [...(q.checklist || []), { id: uid("c"), titulo: item.trim(), concluido: false }]; }, "Checklist adicionado", item.trim()); setItem(""); }}><Plus size={14} />Adicionar</button>
-        </div>
-      )}
-
-      </section>
-
-      <section className="bloco-modal">
-      <h3 className="titulo-bloco">Arquivos <span className="conta-bloco">{(m.arquivos || []).length}</span></h3>
-      {(m.arquivos || []).map((a) => (
-        <div key={a.id} className="flex flex-wrap items-center gap-2" style={{ padding: "8px 0", borderTop: "1px solid var(--line2)" }}>
-          <Paperclip size={15} style={{ color: "var(--muted)", flex: "none" }} />
-          <span style={{ flex: 1, minWidth: 140 }}><strong style={{ fontWeight: 650 }}>{a.nome}</strong><span className="ajuda" style={{ display: "block", margin: 0 }}>{(a.tamanho / 1024).toFixed(0)} KB, enviado por {a.por} em {dataBR(a.data)}</span></span>
-          <VerArquivoMeta arquivo={a} />
-          <button className="btn btn-sm" onClick={() => baixarAnexo(a)}><Download size={13} />Baixar</button>
-          {colabora && <button className="btn-icone" onClick={() => setRemocao({ ...confirmacaoRemocaoMeta("anexo", a.nome), onConfirmar: () => removerAnexo(a) })} aria-label={`Remover ${a.nome}`}><Trash2 size={14} /></button>}
-        </div>
-      ))}
-      {!(m.arquivos || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhum arquivo enviado.</p>}
-      {colabora && (
-        <div style={{ marginTop: 8 }}>
-          <input ref={entradaArquivo} type="file" style={{ display: "none" }} onChange={(e) => enviarAnexo(e.target.files?.[0])} />
-          <button className="btn btn-sm" disabled={enviando} onClick={() => entradaArquivo.current?.click()}>{enviando ? <Loader2 size={13} className="girando" /> : <Upload size={13} />}Enviar arquivo</button>
-          {erroArquivo && <div className="msg-erro">{erroArquivo}</div>}
-          <div className="ajuda">PDF, imagem ou documento, até 25 MB. Devolutivas permitem até 5 arquivos.</div>
-        </div>
-      )}
-
-      </section>
-
-      <section className="bloco-modal">
-      <h3 className="titulo-bloco">Comentários <span className="conta-bloco">{(m.comentarios || []).length}</span></h3>
-      {!(m.comentarios || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhum comentário ainda.</p>}
-      {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span>{colabora && autorDoComentarioMeta(c, usuario) && comentarioEditado?.id !== c.id && <span className="flex gap-1" style={{ marginLeft: "auto" }}><button className="btn-icone" onClick={() => setComentarioEditado({ id: c.id, texto: c.texto || "" })} aria-label="Editar comentário"><Pencil size={13} /></button><button className="btn-icone" onClick={() => apagarComentario(c)} aria-label="Apagar comentário"><Trash2 size={13} /></button></span>}</span>
-        {comentarioEditado?.id === c.id ? <div className="flex gap-2" style={{ marginTop: 4 }}><input className="inp" autoFocus aria-label="Corrigir comentário" value={comentarioEditado.texto} onChange={(e) => setComentarioEditado({ id: c.id, texto: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setComentarioEditado(null); } if (e.key === "Enter") salvarComentarioEditado(); }} /><button className="btn btn-sm" onClick={() => setComentarioEditado(null)}>Cancelar</button><button className="btn btn-sm btn-primario" disabled={!comentarioEditado.texto.trim()} onClick={salvarComentarioEditado}>Salvar</button></div> : <div style={{ marginTop: 2 }}>{c.texto}</div>}</div>)}
-      {colabora && (
-        <div className="flex gap-2" style={{ marginTop: 6 }}>
-          <input ref={campoComentario} className="inp" value={comentario} placeholder="Escreva um comentário" aria-label="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
-          <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
-        </div>
-      )}
-
-      </section>
-
-      <section className="bloco-modal historico">
-      <h3 className="titulo-bloco">Histórico <span className="conta-bloco">{(m.historico || []).length}</span></h3>
-      {(m.historico || []).length ? m.historico.map((h) => (
-        <div key={h.id} className="linha-historico">
-          <span className="ponto-historico" aria-hidden="true" />
-          <span><strong style={{ color: "var(--titulo)", fontWeight: 700 }}>{h.acao}</strong>{h.descricao ? `: ${h.descricao}` : ""}<span className="ajuda" style={{ display: "block", margin: 0 }}>{h.autor}, {dataHoraBR(h.data)}</span></span>
-        </div>
-      )) : <p className="ajuda" style={{ margin: 0 }}>Sem histórico.</p>}
-      </section>
-      {analiseIA && <ModalAnaliseDevolutiva db={db} meta={m} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnaliseIA(false)} />}
-      {relatorioIA && <ModalRelatorioDevolutiva db={db} usuario={usuario} meta={m} onFechar={() => setRelatorioIA(false)} />}
-      {remocao && <div onKeyDown={(e) => e.stopPropagation()}><ModalConfirmar {...remocao} onFechar={() => setRemocao(null)} onConfirmar={() => { setRemocao(null); remocao.onConfirmar(); }} /></div>}
-      {excluir && <ModalMotivo titulo="Arquivar esta meta?" texto="A meta sai das listas e dos indicadores e fica guardada no Arquivo de metas, com checklist, comentários, anexos e histórico. A Diretoria pode restaurá-la quando quiser." rotuloBotao="Arquivar meta" perigo onFechar={() => setExcluir(false)} onConfirmar={(motivo) => { try { Promise.resolve(mutar((d) => { arquivarMeta(d, m.id, motivo, usuario); registrarHistoricoMeta(d, m, "Arquivada", `Meta arquivada por ${usuario.nome}. Motivo: ${motivo}`, usuario); return d; }, "Meta arquivada", { detalhe: `${m.titulo}. Meta arquivada. Motivo: ${motivo}` })).catch((e) => setToast(e.message)); } catch (e) { setToast(e.message); return; } setExcluir(false); onFechar(); setToast(AMBIENTE.DEMO ? "Meta arquivada na demonstração." : "Arquivamento da meta aguardando confirmação."); }} />}
-    </Modal>
-  );
-}
-
 function CartaoMeta({ db, m, usuario, onAbrir, atrasada, acoesOrdem, compacto }) {
   const [destinoArraste, setDestinoArraste] = useState(false);
   const nomeUsuario = (id) => (db.usuarios || []).find((u) => u.id === id)?.nome || "";
@@ -11686,304 +5437,6 @@ function CartaoMeta({ db, m, usuario, onAbrir, atrasada, acoesOrdem, compacto })
       {podeColaborarMeta(m, usuario) && <button type="button" className="meta-card-comentar" onClick={() => onAbrir(m, { comentar: true })} aria-label={`Comentar na meta ${m.titulo}`}><MessageSquare size={13} />Comentar{(m.comentarios || []).length ? ` (${m.comentarios.length})` : ""}</button>}
 
     </div>
-  );
-}
-function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlanejamento = [], metasArquivadas = [] }) {
-  const timbradoOficios = useTimbrado(db);
-  const arrasteMeta = useRef(null);
-  const envioSetor = useConfirmacaoEdicao(mutar, setToast), envioOS = useConfirmacaoEdicao(mutar, setToast);
-  const [tela, setTela] = useState(() => gerenciaPlanejamento(usuario) && !metaInicial ? "planejamento" : "home");
-  const [buscaDevolutiva, setBuscaDevolutiva] = useState("");
-  const [buscaTitulo, setBuscaTitulo] = useState("");
-  const [semanaOffset, setSemanaOffset] = useState(0);
-  const [detalhe, setDetalhe] = useState(() => (db.metas||[]).find(m=>m.id===metaInicial&&podeVerMeta(m,usuario))?.id||null);
-  const [editando, setEditando] = useState(null);
-  const [analiseDevolutiva, setAnaliseDevolutiva] = useState(null);
-  const [cadastroDevolutiva, setCadastroDevolutiva] = useState(null);
-  const [setorModal, setSetorModal] = useState(null);
-  const [setorRemocao, setSetorRemocao] = useState(null);
-  const [osModal, setOsModal] = useState(null);
-  const [osAberta, setOsAberta] = useState(null);
-  const [comentarioOS, setComentarioOS] = useState("");
-  const [filtroSetor, setFiltroSetor] = useState("");
-  const [colaborador, setColaborador] = useState(null);
-  const [compacto, setCompacto] = useState(true);
-  const [mostrarSemMetas, setMostrarSemMetas] = useState(false);
-  const [filtroIndicador, setFiltroIndicador] = useState("");
-  const hoje = diaCivilEvento(new Date());
-  const gerencia = gerenciaMetas(usuario);
-  const todasVisiveis = (db.metas || []).filter((m) => podeVerMeta(m, usuario));
-  const visiveis = todasVisiveis.filter((m) => metaNoSetor(m, filtroSetor) && normalizar(m.titulo || "").includes(normalizar(buscaTitulo.trim())));
-  const metasLocais = visiveis.filter(m=>!m._compartilhado);
-  const inicioSemana = semanaISO(semanaOffset);
-  const daSemana = visiveis.filter((m) => metaNaSemana(m, inicioSemana));
-  const ativas = visiveis.filter((m) => !["Concluído", "Cancelado"].includes(m.status));
-  const atrasadas = ativas.filter((m) => m.prazo && m.prazo < hoje);
-  const atrasadasAnteriores = atrasadasForaDaSemana(atrasadas, daSemana);
-  const aguardandoAprovacao = ativas.filter(vePendenteAprovacao);
-  const noIndicador = (m) => metaNoIndicador(m, filtroIndicador, hoje);
-  const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
-  const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
-  const recusasDe = (id) => recusasPorUsuario(db.metas, db.usuarios).get(id) || 0;
-  const reinicioPaginas = [buscaTitulo.trim(), filtroSetor, filtroIndicador, semanaOffset].join("|");
-  const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
-  const [focoComentario, setFocoComentario] = useState(false);
-  const abrir = (m, opcoes) => { setFocoComentario(!!opcoes?.comentar); setDetalhe(m.id); };
-  // A ordem é da coluna inteira da pessoa: com filtro de setor, a troca acontece entre as metas visíveis sem embaralhar as demais.
-  const moverNaColuna = (u, lista, i, dir) => {
-    const j = i + dir;
-    if (j < 0 || j >= lista.length) return;
-    const ordem = colunaMetasAtivas(todasVisiveis, u).map((x) => x.id);
-    const a = ordem.indexOf(lista[i].id), b = ordem.indexOf(lista[j].id);
-    if (a < 0 || b < 0) return;
-    const visiveisOrdenadas = lista.map(x => x.id);
-    visiveisOrdenadas.splice(j, 0, visiveisOrdenadas.splice(i, 1)[0]);
-    const idsVisiveis = new Set(visiveisOrdenadas);
-    let proxima = 0;
-    ordem.forEach((id, k) => { if (idsVisiveis.has(id)) ordem[k] = visiveisOrdenadas[proxima++]; });
-    mutar((d) => { gravarOrdemColuna(d.metas, u, ordem); return d; }, "Ordem das metas alterada", { detalhe: `${lista[i].titulo} movida para a posição ${j + 1}` });
-  };
-  const salvarSetor = (dados) => {
-    const inicial = setorModal?.id ? setorModal : null;
-    envioSetor.executar((d) => { d.setoresMeta = inicial ? d.setoresMeta.map((s) => (s.nome === inicial.nome ? { ...s, ...dados } : s)) : [...(d.setoresMeta || []), { id: uid("st"), ...dados }]; return d; }, inicial ? "Setor de metas alterado" : "Setor de metas criado", { detalhe: dados.nome }, "Setor salvo.", () => setSetorModal(null));
-  };
-  const salvarOS = (dados) => {
-    const inicial = osModal?.id ? osModal : null;
-    const o = inicial ? { ...inicial, ...dados } : { id: uid("os"), ...dados, comentarios: [], criadoEm: new Date().toISOString() };
-    envioOS.executar((d) => { d.ordensServico = inicial ? d.ordensServico.map((x) => (x.id === o.id ? o : x)) : [...(d.ordensServico || []), o]; return d; }, inicial ? "Ordem de serviço alterada" : "Ordem de serviço criada", { detalhe: o.nome }, "Ordem de serviço salva.", () => setOsModal(null));
-  };
-  const metasDaOS = (id) => visiveis.filter((m) => m.associacao_tipo === "ordem_servico" && m.associacao_id === id);
-  const podeComentarOS = (id) => gerenciaOS(usuario) || metasDaOS(id).some((m) => respMeta(m, usuario));
-  // Título e setor valem para Visão atual, Metas Ativas e Ordens de Serviço; o indicador, só na visão atual.
-  const filtrosAtivos = ["home", "ativas", "os"].includes(tela) ? filtrosAtivosMetas({ titulo: buscaTitulo, setor: filtroSetor, indicador: tela === "home" && !colaborador ? filtroIndicador : "", semSetor: SEM_SETOR_META }) : [];
-
-  // A barra mostra só o que tem efeito na visão aberta (UI-M7).
-  const controles = controlesBarraMetas(tela);
-  const barra = (
-    <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 14 }}>
-      {controles.semana && <><button className="btn btn-sm" onClick={() => setSemanaOffset((x) => x - 1)} aria-label="Semana anterior"><ChevronLeft size={16} /></button>
-      <span className="pilula-semana"><span>Semana</span><strong>{rotuloSemana(inicioSemana)}</strong></span>
-      <button className="btn btn-sm" onClick={() => setSemanaOffset((x) => x + 1)} aria-label="Próxima semana"><ChevronRight size={16} /></button>
-      {semanaOffset !== 0 && <button className="btn btn-sm" onClick={() => setSemanaOffset(0)}>Semana atual</button>}</>}
-      {controles.filtros && <label className="metas-busca-titulo"><Search size={14} aria-hidden="true"/><input className="inp" type="search" aria-label="Buscar metas pelo título" placeholder="Buscar título" value={buscaTitulo} onChange={e => setBuscaTitulo(e.target.value)} /></label>}
-      {filtrosAtivos.length > 0 && <span className="metas-filtro-ativo"><Filter size={13} aria-hidden="true" />Filtro ativo: {filtrosAtivos.join(" · ")}<button type="button" className="btn-link" onClick={() => { setBuscaTitulo(""); setFiltroSetor(""); setFiltroIndicador(""); }}>Limpar filtros</button></span>}
-      <span className="flex flex-wrap gap-2" style={{ marginLeft: "auto" }}>
-        {controles.filtros && <select className="inp" style={{ maxWidth: 190 }} value={filtroSetor} onChange={(e) => setFiltroSetor(e.target.value)} aria-label="Filtrar por setor"><option value="">Todos os setores</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id} value={s.nome}>{s.nome}</option>)}{todasVisiveis.some((m) => !m.setor) && <option value={SEM_SETOR_META}>Sem setor</option>}</select>}
-        <button className={`btn btn-sm${tela === "os" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "os" ? "home" : "os")}><ClipboardList size={16} aria-hidden="true"/>Ordens de Serviço</button>
-        <button className={`btn btn-sm${tela === "devolutivas" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "devolutivas" ? "home" : "devolutivas")}><Reply size={16} />Devolutivas</button>
-        <button className={`btn btn-sm${tela === "oficios" ? " btn-primario" : ""}`} onClick={()=>{setColaborador(null);setTela(tela === "oficios" ? "home" : "oficios");}}><IconeOficios size={16}/>Ofícios</button>
-        <button className={`btn btn-sm${tela === "ativas" ? " btn-primario" : ""}`} onClick={() => setTela(tela === "ativas" ? "home" : "ativas")}><Target size={16} aria-hidden="true"/>Metas Ativas</button>
-        {controles.filtros && <button className="btn btn-sm" onClick={() => setCompacto((x) => !x)} title="Alterna entre a visão condensada e a detalhada">{compacto ? <><Eye size={13} />Detalhado</> : <><ListTodo size={13} />Condensado</>}</button>}
-        {gerencia && <button className="btn btn-sm" onClick={() => setSetorModal({})}><Plus size={14} />Setor</button>}
-
-        {gerencia && <button className="btn btn-sm btn-primario" onClick={() => setEditando("nova")}><Plus size={14} />Nova Meta</button>}
-      </span>
-    </div>
-  );
-
-  return (
-    <div className="contem largo pagina-metas">
-      {!AMBIENTE.DEMO && metasLocais.length>0 && <p role="status" className="card" style={{padding:14}}>Há {metasLocais.length} meta(s) neste aparelho ainda sem confirmação de envio. Elas só aparecerão aos responsáveis após a sincronização. Confira o aviso de salvamento no topo.</p>}
-      <div className="cabeca"><div><h1>Metas</h1><p>Controle semanal de metas, ordens de serviço e setores, no mesmo fluxo do ERP.</p></div></div>
-      {gerencia && <ArquivoMetas metas={metasArquivadas} usuario={usuario} mutar={mutar} setToast={setToast} registrarHistorico={registrarHistoricoMeta} Modal={Modal} />}
-      {gerencia && <div className="flex flex-wrap gap-2" style={{marginBottom:12}}><button className={`btn${tela==='planejamento'?' btn-primario':''}`} onClick={()=>{setColaborador(null);setTela('planejamento');}}>Planejamento futuro</button><button className={`btn${tela==='home'?' btn-primario':''}`} onClick={()=>{setColaborador(null);setTela('home');}}>Visão atual de Metas</button></div>}
-      {barra}
-      {(tela === "home" || tela === "planejamento") && aprovaMetas(usuario) && <AprovacoesPendentesMetas metas={todasVisiveis} usuarios={db.usuarios} hoje={hoje} podeAprovar={(m) => podeAprovarConclusao(m, usuario)} onAbrir={abrir} setToast={setToast} aprovar={(m) => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => aprovarConclusaoMeta(d, m.id, usuario), "Meta: conclusão aprovada", { detalhe: m.titulo }, { permitirOffline: true })} />}
-      {tela==='planejamento' && gerencia && <PlanejamentoMetas db={db} ideias={ideiasPlanejamento} usuario={usuario} mutar={mutar} onAbrir={abrir} onNova={()=>setEditando('nova')} setToast={setToast} registrarHistorico={registrarHistoricoMeta} ModalConfirmar={ModalConfirmar}/>}
-
-      {tela === "devolutivas" && <Secao titulo="Devolutivas" nota="Devolutivas existentes e seus vínculos são preservados. Busque por município, núcleo ou título." acao={gerencia ? <button className="btn btn-primario" onClick={() => setAnaliseDevolutiva("nova")}>Cadastrar devolutiva</button> : podeGerirDevolutivaPosProtocolo(null,usuario) && <button className="btn btn-primario" onClick={() => setCadastroDevolutiva("nova")}>Cadastrar devolutiva</button>}>
-        <input className="inp" aria-label="Buscar devolutivas" placeholder="Município, núcleo ou título" value={buscaDevolutiva} onChange={e => setBuscaDevolutiva(e.target.value)} />
-        {catalogoDevolutivas((db.metas||[]).filter(m=>podeVerMeta(m,usuario)||podeGerirDevolutivaPosProtocolo(m,usuario))).filter(({meta:m}) => normalizar(`${m.titulo} ${rotuloAssociacao(db,m)}`).includes(normalizar(buscaDevolutiva))).map(({meta:m,vinculadas}) => (
-          <div key={m.id} className="card" style={{padding:14,marginTop:10}}>
-            <strong>{m.titulo}</strong>
-            <p className="ajuda">{rotuloAssociacao(db,m)}{m.devolutiva.chegada ? ` · Recebida em ${dataBR(m.devolutiva.chegada)}` : ""}{m.devolutiva.prazo ? ` · Prazo da devolutiva: ${dataBR(m.devolutiva.prazo)}` : ""}</p>
-            <p>{m.devolutiva.analiseIA?.etapa1?.resumo || "Resumo de IA pendente"}</p>
-            <p className="ajuda">{vinculadas.length} meta(s) vinculada(s)</p>
-            {vinculadas.filter(v => v.id !== m.id).map(v => <button key={v.id} className="btn btn-sm" onClick={() => abrir(v)}>{v.titulo}</button>)}
-            <div className="flex flex-wrap gap-2">
-              <button className="btn btn-sm" onClick={() => abrir(m)}>Abrir devolutiva</button>
-              {podeAnalisarDevolutiva(m,usuario) && <button className="btn btn-sm" onClick={() => setAnaliseDevolutiva(m)}>Analisar / revisar material</button>}
-              {gerencia && <button className="btn btn-sm" onClick={() => setEditando(m)}>Atribuir / editar meta</button>}
-              {podeGerirDevolutivaPosProtocolo(m,usuario) && <button className="btn btn-sm" onClick={() => setCadastroDevolutiva(m)}>Editar devolutiva</button>}
-            </div>
-          </div>
-        ))}
-      </Secao>}
-      {tela === "oficios" && <><BibliotecaTeste tipo="Ofício"/><Oficios usuario={usuario} modelo={db.modelosDoc?.oficio} timbrado={timbradoOficios} municipios={db.municipios} resolverTimbrado={id => carregarTimbradoDocumento(db,id)}/></>}
-      {tela === "home" && !colaborador && (
-        <>
-          <div className="grade-indicadores" style={{ marginBottom: 14 }}>
-            <Indicador titulo="Metas da semana" valor={daSemana.length} onClick={() => setFiltroIndicador("")} ativo={!filtroIndicador} />
-            <Indicador titulo="Metas ativas" valor={ativas.length} onClick={() => alternarIndicador("ativas")} ativo={filtroIndicador === "ativas"} />
-            <Indicador titulo="Em atraso" valor={atrasadas.length} alerta={atrasadas.length > 0} onClick={() => alternarIndicador("atrasadas")} ativo={filtroIndicador === "atrasadas"} />
-            <Indicador titulo="Aguardando aprovação" valor={aguardandoAprovacao.length} onClick={() => alternarIndicador("aprovacao")} ativo={filtroIndicador === "aprovacao"} />
-          </div>
-          {filtroIndicador && <p className="ajuda" role="status" style={{ margin: "-6px 0 12px" }}>Mostrando só: {ROTULOS_INDICADOR_META[filtroIndicador]}. Toque de novo no indicador para ver todas.</p>}
-          <Secao titulo="Semana selecionada" nota="Controle semanal de metas. Os prazos individuais continuam visíveis dentro de cada card.">
-            {daSemana.filter(noIndicador).length ? <MetasAgrupadas metas={daSemana.filter(noIndicador)} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{daSemana.length ? `Nenhuma meta desta semana em ${ROTULOS_INDICADOR_META[filtroIndicador]}.` : buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
-          </Secao>
-          <Secao titulo="Metas atrasadas" nota={`Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.${atrasadas.length > atrasadasAnteriores.length ? ` ${atrasadas.length - atrasadasAnteriores.length} atrasada(s) da semana selecionada aparece(m) só em Semana selecionada.` : ""}`}>
-            {atrasadasAnteriores.filter(noIndicador).length ? <MetasAgrupadas metas={atrasadasAnteriores.filter(noIndicador)} ordenar={ordenarMetasAtrasadas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
-          </Secao>
-          <h3 style={{ fontSize: 17, margin: "18px 0 10px" }}>Colaboradores</h3>
-          <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))" }}>
-            {equipe.map((u) => {
-              const ms = metasDe(u.id); const act = ms.filter((m) => !["Concluído", "Cancelado"].includes(m.status)); const done = ms.filter((m) => m.status === "Concluído");
-              const late = act.filter((m) => m.prazo && m.prazo < hoje);
-              return (
-                <button key={u.id} className="card" style={{ padding: 14, textAlign: "left", font: "inherit", color: "inherit", cursor: "pointer" }} onClick={() => setColaborador(u)}>
-                  <strong style={{ color: "var(--titulo)" }}>{u.nome}</strong>
-                  <div className="ajuda" style={{ margin: "2px 0 6px" }}>{SETORES[u.setor]?.nome}</div>
-                  <div className="flex flex-wrap gap-2"><Tag tipo="pend">{act.length} ativa(s)</Tag>{late.length > 0 && <Tag tipo="bloq">{late.length} em atraso</Tag>}<Tag tipo="ok">{done.length} concluída(s)</Tag><Tag tipo="pend">{recusasDe(u.id)} recusa(s) de aprovação</Tag></div>
-                </button>
-              );
-            })}
-          </div>
-          {gerencia && (
-            <Secao titulo="Setores" nota="A cor de cada setor é compartilhada pelos cards e pelas metas ativas no calendário." acao={<button className="btn btn-sm" onClick={() => setSetorModal({})}><Plus size={14} />Novo setor</button>}>
-              {setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => {
-                const qtd = (db.metas || []).filter((m) => m.setor === s.nome).length;
-                return (
-                  <div key={s.id} className="flex items-center justify-between gap-2 setor-meta-linha" style={{ padding: "12px 0", borderTop: "1px solid var(--line2)" }}>
-                    <button className="btn-link" onClick={() => setFiltroSetor(filtroSetor === s.nome ? "" : s.nome)}><strong>{s.nome}</strong> <span className="ajuda" style={{ margin: 0 }}>{qtd} meta(s)</span></button>
-                    <span className="flex items-center gap-2">
-                      <label className="setor-cor-controle">Cor<input type="color" aria-label={`Cor do setor ${s.nome}`} value={corSetor(s.nome, db.setoresMeta)} onChange={e => { const cor = e.currentTarget.value; mutar(d => { d.setoresMeta = d.setoresMeta.map(x => x.nome === s.nome ? {...x, cor} : x); return d; }, "Cor do setor alterada", {detalhe:s.nome}); }} /></label>
-                      <button className="btn-icone" onClick={() => setSetorModal(s)} aria-label={`Editar ${s.nome}`}><Pencil size={14} /></button>
-                      <button className="btn-icone" style={{ color: "var(--danger)" }} disabled={qtd > 0} title={qtd ? "Há metas neste setor" : ""} onClick={() => setSetorRemocao({ ...confirmacaoRemocaoMeta("setor", s.nome), onConfirmar: () => mutar((d) => { d.setoresMeta = d.setoresMeta.filter((x) => x.nome !== s.nome); return d; }, "Setor de metas excluído", { detalhe: s.nome }) })} aria-label={`Excluir ${s.nome}`}><Trash2 size={14} /></button>
-                    </span>
-                  </div>
-                );
-              })}
-            </Secao>
-          )}
-        </>
-      )}
-
-      {tela === "home" && colaborador && (
-        <Secao titulo={`Metas de ${colaborador.nome}`} nota={`${SETORES[colaborador.setor]?.nome}. ${metasDe(colaborador.id).filter((m) => !["Concluído", "Cancelado"].includes(m.status)).length} ativa(s), ${metasDe(colaborador.id).filter((m) => !["Concluído", "Cancelado"].includes(m.status) && m.prazo && m.prazo < hoje).length} em atraso.`} acao={<button className="btn btn-sm" onClick={() => setColaborador(null)}><ChevronLeft size={14} />Voltar</button>}>
-          {(() => { const { abertas, encerradas } = separarMetasColaborador(metasDe(colaborador.id)); return <>
-            {abertas.length > 0 && <MetasAgrupadas metas={abertas} ordenar={ordenarMetasAtrasadas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />} />}
-            {!abertas.length && encerradas.length > 0 && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta em aberto para este colaborador.</p>}
-            {encerradas.length > 0 && <details className="metas-encerradas"><summary>Concluídas e canceladas ({encerradas.length})</summary><MetasAgrupadas metas={encerradas} ordenar={ordenarMetasEncerradas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} />} /></details>}
-            {!abertas.length && !encerradas.length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta para este colaborador.</p>}
-          </>; })()}
-        </Secao>
-      )}
-
-      {tela === "ativas" && (
-        <>
-          {(() => {
-            const colunas = colunasMetasAtivas(equipe, visiveis, mostrarSemMetas && !filtroSetor);
-            const semColuna = ativas.filter((m) => !colunas.some(({ metas }) => metas.includes(m)));
-            return (<>
-          <div className="flex flex-wrap items-center gap-2" style={{ margin: "0 0 10px" }}>
-            <p className="ajuda" style={{ margin: 0 }}>{ativas.length} meta(s) em aberto{filtroSetor ? ` ${filtroSetor === SEM_SETOR_META ? "sem setor" : `em ${filtroSetor}`}` : ""}, {colunas.length} pessoa(s). Clique e segure um card para arrastar e organizar a ordem da coluna.</p>
-            {gerencia && !filtroSetor && <label className="ajuda" style={{ margin: "0 0 0 auto", display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarSemMetas} onChange={(e) => setMostrarSemMetas(e.target.checked)} />Mostrar pessoas sem metas ativas</label>}
-          </div>
-          {!colunas.length && !semColuna.length && <p className="card" style={{ padding: 14 }}>{filtroSetor ? "Nenhuma meta ativa neste setor." : "Nenhuma meta ativa."}</p>}
-          {semColuna.length > 0 && <Secao titulo="Metas sem responsável na equipe" nota="Metas em aberto sem responsável ativo na equipe exibida."><div className="grade-metas">{semColuna.map((m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />)}</div></Secao>}
-          <div className="quadro quadro-metas-ativas">
-            {colunas.map(({ usuario: u, metas: suas }) => {
-              const emAtraso = atrasadasDaColuna(suas, hoje);
-              return (
-                <div key={u.id} className="quadro-col" style={{ minWidth: 300, width: 300 }}>
-                  <div className="flex items-center justify-between gap-2 quadro-col-cabeca">
-                    <span style={{ fontWeight: 700, color: "var(--titulo)" }}>{u.nome}<span className="ajuda" style={{ display: "block", margin: 0 }}>{SETORES[u.setor]?.nome}</span>{emAtraso > 0 && <Tag tipo="bloq"><AlertTriangle size={12} aria-hidden="true" />{emAtraso} em atraso</Tag>}</span>
-                    <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{suas.length}<span className="ajuda" style={{display:"block"}}>{recusasDe(u.id)} recusa(s)</span></span>
-                  </div>
-                  <div className="flex flex-col gap-2" style={{ marginTop: 8 }}>
-                    {suas.map((m, i) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} acoesOrdem={{
-                      mover: dir => moverNaColuna(u, suas, i, dir),
-                      iniciar: () => { arrasteMeta.current = {coluna: u.id, id: m.id}; },
-                      aceita: () => arrasteMeta.current?.coluna === u.id && arrasteMeta.current.id !== m.id,
-                      finalizar: () => { arrasteMeta.current = null; },
-                      soltar: () => { const origem = suas.findIndex(x => x.id === arrasteMeta.current?.id); if (origem >= 0) moverNaColuna(u, suas, origem, i - origem); arrasteMeta.current = null; }
-                    }} />)}
-                  </div>
-                  {!suas.length && <div style={{ fontSize: 13, color: "var(--muted)", padding: "12px 2px 4px" }}>Nenhuma meta ativa</div>}
-                </div>
-              );
-            })}
-          </div>
-            </>);
-          })()}
-        </>
-      )}
-
-      {tela === "os" && !osAberta && (
-        <Secao titulo="Ordens de Serviço" nota="Demandas avulsas que recebem metas da equipe." acao={gerenciaOS(usuario) && <button className="btn btn-sm btn-primario" onClick={() => setOsModal({})}><Plus size={14} />Nova Ordem de Serviço</button>}>
-          {!(db.ordensServico || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma ordem de serviço cadastrada.</p>}
-          {agruparOrdens(db.ordensServico || []).map(grupo => <section className="os-municipio" key={grupo.chave}><h3 className="os-municipio-titulo"><span>{grupo.nome}{grupo.estado ? ` / ${grupo.estado}` : ""}</span><span className="tag">{grupo.ordens.length} {grupo.ordens.length === 1 ? "ordem" : "ordens"}</span></h3>{grupo.ordens.map((o, i) => (
-            <button key={o.id} className="linha-link" style={{ borderTop: i ? "1px solid var(--line2)" : "none" }} onClick={() => setOsAberta(o.id)}>
-              <span>
-                <strong style={{ color: "var(--titulo)" }}>{o.nome}</strong>
-                <span className="ajuda" style={{ display: "block", margin: 0 }}>{[o.municipio && `${o.municipio}/${o.estado}`, o.nucleoReferente, o.etapaAtual].filter(Boolean).join(" · ") || "Sem detalhes"}. {metasDaOS(o.id).length} meta(s)</span>
-              </span>
-              <ChevronRight size={16} style={{ color: "var(--muted)" }} />
-            </button>
-          ))}</section>)}
-        </Secao>
-      )}
-
-      {tela === "os" && osAberta && (() => {
-        const o = (db.ordensServico || []).find((x) => x.id === osAberta);
-        if (!o) return null;
-        const comentar = () => {
-          const t = comentarioOS.trim(); if (!t) return;
-          mutar((d) => { const q = d.ordensServico.find((x) => x.id === o.id); q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: t, data: new Date().toISOString() }]; return d; }, "Comentário na ordem de serviço", { detalhe: `${o.nome}: ${t.slice(0, 60)}` });
-          setComentarioOS("");
-        };
-        return (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 12 }}>
-              <button className="btn" onClick={() => setOsAberta(null)}><ChevronLeft size={16} />Ordens de Serviço</button>
-              <span className="flex gap-2">
-                {gerenciaOS(usuario) && <button className="btn btn-sm" onClick={() => setOsModal(o)}><Pencil size={14} />Editar</button>}
-                {gerencia && <button className="btn btn-sm btn-primario" onClick={() => setEditando({ associacao_tipo: "ordem_servico", associacao_id: o.id })}><Plus size={14} />Meta para esta OS</button>}
-              </span>
-            </div>
-            <Secao titulo={o.nome} nota={[o.municipio && `${o.municipio}/${o.estado}`, o.nucleoReferente && `Núcleo ${o.nucleoReferente}`, o.etapaAtual].filter(Boolean).join(" · ")}>
-              <p style={{ margin: 0 }}>{o.observacoes || "Sem observações."}</p>
-            </Secao>
-            <Secao titulo={`Metas da ordem de serviço (${metasDaOS(o.id).length})`}>
-              <div className="grade-metas">{metasDaOS(o.id).map((m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />)}</div>
-              {!metasDaOS(o.id).length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta ligada a esta OS.</p>}
-            </Secao>
-            <Secao titulo="Comentários">
-              {(o.comentarios || []).map((c) => <div key={c.id} style={{ padding: "8px 0", borderTop: "1px solid var(--line2)" }}><strong style={{ fontWeight: 650 }}>{c.autor}</strong> <span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span><div>{c.texto}</div></div>)}
-              {podeComentarOS(o.id) && <div className="flex gap-2" style={{ marginTop: 8 }}><input className="inp" value={comentarioOS} placeholder="Escreva um comentário" onChange={(e) => setComentarioOS(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") comentar(); }} /><button className="btn btn-sm" disabled={!comentarioOS.trim()} onClick={comentar}><MessageSquare size={14} />Comentar</button></div>}
-            </Secao>
-          </>
-        );
-      })()}
-
-      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} focarComentario={focoComentario} onEditar={() => { const m = db.metas.find((x) => x.id === detalhe); setDetalhe(null); setFocoComentario(false); setEditando(m); }} onFechar={() => { setDetalhe(null); setFocoComentario(false); }} />}
-      {editando && <ModalMetaERP db={db} meta={editando.id ? editando : null} prefill={editando === "nova" || editando.id ? null : editando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditando(null)} />}
-      {analiseDevolutiva && <ModalAnaliseDevolutiva db={db} meta={analiseDevolutiva === "nova" ? null : analiseDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnaliseDevolutiva(null)} />}
-      {cadastroDevolutiva && <ModalCadastroDevolutiva db={db} meta={cadastroDevolutiva === "nova" ? null : cadastroDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setCadastroDevolutiva(null)} />}
-      {setorRemocao && <ModalConfirmar {...setorRemocao} onFechar={() => setSetorRemocao(null)} onConfirmar={() => { setSetorRemocao(null); setorRemocao.onConfirmar(); }} />}
-      {setorModal && <ModalSetorMeta db={db} inicial={setorModal.id ? setorModal : null} onSalvar={salvarSetor} envio={envioSetor} onFechar={() => { if (envioSetor.fechar()) setSetorModal(null); }} />}
-      {osModal && <ModalOrdemServico db={db} inicial={osModal.id ? osModal : null} onSalvar={salvarOS} envio={envioOS} onFechar={() => { if (envioOS.fechar()) setOsModal(null); }} />}
-    </div>
-  );
-}
-
-function AbaMetasNucleo({ db, n, usuario, ir, mutar, setToast }) {
-  const [detalhe, setDetalhe] = useState(null);
-  const [nova, setNova] = useState(false);
-  const [editando, setEditando] = useState(null);
-  const gerencia = gerenciaMetas(usuario);
-  const hoje = diaCivilEvento(new Date());
-  const doNucleo = (db.metas || []).filter((m) => (m.associacao_tipo === "nucleo" && m.associacao_id === n.id) || (m.nucleos || []).includes(n.id)).filter((m) => podeVerMeta(m, usuario));
-  return (
-    <Secao titulo="Metas" nota="Semana, responsáveis, checklist e aprovação."
-      acao={gerencia && <button className="btn btn-sm btn-primario" onClick={() => setNova(true)}><Plus size={14} />Nova meta</button>}>
-      {!doNucleo.length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta ligada a este processo.</p>}
-      <div className="grade-metas">{doNucleo.map((m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={(x) => setDetalhe(x.id)} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />)}</div>
-      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} onEditar={() => { const m = metaParaEditar(db.metas, detalhe); setDetalhe(null); setEditando(m); }} onFechar={() => setDetalhe(null)} />}
-      {editando && <ModalMetaERP db={db} meta={editando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditando(null)} />}
-      {nova && <ModalMetaERP db={db} meta={null} prefill={{ associacao_tipo: "nucleo", associacao_id: n.id, setor: "", responsaveis: [] }} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setNova(false)} />}
-    </Secao>
   );
 }
 
@@ -12033,7 +5486,7 @@ function ModalProcesso({ db, n, usuario, mutar, setToast, ir, onFechar, protocol
         <Tag tipo="neutra"><IconeEtapa id={ICONE_ETAPA_PROCESSO[etapaDe(atual)]} tamanho={13} cor="currentColor" corCheck="currentColor" />{etapaDe(atual) || "Etapa a definir"}</Tag>
         <Tag tipo={TAG_PRIORIDADE[atual.prioridade || "Normal"]}>{atual.prioridade || "Normal"}</Tag>
         {diasNaEtapa(atual, protocolado) !== null && <span className="ajuda" style={{ margin: 0 }}><Clock size={12} /> {diasNaEtapa(atual, protocolado)} dia(s) nesta etapa</span>}
-        <span className="ajuda" style={{ margin: 0 }}>{ativos.length} morador(es) ativo(s)</span>
+        <span className="ajuda" style={{ margin: 0 }}>{ativos.length} cliente(s) ativo(s)</span>
       </div>
       {podeMover && (
         <>
@@ -12104,7 +5557,7 @@ function PaginaProcessos({ db, usuario, ir, mutar, setToast }) {
           <strong style={{ color: "var(--titulo)" }}>{n.codigo}{n.nome ? ` ${n.nome}` : ""}</strong>
           {n.prioridade && n.prioridade !== "Normal" && <Tag tipo={TAG_PRIORIDADE[n.prioridade]}><Flag size={11} />{n.prioridade}</Tag>}
         </span>
-        <span className="ajuda" style={{ margin: 0, display: "block" }}>{ativos.length} morador(es){n.responsavel ? `, ${n.responsavel}` : ", sem responsável atribuído"}</span>
+        <span className="ajuda" style={{ margin: 0, display: "block" }}>{ativos.length} cliente(s){n.responsavel ? `, ${n.responsavel}` : ", sem responsável atribuído"}</span>
         {a && <span className="flex flex-wrap gap-1" style={{ marginTop: 5 }}><Tag>{a.status}</Tag><Tag tipo={a.operacional === "Concluído" ? "ok" : a.operacional === "Pausado" ? "bloq" : "pend"}>{a.operacional}</Tag></span>}
         {n.pendencia && <span style={{ fontSize: 12.5, color: "var(--warning)", display: "block", marginTop: 4 }}>{n.pendencia}</span>}
         <span className="flex flex-wrap items-center gap-2 ajuda" style={{ margin: "6px 0 0" }}>
@@ -12198,7 +5651,6 @@ function PaginaProcessos({ db, usuario, ir, mutar, setToast }) {
 
 /* ---------------- calendário ---------------- */
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-const DIAS_SEMANA = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 const soData = (iso) => String(iso).slice(0, 10);
 const hhmm = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 function diasDoMes(ano, mes) {
@@ -12206,31 +5658,7 @@ function diasDoMes(ano, mes) {
   const inicio = new Date(primeiro); inicio.setDate(1 - ((primeiro.getDay() + 6) % 7));
   return Array.from({ length: 42 }, (_, i) => { const d = new Date(inicio); d.setDate(inicio.getDate() + i); return d; });
 }
-const naMinhaAgenda = (u, chave) => (u.agendaPessoal || []).includes(chave);
 const estaOculto = (u, chave) => (u.calendarioOculto || []).includes(chave);
-const VISOES_CAL = [["dia", "Dia", 1], ["semana", "Semana", 7], ["quinzena", "Quinzena", 14], ["mes", "Mês", 0], ["trimestre", "Trimestre", 0]];
-const HORA_INICIO = 6;
-const HORA_FIM = 21;
-function periodoDaVisao(visao, ref) {
-  if (visao === "mes" || visao === "trimestre") {
-    const meses = visao === "mes" ? 1 : 3;
-    const ini = new Date(ref.ano, ref.mes, 1);
-    const fim = new Date(ref.ano, ref.mes + meses, 0);
-    return { ini, fim, meses };
-  }
-  const dias = visao === "dia" ? 1 : visao === "semana" ? 7 : 14;
-  const ini = visao === "dia" ? new Date(ref.ano, ref.mes, ref.dia || 1) : segundaDaSemana(new Date(ref.ano, ref.mes, ref.dia || 1));
-  ini.setHours(0, 0, 0, 0);
-  const fim = new Date(ini); fim.setDate(ini.getDate() + dias - 1);
-  return { ini, fim, dias };
-}
-function diasDoPeriodo(ini, fim) {
-  const inicio = new Date(ini); inicio.setDate(inicio.getDate() - ((inicio.getDay() + 6) % 7));
-  const ultimo = new Date(fim); ultimo.setDate(ultimo.getDate() + (6 - ((ultimo.getDay() + 6) % 7)));
-  const lista = [];
-  for (let d = new Date(inicio); d <= ultimo; d.setDate(d.getDate() + 1)) lista.push(new Date(d));
-  return lista;
-}
 function itensDoCalendario(db, usuario, filtros = {}) {
   const perm = permissoes(usuario);
   const itens = [];
@@ -12337,302 +5765,6 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
       <label className="flex items-center gap-2" style={{ marginTop: 14 }}><span className="chave"><input type="checkbox" checked={f.publico} disabled={!podeEditar} onChange={(e) => set("publico", e.target.checked)} /><span /></span>Visível para toda a equipe</label>
       {erros.length > 0 && podeEditar && <div className="msg-erro" style={{ marginTop: 10 }}>{erros.join(". ")}.</div>}
     </Modal>
-  );
-}
-
-function ModalEditarAgenda({ agenda, onFechar, onSalvar }) {
-  const [nome, setNome] = useState(agenda.nome);
-  const [cor, setCor] = useState(agenda.cor);
-  const valido = nome.trim().length > 0 && nome.trim().length <= 120 && /^#[0-9a-f]{6}$/i.test(cor);
-  return <Modal titulo="Editar agenda" onFechar={onFechar} rodape={<><button className="btn" onClick={onFechar}>Cancelar</button><button className="btn btn-primario" disabled={!valido} onClick={() => onSalvar({nome: nome.trim(), cor})}>Salvar agenda</button></>}>
-    <label className="rot" htmlFor="agenda-nome">Nome da agenda</label><input id="agenda-nome" className="inp" maxLength={120} value={nome} onChange={e => setNome(e.target.value)} />
-    <label className="rot" htmlFor="agenda-cor">Cor da agenda</label><div className="flex items-center gap-2"><input id="agenda-cor" type="color" value={/^#[0-9a-f]{6}$/i.test(cor) ? cor : '#2563b8'} onChange={e => setCor(e.target.value)} /><input aria-label="Código da cor" className="inp" maxLength={7} value={cor} onChange={e => setCor(e.target.value)} /></div>
-  </Modal>;
-}
-
-// The feed address is a calendar password: it comes from the RPC of the person
-// signed in, is never stored in the browser and can be replaced at any time.
-function ModalGoogleAgenda({ usuario, onFechar, setToast }) {
-  const [estado, setEstado] = useState({ carregando: true, erro: "", token: "", convites: true, resumo: true });
-  const pedir = (ajustes) => {
-    setEstado((e) => ({ ...e, carregando: true, erro: "" }));
-    assinaturaCalendario(ajustes).then((dados) => setEstado({ carregando: false, erro: "", ...dados }))
-      .catch((e) => setEstado((x) => ({ ...x, carregando: false, erro: e.message })));
-  };
-  useEffect(() => { pedir(); }, []);
-  const endereco = estado.token ? `${window.location.origin}/api/calendario-ics?t=${estado.token}` : "";
-  const copiar = async () => {
-    try { await navigator.clipboard.writeText(endereco); setToast("Endereço copiado. Cole no Google Agenda."); }
-    catch { setToast("Selecione o endereço e copie com Ctrl+C."); }
-  };
-  return (
-    <Modal titulo="Google Agenda e e-mail" largura={620} onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Fechar</button>}>
-      <Secao titulo="Assinar no Google Agenda" nota="Os seus eventos passam a aparecer no Google Agenda, no celular e no Outlook, e continuam atualizados sozinhos.">
-        {estado.carregando && !endereco ? <p className="ajuda">Preparando o seu endereço…</p> : (
-          <>
-            <label className="rot" htmlFor="ics-endereco">Endereço particular da sua agenda</label>
-            <div className="flex items-center gap-2">
-              <input id="ics-endereco" className="inp" readOnly value={endereco} onFocus={(e) => e.target.select()} style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }} />
-              <button className="btn btn-sm" onClick={copiar} disabled={!endereco}><Copy size={14} />Copiar</button>
-            </div>
-            <ol className="ajuda" style={{ margin: "10px 0 0", paddingLeft: 18, lineHeight: 1.7 }}>
-              <li>Abra o Google Agenda no computador.</li>
-              <li>Ao lado de <strong>Outras agendas</strong>, clique no <strong>+</strong> e escolha <strong>Aceitar URL</strong>.</li>
-              <li>Cole o endereço acima e clique em <strong>Adicionar agenda</strong>.</li>
-            </ol>
-            <p className="ajuda" style={{ marginTop: 8 }}>Guarde o endereço só para você: quem tiver o link vê os seus compromissos. O Google releva a agenda de tempos em tempos, então uma mudança pode levar algumas horas para aparecer ali — no e-mail ela chega na hora.</p>
-            <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={estado.carregando} onClick={() => pedir({ regerar: true })}><RefreshCw size={14} />Gerar um novo endereço</button>
-          </>
-        )}
-      </Secao>
-      <Secao titulo="E-mails do calendário" nota={usuario.email ? `Enviados para ${usuario.email}, o e-mail do seu cadastro no ERP.` : "Seu cadastro no ERP está sem e-mail; peça à diretoria para incluir."}>
-        <label className="flex items-center gap-2"><span className="chave"><input type="checkbox" checked={estado.convites} disabled={estado.carregando} onChange={(e) => pedir({ convites: e.target.checked })} /><span /></span>Convites, alterações e cancelamentos dos meus eventos</label>
-        <label className="flex items-center gap-2" style={{ marginTop: 8 }}><span className="chave"><input type="checkbox" checked={estado.resumo} disabled={estado.carregando} onChange={(e) => pedir({ resumo: e.target.checked })} /><span /></span>Resumo da minha agenda toda manhã</label>
-        <p className="ajuda" style={{ marginTop: 10 }}>O convite vem com o evento anexado: no Gmail e no Outlook ele entra na agenda direto, com os botões de confirmar ou recusar.</p>
-      </Secao>
-      {estado.erro && <div className="msg-erro" style={{ marginTop: 10 }}>{estado.erro}</div>}
-    </Modal>
-  );
-}
-
-function PaginaCalendario({ db, usuario, ir, mutar, setToast, eventoInicial }) {
-  const [filtroUsuario, setFiltroUsuario] = useState("");
-  const [filtroSetor, setFiltroSetor] = useState("");
-  const [filtroMetas, setFiltroMetas] = useState("");
-  const [metaAberta, setMetaAberta] = useState(null);
-  const [metaEditando, setMetaEditando] = useState(null);
-  const [agendaEditando, setAgendaEditando] = useState(null);
-  const [coresAbertas, setCoresAbertas] = useState(false);
-  const podeGerenciar = gestaoCalendario(usuario);
-  const agora = new Date();
-  const [visao, setVisao] = useState("semana");
-  const dataInicial=(db.eventos||[]).find(e=>e.id===eventoInicial&&podeVerEventoCalendario(e,db,usuario))?.fim;
-  const dataRef=dataInicial?new Date(diaCivilEvento(dataInicial)+"T12:00:00"):agora;
-  const [ref, setRef] = useState({ ano: dataRef.getFullYear(), mes: dataRef.getMonth(), dia: dataRef.getDate() });
-  const [dia, setDia] = useState(agora.toISOString().slice(0, 10));
-  const [evento, setEvento] = useState(() => (db.eventos||[]).find(e=>e.id===eventoInicial&&podeVerEventoCalendario(e,db,usuario))||null);
-  const [agendasOcultas, setAgendasOcultas] = useState([]);
-  const [verOcultos, setVerOcultos] = useState(false);
-  const [novoEm, setNovoEm] = useState(null);
-  const [googleAgenda, setGoogleAgenda] = useState(false);
-  const cardDia=useCardCalendario(visao,ref,evento,novoEm);
-  const abrirDia=iso=>{setDia(iso);cardDia.abrir();};
-  const perm = permissoes(usuario);
-  const ocultos = usuario.calendarioOculto || [];
-  const alternarAgenda = (chave) => mutar((d) => { const u = d.usuarios.find((x) => x.id === usuario.id); const lista = u.agendaPessoal || []; u.agendaPessoal = lista.includes(chave) ? lista.filter((x) => x !== chave) : [...lista, chave]; return d; }, "Agenda pessoal alterada", { detalhe: chave });
-  const ocultar = (chave, titulo) => { mutar((d) => { const u = d.usuarios.find((x) => x.id === usuario.id); u.calendarioOculto = [...(u.calendarioOculto || []), chave]; return d; }, "Item ocultado do calendário", { detalhe: titulo }); setToast("Item ocultado do seu calendário."); };
-  const mostrar = (chave) => mutar((d) => { const u = d.usuarios.find((x) => x.id === usuario.id); u.calendarioOculto = (u.calendarioOculto || []).filter((x) => x !== chave); return d; }, "Item voltou ao calendário", { detalhe: chave });
-  const todos = filtrarMetasCalendario(itensDoCalendario(db, usuario, {usuarioId: filtroUsuario, setor: filtroSetor}), filtroMetas).filter((i) => !(i.tipo === "evento" && agendasOcultas.includes(i.evento.agendaId)));
-  const setoresFiltro = [...new Set([...(db.usuarios || []).map(u => setorCalendario(u.setor)), ...(db.metas || []).map(m => setorCalendario(m.setor))])].filter(Boolean).sort();
-  const rotuloSetor = valor => SETORES[valor]?.nome || (db.metas || []).find(m => setorCalendario(m.setor) === valor)?.setor || valor;
-  const periodo = periodoDaVisao(visao, ref);
-  const dias = diasDoPeriodo(periodo.ini, periodo.fim);
-  const noPeriodo = (d) => d >= periodo.ini && d <= periodo.fim;
-  const colunas = 7;
-  const horaEmMinutos = (iso) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
-  const colunasHora = visao === "dia" || visao === "semana" || visao === "quinzena";
-  const semanasHora = visao === "quinzena" ? 2 : 1;
-  const diasDoPeriodoDireto = [];
-  if (colunasHora) { for (let d = new Date(periodo.ini); d <= periodo.fim; d.setDate(d.getDate() + 1)) diasDoPeriodoDireto.push(new Date(d)); }
-  const blocosHora = Array.from({ length: semanasHora }, (_, k) => diasDoPeriodoDireto.slice(k * 7, k * 7 + 7));
-  const rotuloPeriodo = visao === "dia" ? periodo.ini.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })
-    : visao === "mes" ? `${MESES[ref.mes]} de ${ref.ano}`
-    : visao === "trimestre" ? `${MESES[periodo.ini.getMonth()]} a ${MESES[periodo.fim.getMonth()]} de ${periodo.fim.getFullYear()}`
-    : `${periodo.ini.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })} – ${periodo.fim.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })}`;
-  const hoje = agora.toISOString().slice(0, 10);
-  const doDia = todos.filter((i) => ocorreNoDia(i, dia)).sort((a, b) => Number(a.tipo === "meta" && a.atrasada) - Number(b.tipo === "meta" && b.atrasada) || (a.hora || "").localeCompare(b.hora || ""));
-  const mudarPeriodo = (n) => {
-    if (visao === "mes" || visao === "trimestre") { const passo = visao === "mes" ? 1 : 3; const d = new Date(ref.ano, ref.mes + n * passo, 1); setRef({ ano: d.getFullYear(), mes: d.getMonth(), dia: 1 }); setDia(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-01`); return; }
-    const d = new Date(periodo.ini); d.setDate(d.getDate() + n * (visao === "dia" ? 1 : visao === "semana" ? 7 : 14));
-    setRef({ ano: d.getFullYear(), mes: d.getMonth(), dia: d.getDate() }); setDia(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`);
-  };
-  const abrirItem = (i) => {
-    if (i.tipo === "evento") setEvento(i.evento);
-    else if (i.tipo === "meta") { cardDia.fechar(); setMetaAberta(i.meta.id); }
-    else ir({ pag: "plano", id: i.plano.id });
-  };
-  return (
-    <div className="contem largo">
-      <div className="cabeca">
-        <div><h1>Calendário</h1><p>Reuniões, reservas da sala e do carro, idas a campo e os prazos das metas e dos planos. Dois cliques em um dia ou em um horário criam um evento ali.</p></div>
-        <span className="flex flex-wrap items-center gap-2">
-          <button className="btn" onClick={() => setGoogleAgenda(true)}><Link2 size={16} />Google Agenda e e-mail</button>
-          {perm.setor !== "consulta" && <button className="btn btn-primario" onClick={() => setEvento("novo")}><Plus size={16} />Novo evento</button>}
-        </span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 12 }}>
-        <button className="btn btn-sm" onClick={() => mudarPeriodo(-1)} aria-label="Período anterior"><ChevronLeft size={16} /></button>
-        <strong style={{ minWidth: 210, textAlign: "center", color: "var(--titulo)", fontSize: 17 }}>{rotuloPeriodo}</strong>
-        <button className="btn btn-sm" onClick={() => mudarPeriodo(1)} aria-label="Próximo período"><ChevronRight size={16} /></button>
-        <button className="btn btn-sm" onClick={() => { setRef({ ano: agora.getFullYear(), mes: agora.getMonth(), dia: agora.getDate() }); setDia(hoje); }}>Hoje</button>
-        <span className="flex gap-1" role="group" aria-label="Visualização">
-          {VISOES_CAL.map(([v, t]) => <button key={v} className={`btn btn-sm${visao === v ? " btn-primario" : ""}`} onClick={() => { setVisao(v); setRef({ ano: new Date(dia + "T12:00:00").getFullYear(), mes: new Date(dia + "T12:00:00").getMonth(), dia: new Date(dia + "T12:00:00").getDate() }); }}>{t}</button>)}
-        </span>
-        <span className="flex flex-wrap gap-2" style={{ marginLeft: "auto" }}>
-          {(db.agendas || []).map((a) => (
-            <span key={a.id} className="flex items-center gap-1"><button className={`btn btn-sm${agendasOcultas.includes(a.id) ? "" : " btn-primario"}`} style={agendasOcultas.includes(a.id) ? {} : { background: a.cor, borderColor: a.cor }} onClick={() => setAgendasOcultas((o) => (o.includes(a.id) ? o.filter((x) => x !== a.id) : [...o, a.id]))} aria-pressed={!agendasOcultas.includes(a.id)}>{a.nome}</button>{podeGerenciar && <button className="btn-icone" aria-label={`Editar agenda ${a.nome}`} title={`Editar agenda ${a.nome}`} onClick={() => setAgendaEditando(a)}><Pencil size={14} /></button>}</span>
-          ))}
-        </span>
-      </div>
-      {podeGerenciar ? <div className="filtros-calendario">
-        <div><label className="rot" htmlFor="cal-setor">Setor</label><select id="cal-setor" className="inp" value={filtroSetor} onChange={(e) => { setFiltroSetor(e.target.value); setFiltroUsuario(""); }}><option value="">Todos os setores</option>{setoresFiltro.map(setor => <option key={setor} value={setor}>{rotuloSetor(setor)}</option>)}</select></div>
-        <div><label className="rot" htmlFor="cal-usuario">Usuário / agente</label><select id="cal-usuario" className="inp" value={filtroUsuario} onChange={(e) => setFiltroUsuario(e.target.value)}><option value="">{filtroSetor ? "Todo o setor" : "Todos os usuários"}</option>{(db.usuarios || []).filter(u => !filtroSetor || setorCalendario(u.setor) === filtroSetor).map(u => <option key={u.id} value={u.id}>{u.nome}</option>)}</select></div>
-        <div><label className="rot" htmlFor="cal-metas">Metas</label><select id="cal-metas" className="inp" value={filtroMetas} onChange={(e) => setFiltroMetas(e.target.value)}><option value="">Ativas e atrasadas</option><option value="ativas">Ativas no prazo</option><option value="atrasadas">Atrasadas</option></select></div>
-        <button className="btn btn-sm" onClick={() => { setFiltroSetor(""); setFiltroUsuario(usuario.id); }}>Minhas metas e etapas</button>
-        {(filtroSetor || filtroUsuario || filtroMetas) && <button className="btn btn-sm" onClick={() => { setFiltroSetor(""); setFiltroUsuario(""); setFiltroMetas(""); }}>Limpar filtros</button>}
-      </div>
-      : <div className="flex flex-wrap items-end gap-3" style={{ marginBottom: 12 }}><div><label className="rot" htmlFor="cal-metas">Metas</label><select id="cal-metas" className="inp" value={filtroMetas} onChange={(e) => setFiltroMetas(e.target.value)}><option value="">Ativas e atrasadas</option><option value="ativas">Ativas no prazo</option><option value="atrasadas">Atrasadas</option></select></div><p className="ajuda">Você está vendo seu calendário e as agendas compartilhadas.</p></div>}
-      <p className="ajuda">Metas ativas com prazo e etapas atribuídas em andamento. Itens concluídos ou cancelados ficam fora do calendário. Os filtros mostram os dados disponíveis para sua conta.</p>
-      <div className="cal-cores-setores">
-        <button className="btn btn-sm" aria-expanded={coresAbertas} onClick={() => setCoresAbertas(v => !v)}>Cores das metas por setor</button>
-        {coresAbertas && <><p className="ajuda">Cada setor já tem uma cor. Alterar a cor atualiza todas as suas metas no calendário.{!gerenciaMetas(usuario) && " A diretoria pode editar as cores."}</p><div className="cal-paleta">{setoresUnicos(db.setoresMeta).filter(s => s.ativo !== false || todos.some(i => i.meta?.setor === s.nome)).map(s => <label key={s.id}><input type="color" aria-label={`Cor das metas de ${s.nome}`} value={corSetor(s.nome, db.setoresMeta)} disabled={!gerenciaMetas(usuario)} onInput={e => { const cor = e.currentTarget.value; mutar(d => { d.setoresMeta = d.setoresMeta.map(x => x.nome === s.nome ? {...x, cor} : x); return d; }, "Cor do setor alterada", {detalhe:s.nome}); }} /><span>{s.nome}</span></label>)}</div></>}
-      </div>
-      <div className="layout-calendario" style={cardDia.aberto ? undefined : {gridTemplateColumns:"minmax(0,1fr)"}}>
-        {colunasHora ? (
-          <div className="card agenda-horas" style={{ padding: 10 }}>
-            {blocosHora.map((diasSemana, idxSemana) => (
-            <div key={idxSemana} className={idxSemana ? "bloco-semana separado" : "bloco-semana"}>
-            <div className="agenda-cabecalho" style={{ gridTemplateColumns: `52px repeat(${diasSemana.length}, minmax(0, 1fr))` }}>
-              <span />
-              {diasSemana.map((d) => {
-                const iso = d.toISOString().slice(0, 10);
-                const doDiaTodos = todos.filter((i) => ocorreNoDia(i, iso));
-                return (
-                  <button key={iso} className={`cabecalho-dia${iso === dia ? " escolhido" : ""}${iso === hoje ? " hoje" : ""}`} onClick={() => abrirDia(iso)}>
-                    <span>{DIAS_SEMANA[(d.getDay() + 6) % 7]}</span>
-                    <strong>{d.getDate()}/{String(d.getMonth() + 1).padStart(2, "0")}</strong>
-                    {doDiaTodos.filter((i) => i.tipo !== "evento").length > 0 && <span className="ajuda" style={{ margin: 0 }}>{doDiaTodos.filter((i) => i.tipo !== "evento").length} prazo(s)</span>}
-                  </button>
-                );
-              })}
-            </div>
-            <FaixasMetas itens={todos} dias={diasSemana.map(d => d.toISOString().slice(0, 10))} aoAbrir={abrirItem} recuo />
-            <div className="faixa-prazos" style={{ gridTemplateColumns: `52px repeat(${diasSemana.length}, minmax(0, 1fr))` }}>
-              <span className="rot" style={{ margin: 0, alignSelf: "center" }}>prazos</span>
-              {diasSemana.map((d) => {
-                const iso = d.toISOString().slice(0, 10);
-                return (
-                  <span key={iso} className="celula-prazo">
-                    {todos.filter((i) => ocorreNoDia(i, iso) && i.tipo !== "evento" && i.tipo !== "meta").map((i) => (
-                      <button key={i.id} className="chip-prazo" style={{ background: i.cor }} onClick={() => abrirItem(i)} title={rotuloPrazo(i)}>{rotuloPrazo(i)}</button>
-                    ))}
-                  </span>
-                );
-              })}
-            </div>
-            <div className="corpo-agenda" style={{ gridTemplateColumns: `52px repeat(${diasSemana.length}, minmax(0, 1fr))` }}>
-              <div className="coluna-horas">
-                {Array.from({ length: HORA_FIM - HORA_INICIO }, (_, k) => <span key={k} className="marca-hora">{String(HORA_INICIO + k).padStart(2, "0")}:00</span>)}
-              </div>
-              {diasSemana.map((d) => {
-                const iso = d.toISOString().slice(0, 10);
-                const eventos = todos.filter((i) => ocorreNoDia(i, iso) && i.tipo === "evento");
-                return (
-                  <div key={iso} className={`coluna-dia${iso === hoje ? " hoje" : ""}`} onClick={() => abrirDia(iso)}
-                    onDoubleClick={(ev) => {
-                      if (perm.setor === "consulta") return;
-                      const r = ev.currentTarget.getBoundingClientRect();
-                      const minutos = HORA_INICIO * 60 + Math.round(((ev.clientY - r.top) / 52) * 60 / 15) * 15;
-                      const h = Math.min(HORA_FIM - 1, Math.max(HORA_INICIO, Math.floor(minutos / 60)));
-                      setDia(iso); setNovoEm({ dia: iso, hora: `${String(h).padStart(2, "0")}:${String(minutos % 60).padStart(2, "0")}` });
-                    }}>
-                    {Array.from({ length: HORA_FIM - HORA_INICIO }, (_, k) => <span key={k} className="linha-hora" />)}
-                    {eventos.map((i) => {
-                      const ini = Math.max(HORA_INICIO * 60, horaEmMinutos(i.evento.inicio));
-                      const fim = Math.min(HORA_FIM * 60, Math.max(ini + 30, horaEmMinutos(i.evento.fim)));
-                      const topo = ((ini - HORA_INICIO * 60) / 60) * 52;
-                      const altura = Math.max(24, ((fim - ini) / 60) * 52);
-                      return (
-                        <button key={i.id} className="bloco-evento" style={{ top: topo, height: altura, background: i.cor, opacity: i.cancelado ? 0.5 : 1 }} onClick={(ev) => { ev.stopPropagation(); abrirItem(i); }} title={rotuloPrazo(i)}>
-                          <strong>{i.hora}</strong> {i.titulo}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-
-            </div>
-            ))}
-          </div>
-        ) : (
-        <div className="card" style={{ padding: 10 }}>
-          <div className="grade-calendario cabecalho-calendario" style={{ gridTemplateColumns: `repeat(${colunas}, 1fr)` }}>{DIAS_SEMANA.map((d) => <span key={d}>{d}</span>)}</div>
-          <div>
-          {Array.from({ length: Math.ceil(dias.length / 7) }, (_, semana) => dias.slice(semana * 7, semana * 7 + 7)).map((diasSemana) => <div key={diasSemana[0].toISOString()} style={{ position: "relative" }}>
-            <FaixasMetas itens={todos.filter(i => !i.atrasada)} dias={diasSemana.map(d => d.toISOString().slice(0, 10))} aoAbrir={abrirItem} noMes limite={2} />
-            <div className={`grade-calendario${visao === "trimestre" ? " compacta" : ""}`} style={{ gridTemplateColumns: `repeat(${colunas}, minmax(0, 1fr))`, marginBottom: 4 }}>
-            {diasSemana.map((d) => {
-              const iso = d.toISOString().slice(0, 10);
-              const noMes = noPeriodo(d);
-              const itens = todos.filter((i) => ocorreNoDia(i, iso) && (i.tipo !== "meta" || i.atrasada)).sort((a,b) => Number(a.tipo === "meta" && a.atrasada) - Number(b.tipo === "meta" && b.atrasada));
-              const metasSemana = todos.filter(i => i.tipo === "meta" && !i.atrasada && diasSemana.some(d => ocorreNoDia(i, d.toISOString().slice(0, 10))));
-              const metasOcultas = metasSemana.slice(2).filter(i => ocorreNoDia(i, iso)).length;
-              const limiteEventos = visao === "trimestre" ? 1 : 2;
-              const excedentes = Math.max(0, itens.length - limiteEventos) + metasOcultas;
-              return (
-                <button key={iso} className={`dia-cal${noMes ? "" : " fora"}${iso === dia ? " escolhido" : ""}${iso === hoje ? " hoje" : ""}`} onClick={() => abrirDia(iso)}
-                  onDoubleClick={() => { if (perm.setor !== "consulta") { setDia(iso); setNovoEm({ dia: iso, hora: "" }); } }}
-                  title="Um clique abre o dia. Dois cliques criam um evento." aria-label={`${d.getDate()} de ${MESES[d.getMonth()]}, ${itens.length + metasSemana.filter(i => ocorreNoDia(i, iso)).length} itens`}>
-                  <span className="numero-dia">{d.getDate()}</span>
-                  {!!metasSemana.length && <span aria-hidden="true" style={{ height: Math.min(2, metasSemana.length) * 27 + 5, flex: "none" }} />}
-                  {itens.slice(0, limiteEventos).map((i) => <span key={i.id} className="evento-resumo-dia" style={{ background: i.cor, opacity: i.cancelado ? 0.4 : 1 }} title={rotuloPrazo(i)}>{rotuloPrazo(i)}</span>)}
-                  {excedentes > 0 && <span className="ajuda" style={{ margin: 0, fontSize: 10 }}>+{excedentes} · ver dia</span>}
-                </button>
-              );
-            })}
-            </div>
-          </div>)}
-          </div>
-        </div>
-        )}
-        {cardDia.aberto && <div ref={cardDia.ref} role="region" aria-label="Detalhes do dia">
-        <Secao titulo={`Dia ${dataBR(dia)}`} nota={doDia.length ? `${doDia.length} item(ns)` : "Nada marcado neste dia."}
-          acao={<span className="flex gap-2"><button className="btn-icone" aria-label="Fechar detalhes do dia" onClick={cardDia.fechar}><X size={16} /></button>{ocultos.length > 0 && <button className="btn btn-sm" onClick={() => setVerOcultos(true)}>Itens ocultados ({ocultos.length})</button>}{perm.setor !== "consulta" && <button className="btn btn-sm" onClick={() => setEvento("novo")}><Plus size={14} />Evento</button>}</span>}>
-          {doDia.map((i) => (
-            <button key={i.id} className="linha-link" onClick={() => abrirItem(i)}>
-              <span className="flex items-start gap-2" style={{ minWidth: 0 }}>
-                <span style={{ width: 4, alignSelf: "stretch", borderRadius: 4, background: i.cor, flex: "none" }} />
-                <span>
-                  <strong style={{ color: "var(--titulo)", textDecoration: i.cancelado ? "line-through" : "none" }}>{i.titulo}</strong>
-                  <span className="ajuda" style={{ display: "block", margin: 0 }}>
-                    {i.tipo === "evento" ? `${i.hora || "dia inteiro"}${i.evento.agendaId ? `, ${(db.agendas || []).find((a) => a.id === i.evento.agendaId)?.nome}` : ""}${i.evento.participantes?.length ? `, ${i.evento.participantes.length} participante(s)` : ""}`
-                      : i.tipo === "meta" ? `Meta${i.meta.setor ? ` do setor ${i.meta.setor}` : ""}, ${(i.meta.responsaveis || []).map((id) => (db.usuarios || []).find((u) => u.id === id)?.nome).filter(Boolean).join(", ") || "sem responsável"}${i.atrasada ? ". Atrasada" : ""}`
-                      : `Etapa do plano, ${(i.etapa.responsaveis || []).map((id) => (db.usuarios || []).find((u) => u.id === id)?.nome).filter(Boolean).join(", ")}${i.atrasada ? ". Atrasada" : ""}`}
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-1" style={{ flex: "none" }}>
-                <span role="button" tabIndex={0} className="btn-icone" title={naMinhaAgenda(usuario, i.chave) ? "Remover da minha agenda" : "Adicionar à minha agenda"} onClick={(ev) => { ev.stopPropagation(); alternarAgenda(i.chave); }} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.stopPropagation(); alternarAgenda(i.chave); } }}><CalendarDays size={14} /></span>
-                <span role="button" tabIndex={0} className="btn-icone" title="Ocultar do meu calendário" onClick={(ev) => { ev.stopPropagation(); ocultar(i.chave, i.titulo); }} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.stopPropagation(); ocultar(i.chave, i.titulo); } }}><EyeOff size={14} /></span>
-                <ChevronRight size={16} style={{ color: "var(--muted)" }} />
-              </span>
-            </button>
-          ))}
-        </Secao>
-        </div>}
-      </div>
-      {metaAberta && <ModalDetalheMeta db={db} metaId={metaAberta} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} onEditar={() => { setMetaEditando(db.metas.find(m => m.id === metaAberta)); setMetaAberta(null); }} onFechar={() => setMetaAberta(null)} />}
-      {metaEditando && <ModalMetaERP db={db} meta={metaEditando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => { setMetaAberta(metaEditando.id); setMetaEditando(null); }} />}
-      {agendaEditando && podeGerenciar && <ModalEditarAgenda key={agendaEditando.id} agenda={agendaEditando} onFechar={() => setAgendaEditando(null)} onSalvar={(dados) => {
-        mutar(d => { Object.assign(d.agendas.find(a => a.id === agendaEditando.id), dados); return d; }, "Agenda editada", {detalhe: dados.nome});
-        setAgendaEditando(null); setToast("Agenda atualizada. Acompanhe a confirmação de gravação.");
-      }} />}
-      {evento && <ModalEvento db={db} usuario={usuario} inicial={evento === "novo" ? null : evento} diaPadrao={dia} mutar={mutar} setToast={setToast} onFechar={() => setEvento(null)} />}
-      {googleAgenda && <ModalGoogleAgenda usuario={usuario} setToast={setToast} onFechar={() => setGoogleAgenda(false)} />}
-      {novoEm && <ModalEvento key={`${novoEm.dia}_${novoEm.hora}`} db={db} usuario={usuario} inicial={null} diaPadrao={novoEm.dia} horaPadrao={novoEm.hora} mutar={mutar} setToast={setToast} onFechar={() => setNovoEm(null)} />}
-      {verOcultos && (
-        <Modal titulo="Itens ocultados" onFechar={() => setVerOcultos(false)} rodape={<button className="btn" onClick={() => setVerOcultos(false)}>Fechar</button>}>
-          {!ocultos.length && <p className="ajuda" style={{ margin: 0 }}>Nada oculto no seu calendário.</p>}
-          {ocultos.map((c) => {
-            const [tipo, id] = c.split(":");
-            const nome = tipo === "evento" ? (db.eventos || []).find((e) => e.id === id)?.titulo : tipo === "meta" ? (db.metas || []).find((m) => m.id === id)?.titulo : (db.planos || []).flatMap((p) => p.etapas).find((e) => e.id === id)?.titulo;
-            return <div key={c} className="flex items-center justify-between gap-2" style={{ padding: "8px 0", borderTop: "1px solid var(--line2)" }}><span>{nome || "Item removido"} <span className="ajuda" style={{ margin: 0 }}>({tipo})</span></span><button className="btn btn-sm" onClick={() => mostrar(c)}>Mostrar no meu calendário</button></div>;
-          })}
-        </Modal>
-      )}
-    </div>
   );
 }
 
@@ -13065,8 +6197,6 @@ function PaginaChat({ db, usuario, conversaId, ir, mutar, setToast, abrirJanela 
   );
 }
 
-const IconeTopografia = ({ size = 14 }) => <IconeEtapa id="topografia" tamanho={size} cor="currentColor" corCheck="currentColor" />;
-
 /* ---------------- pausa para respirar ---------------- */
 // Brincadeira ao clicar na marca: quem está tenso faz três ciclos de respiração guiada
 function PausaRespirar({ onFechar }) {
@@ -13225,9 +6355,10 @@ export default function App() {
     const eventos = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
     const iv = setInterval(async () => {
-      const edicao = estadoEdicaoAtual();
-      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao });
-      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs, edicao)); }
+      const edicao = estadoEdicaoAtual(), rascunho = !!document.querySelector('[data-estado-edicao="rascunho"]');
+      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao, rascunho });
+      if (fase === "adiado") { ultimoUso.current = Date.now(); if (avisoOciosoVisivel.current) { avisoOciosoVisivel.current = false; setAvisoOcioso(""); } }
+      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs)); }
       if (fase === "encerrar") {
         clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso("");
         if(!AMBIENTE.DEMO && temSessao()){try{await registrarAcesso("logout","inatividade");}catch{ /* A ausência do evento permanece explícita no relatório. */ }}
@@ -13481,10 +6612,12 @@ export default function App() {
       {janela && <JanelaChat db={db} usuario={usuario} conversaId={janela.id} minimizada={janela.minimizada} mutar={mutar}
         onMinimizar={() => setJanela((j) => ({ ...j, minimizada: !j.minimizada }))} onFechar={() => setJanela(null)} onAbrirChat={(id) => { setJanela(null); ir({ pag: "chat", id }); }} />}
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
-      {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
+      {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando clientes de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
       {avisoOcioso && <div className="toast toast-erro" role="alertdialog" aria-label="Sessão prestes a encerrar" style={{ bottom: 150, alignItems: "center", width: "min(520px, calc(100vw - 32px))" }}><span style={{ flex: 1 }}>{avisoOcioso}</span><button type="button" className="btn btn-sm" onClick={() => { ultimoUso.current = Date.now(); avisoOciosoVisivel.current = false; setAvisoOcioso(""); }}>Continuar</button></div>}
       {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}
     </div>
   );
 }
+
+export { URL_IA, cabecalhosIA, TIPOS_ACEITOS, EXTENSOES_ACEITAS, DOC_CATEGORIA, CATEGORIAS, uid, fmtCPF, dataBR, impressaoDigital, analisarDocumentoIA, simularAnalise, montarLinhas, PreviaDocumento, baixarDocumentoCliente, municipioDe, nucleoDe, nomeNucleo, Tag, Secao, Modal, ModalMotivo, regrasDoMunicipio, useTimbrado, AMBIENTE, ESTADOS_CIVIS, POSSE, OBJETOS_REURB, INSTRUMENTOS_REURB, secoesOrdenadas, clone, fmtCEP, moeda, idade, getPath, setPath, pessoaVazia, enderecoVazio, fmtCNPJ, qtdSalarios, sugerirModalidade, alertasDados, remessaDe, nomeRemessa, ModalConfirmar, FormConfrontantes, dataHoraBR, temValor, codigosUnidades, Aviso, gerarQualificacao, condicoesVazias, reais, resumoCondicoes, textoPagamento, MODELOS_DOC, qualificacaoAdvogado, corpoDoModelo, montarDocumentoComercial, FormaDeVenda, useConfirmacaoEdicao, EstadoConfirmacaoEdicao, MESES, FinanceiroCliente, HistoricoAtendimento, NUCLEO_ETAPAS, TOTAL_NUCLEO, TAG_FINANCEIRO, TAG_CRM, ROTULOS, SECOES, extrair, bloqueioPeloNucleo, codigoCliente, IconeEtapa, ListaHistorico, caminho, Migalhas, Trilha, ListaRequisitos, procurarDocumentoRepetido, ondeCadastro, Miniatura, coordBR, MAX_ARQUIVO, armazenamento, lerBase64, analisarTeorDevolutivaIA, sugerirIcone, SeletorIcone, confirmarSaidaEdicao, novaNotificacao, rotuloNucleo, BuscaItem, ORIGENS_DEVOLUTIVA, PREFIXO_ARQ_DEV, META_STATUS, aprovaMetas, semanaISO, rotuloAssociacao, registrarHistoricoMeta, TIPOS_NATIVOS_IA, MAX_ENVIO_IA, CATEGORIAS_ANALISE_DEVOLUTIVA, blocosDeArquivosIA, chamarIA, resumoEtapa2, RelatorioEtapa2, gerenciaMetas, baixarArquivo, VerArquivoMeta, ModalRelatorioDevolutiva, respMeta, vePendenteAprovacao, podeSolicitarConclusao, podeAprovarConclusao, podeColaborarMeta, fimDaSemana, nucleoDaMeta, aprovarConclusaoMeta, Indicador, ModalCadastroDevolutiva, carregarTimbradoDocumento, podeVerMeta, CartaoMeta, escaparHtml, progressoNucleo, requisitosPadraoNucleo, prontidaoPRF, resumoMoradores, useCadastros, TabPendencias, TabProcessos, TabQuadro, ModalAndamento, processoVazio, regrasAplicaveis, segundaDaSemana, itensDoCalendario, ModalEvento, CHAVE_MODELO_PRF, SECOES_BASE, pad2, baixarCSV, limparHtml, MODELO_PRF_EXEMPLO, catalogoPRF, documentoWord, codigoNorm, gerarPrefixo, OrigemTags, UFS, ConfigRegras, ConfigChecklist, camposComercial, estaOnline, Presenca, ERP_SUPABASE, SETOR_POR_TIPO_ERP, FUNCAO_POR_TIPO_ERP, ConfigRequisitos, ConfigTimbrado, URL_IA_TESTE, comprimirImagem, FormCampo, StatusConexao, camposComercialAtivos, totalFotosComercial };

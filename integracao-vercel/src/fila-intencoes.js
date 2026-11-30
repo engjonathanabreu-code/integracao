@@ -160,12 +160,15 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(escopo){item.escopoArquivos=escopo;await requisicao(s.intencoes.put(item));}
   }
  }
- async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null}){
+ async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[]}){
   contaValida(conta);
   if(!unidade||!modulo||!Array.isArray(operacoes)||(!operacoes.length&&!preparar)||dependencias.includes(id))throw erro('Unidade, módulo ou operações inválidos.','INTENCAO_INVALIDA');
   // Copy before the first await; callers may keep editing their objects.
   const original=structuredClone({protocolo:PROTOCOLO,unidade,modulo,dependencias:[...new Set(dependencias)],operacoes,base,intencao,preparar,recursos,referencias,criadas});
   if(substituirId)original.substitui=substituirId;
+  // SYNC-M3: comes after live entries of these units/resources without
+  // becoming one of them (later entries of that unit do not wait on it).
+  if(Array.isArray(apos)&&apos.length)original.apos=[...new Set(apos)];
   canonico(original);
   const checksum=await checksumIntencao(original);
   await migrarConta(conta);
@@ -185,7 +188,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    // removed attachment must not reappear if its unrelated data edit later fails.
    await congelarEscopos(s,anteriores);
    // Append order and dependency capture share the same transaction across tabs.
-   const deps=anteriores.filter(x=>!['confirmado','substituido','dispensado'].includes(x.estado)&&(x.original.unidade===unidade||recursosEfetivosDaIntencao(x).some(r=>recursos.includes(r))||x.original.criadas?.some(r=>referencias.includes(r)))).map(x=>x.id);
+   const deps=anteriores.filter(x=>!['confirmado','substituido','dispensado'].includes(x.estado)&&(x.original.unidade===unidade||recursosEfetivosDaIntencao(x).some(r=>recursos.includes(r))||x.original.criadas?.some(r=>referencias.includes(r))||original.apos&&(original.apos.includes(x.original.unidade)||recursosEfetivosDaIntencao(x).some(r=>original.apos.includes(r))))).map(x=>x.id);
    const seq=await requisicao(s.sequencias.get(conta));
    const item={conta,id,pedido:id,checksum,original,ordem:(seq?.valor||0)+1,estado:'pendente_local',clienteVersao:VERSAO_CLIENTE,tentativas:0,tentativasTotais:0,criadoEm:agora(),atualizadoEm:agora(),proximaTentativa:0,dependencias:[...new Set([...original.dependencias,...deps])]};
    if(substituida){

@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { atrasadasForaDaSemana } from '../src/metas-tela-inicial.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-const pagina = fonte.slice(fonte.indexOf('function PaginaMetas('), fonte.indexOf('function AbaMetasNucleo('));
+const pagina = declaracoes('PaginaMetas.jsx','PaginaMetas');
 
 test('VIZ-M6: meta vencida da semana selecionada não se repete na seção de atrasadas', () => {
   const daSemana = [{ id: 'semana-vencida', prazo: '2026-11-24' }, { id: 'semana-no-prazo', prazo: '2026-11-30' }];

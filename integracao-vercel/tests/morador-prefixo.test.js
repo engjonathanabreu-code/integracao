@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { erroCodigoMorador } from '../src/codigo-morador.js';
-const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+import {lerApp} from './helpers/fonte-src.mjs';
+const source = lerApp();
 const context = vm.createContext({
   remessaDe: (db, id) => db.remessas.find(r => r.id === id),
   municipioDe: (db, id) => db.municipios.find(m => m.id === id),
