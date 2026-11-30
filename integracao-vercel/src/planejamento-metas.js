@@ -24,6 +24,11 @@ export function criarIdeiaPlanejamento(db,{id=crypto.randomUUID(),titulo,semana,
   exigirGestao(usuario);if(!titulo?.trim())throw Error('Informe um título.');if(db.metas.some(m=>m.id===id))return db;
   db.metas.push({id,titulo:titulo.trim(),observacoes:'',semana_inicio:segundaPlanejamento(semana),prazo:'',status:'Ideia',setor,criadoPor:usuario.id,associacao_tipo:'avulsa',associacao_id:'',responsaveis:[],nucleos:[],checklist:[],comentarios:[],historico:[],arquivos:[],planejamento:{tipo:'ideia',ordem:Date.now(),criadaPor:usuario.id,criadaEm:new Date().toISOString()}});return db;
 }
+// USO-M11: toda meta precisa de ao menos um responsável. O plano só vira meta
+// depois de escolher quem responde por ela (o formulário de meta já exige o mesmo).
+export function errosConversaoPlano(plano) {
+  return (plano?.responsaveis||[]).length?[]:['Escolha ao menos um responsável antes de converter em meta.'];
+}
 export function converterIdeiaPlanejamento(db,id,usuario,data=new Date().toISOString()) {
   exigirGestao(usuario);const m=db.metas.find(m=>m.id===id);if(!ideiaPlanejamento(m))return db;
   const eraPlano=m.planejamento.tipo==='plano';
