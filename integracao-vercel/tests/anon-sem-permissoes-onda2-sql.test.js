@@ -18,8 +18,8 @@ test('BD-M5 e BD-C7: anon perde as permissões de tabela; authenticated e a reve
   const antes=await acl(pg,[...metasOS,...financeiro]);
   assert.equal(anon(antes.metas),'arwdDxtm');assert.equal(anon(antes.fin_receb_clientes),'awdDxtm');
 
-  await pg.exec(await ler('20261129180300_metas_os_sem_anon.sql'));
-  await pg.exec(await ler('20261129180300_metas_os_sem_anon.sql'));
+  await pg.exec(await ler('../../migrations/20261130011322_metas_os_sem_anon.sql'));
+  await pg.exec(await ler('../../migrations/20261130011322_metas_os_sem_anon.sql'));
   let agora=await acl(pg,[...metasOS,...financeiro]);
   for(const t of metasOS){assert.equal(anon(agora[t]),'',t);assert.match(agora[t],/authenticated=arwdDxtm\//);}
   for(const t of financeiro)assert.equal(agora[t],antes[t],'BD-M5 não mexe no Financeiro');
@@ -28,7 +28,7 @@ test('BD-M5 e BD-C7: anon perde as permissões de tabela; authenticated e a reve
   await assert.rejects(pg.query('insert into ordens_servico values(1)'),e=>e.code==='42501');
   await pg.exec('reset role');
 
-  await pg.exec(await ler('20261129180400_financeiro_clientes_sem_anon.sql'));
+  await pg.exec(await ler('../../migrations/20261130011326_financeiro_clientes_sem_anon.sql'));
   agora=await acl(pg,[...metasOS,...financeiro]);
   for(const t of financeiro){assert.equal(anon(agora[t]),'',t);assert.match(agora[t],/authenticated=arwdDxtm\//);}
   await pg.exec('set role anon');

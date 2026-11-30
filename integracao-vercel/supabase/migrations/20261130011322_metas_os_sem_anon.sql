@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130011322).
 -- BD-M5 (pente fino, onda 2): o papel anon (visitante sem login) deixa de ter permissão
--- de tabela em Metas e Ordens de Serviço. PREPARADA, NÃO APLICADA.
+-- de tabela em Metas e Ordens de Serviço. APLICADA em 30/11/2026.
 --
 -- ANTES DE APLICAR: conferir com os responsáveis pelo ERP e pelo Financeiro (mesmo banco)
 -- que nenhuma tela, integração ou função deles lê ou grava estas tabelas sem login.

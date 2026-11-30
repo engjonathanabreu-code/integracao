@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130090312).
 -- EDI-C11 (pente fino, onda 3): o banco passa a conferir quem arquiva ou restaura
--- município, remessa, núcleo ou cliente. PREPARADA, NÃO APLICADA.
+-- município, remessa, núcleo ou cliente. APLICADA em 30/11/2026.
 --
 -- Antes: só a tela (src/arquivamento.js, podeArquivar) restringia o arquivamento à
 -- Diretoria; qualquer perfil com permissão de editar o complemento podia gravar

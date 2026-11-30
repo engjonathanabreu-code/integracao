@@ -1,4 +1,4 @@
--- Reversão de 20261129180700_moradores_carga_paginada.sql (BD-C2). Recria as duas
+-- Reversão de 20261130010650_moradores_carga_paginada.sql (BD-C2). Recria as duas
 -- funções exatamente como lidas de pg_proc em produção em 29/11/2026, com as mesmas
 -- permissões (authenticated e service_role). Não toca em dados.
 -- Antes de reverter, publique de volta o app sem clientes_paginados; o app desta onda

@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130090347). Prazo decidido pelo dono: 365 dias para as duas tabelas (em 30/11/2026 nada tinha mais de 365 dias).
 -- BD-C11 (pente fino, onda 3): prazo de guarda dos eventos de IA e da auditoria do CRM.
--- PREPARADO, NÃO APLICADO.
+-- APLICADA em 30/11/2026.
 --
 -- Hoje integracao_ia_eventos (cerca de 60 MB: o payload de cada mensagem recebida do
 -- atendimento) e integracao_crm_auditoria (cerca de 26 MB) só crescem e já são maiores que

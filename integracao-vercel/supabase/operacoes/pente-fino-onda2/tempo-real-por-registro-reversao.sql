@@ -1,4 +1,4 @@
--- Reversão de 20261129130000_tempo_real_por_registro.sql: volta ao aviso por
+-- Reversão de 20261130011141_tempo_real_por_registro.sql: volta ao aviso por
 -- módulo (um gatilho integracao_revisao por tabela) e remove a coluna registros.
 -- Os aparelhos com a versão nova voltam sozinhos a reler o módulo inteiro.
 begin;

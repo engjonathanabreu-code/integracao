@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130011318).
 -- IA-M6 (pente-fino onda 2): limite diário de chamadas pagas à IA por usuário.
--- PREPARADO, NÃO APLICADO. Aplicar só com autorização; reversão em ia_limite_diario-reversao.sql.
+-- APLICADA em 30/11/2026. reversão em ia_limite_diario-reversao.sql.
 -- A rota /api/ia chama integracao_ia_consumir_cota com a sessão do próprio usuário antes de cada
 -- chamada à OpenAI. Enquanto esta função não existir, a rota segue sem limite (e registra no log).
 -- O dia é o dia civil de São Paulo. Cada linha guarda só usuário, dia e contagem; nenhum conteúdo.

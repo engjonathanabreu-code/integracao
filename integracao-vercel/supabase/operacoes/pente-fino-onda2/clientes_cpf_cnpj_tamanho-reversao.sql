@@ -1,4 +1,4 @@
--- Reversão de 20261129180600_clientes_cpf_cnpj_tamanho.sql (BD-C8). Remove a regra.
+-- Reversão de 20261130011625_clientes_cpf_cnpj_tamanho.sql (BD-C8). Remove a regra.
 -- Não toca em dados.
 
 begin;

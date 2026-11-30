@@ -1,4 +1,4 @@
--- Reversão de 20261129180100_calendario_leitura_desempenho.sql (BD-M3).
+-- Reversão de 20261130010435_calendario_leitura_desempenho.sql (BD-M3).
 -- Restaura as políticas e a função exatamente como lidas de produção em 29/11/2026.
 -- Não toca em dados.
 

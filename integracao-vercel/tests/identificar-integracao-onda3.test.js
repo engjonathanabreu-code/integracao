@@ -50,7 +50,7 @@ test('IA-C11: função preparada compara só os dígitos, devolve só identidade
    create table public.fin_receb_clientes(id int primary key,nome text,codigo text,cpf_cnpj text,municipio_id int,valor_global numeric);
    insert into public.fin_receb_clientes values (1,'Maria Fictícia','A_001','529.982.247-25',10,1000),(2,'Outra Fictícia','A_002','52998224725',11,2000),(3,'Sem documento','A_003',null,10,0),(4,'CNPJ Fictício','A_004','11.222.333/0001-81',10,0);
    grant select on public.fin_receb_clientes to service_role,authenticated;`);
-  const aplicar=await sql('20261130170000_identificar_cliente_documento.sql');
+  const aplicar=await sql('../../migrations/20261130090339_identificar_cliente_documento.sql');
   await pg.exec(aplicar);await pg.exec(aplicar); // idempotente
   const buscar=async d=>(await pg.query('select public.integracao_identificar_cliente_documento($1) r',[d])).rows[0].r;
   await pg.exec('set role service_role');

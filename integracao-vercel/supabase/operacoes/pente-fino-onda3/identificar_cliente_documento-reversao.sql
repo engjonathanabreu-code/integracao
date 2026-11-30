@@ -1,4 +1,4 @@
--- Reversão de 20261130170000_identificar_cliente_documento.sql (IA-C11).
+-- Reversão de 20261130090339_identificar_cliente_documento.sql (IA-C11).
 -- Remove a função e o índice de expressão. Não toca em dados. A rota volta sozinha à
 -- leitura paginada de todos os clientes quando a função não existe.
 

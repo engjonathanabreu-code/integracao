@@ -1,6 +1,7 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130090339).
 -- IA-C11 (pente fino, onda 3): a identificação do cliente pelo agente (api/identificar-integracao.js)
 -- passa a procurar o CPF/CNPJ no banco, em vez de ler os mais de 10 mil moradores em páginas de 500.
--- PREPARADA, NÃO APLICADA.
+-- APLICADA em 30/11/2026.
 --
 -- integracao_identificar_cliente_documento(p_documento) compara só os dígitos do documento com só
 -- os dígitos de fin_receb_clientes.cpf_cnpj (a mesma regra de candidatosIdentidade em

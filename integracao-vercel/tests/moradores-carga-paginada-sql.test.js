@@ -55,8 +55,8 @@ test('BD-C2: carga de clientes em páginas de 500 traz exatamente o mesmo conjun
   assert.equal(paginaAntiga.clientes.length,1200,'hoje: todos os clientes numa chamada só');
 
   await pg.exec('reset role');
-  await pg.exec(await ler('20261129180700_moradores_carga_paginada.sql'));
-  await pg.exec(await ler('20261129180700_moradores_carga_paginada.sql'));// idempotente
+  await pg.exec(await ler('../../migrations/20261130010650_moradores_carga_paginada.sql'));
+  await pg.exec(await ler('../../migrations/20261130010650_moradores_carga_paginada.sql'));// idempotente
   await como(pg,1);
   assert.deepEqual(await cargaAntiga(pg,municipioA,false),antes.A,'chamada antiga (3 parâmetros) idêntica');
   assert.deepEqual(await cargaAntiga(pg,null,true),antes.geral);
@@ -95,7 +95,7 @@ test('BD-C2: exclusão e inclusão entre páginas mudam revisao_clientes, mesmo 
   // Como em produção (tempo-real.sql): mudanças nos clientes sobem a versão do módulo.
   await pg.exec(`create function public.sinalizar() returns trigger language plpgsql as $$begin update public.integracao_revisoes set versao=versao+1 where modulo='clientes';return null;end $$;
    create trigger integracao_revisao after insert or update or delete on public.fin_receb_clientes for each statement execute function public.sinalizar();`);
-  await pg.exec(await ler('20261129180700_moradores_carga_paginada.sql'));
+  await pg.exec(await ler('../../migrations/20261130010650_moradores_carga_paginada.sql'));
   await como(pg,1);
   const p0=await chamar(pg,'select integracao_moradores_carga($1,false,0,true) r',[municipioA]);
   assert.equal(p0.total_clientes,1101);assert.equal(typeof p0.revisao_clientes,'string');

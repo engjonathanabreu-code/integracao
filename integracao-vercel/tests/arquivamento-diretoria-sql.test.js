@@ -33,8 +33,8 @@ test('EDI-C11: só a Diretoria arquiva ou restaura no banco; o resto da gravaç�
    grant select,insert,update,delete on public.${t} to authenticated, service_role;`);
   await pg.exec(`insert into integracao_moradores values('processos','p1','{"nome":"x"}'),('processos','p2',${`'${arq(true)}'`});
    insert into integracao_remessas values('remessas','r1','{}'); insert into integracao_complementos values('processos','p9','{}'),('metas','m1','{}');`);
-  await pg.exec(await ler('20261130150000_arquivamento_so_diretoria.sql'));
-  await pg.exec(await ler('20261130150000_arquivamento_so_diretoria.sql'));// idempotente
+  await pg.exec(await ler('../../migrations/20261130090312_arquivamento_so_diretoria.sql'));
+  await pg.exec(await ler('../../migrations/20261130090312_arquivamento_so_diretoria.sql'));// idempotente
   const como=async n=>pg.exec(`reset role; set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000${n}';`);
   const negado=p=>assert.rejects(p,e=>e.code==='42501'&&/Diretoria/.test(e.message));
 

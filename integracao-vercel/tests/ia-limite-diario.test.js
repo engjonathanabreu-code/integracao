@@ -78,7 +78,7 @@ test('IA-M6: função do banco conta por usuário e por dia, para no limite e a 
       insert into auth.users values ('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002'),('00000000-0000-0000-0000-000000000003');
       insert into public.profiles values ('00000000-0000-0000-0000-000000000001','Comercial',null,true),('00000000-0000-0000-0000-000000000002','Projetos',null,true),('00000000-0000-0000-0000-000000000003','Comercial',null,false);
     `);
-    await pg.exec(await sql('20261129160000_ia_limite_diario.sql'));
+    await pg.exec(await sql('../../migrations/20261130011318_ia_limite_diario.sql'));
     const como = async (n) => pg.exec(`reset role; set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000${n}';`);
     const consumir = async (limite) => (await pg.query('select public.integracao_ia_consumir_cota($1) as r', [limite])).rows[0].r;
     await como(1);

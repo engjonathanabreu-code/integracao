@@ -39,7 +39,7 @@ const revisao=async(pg,m='metas')=>(await pg.query('select * from public.integra
 test('SYNC-M6: aviso de Metas diz quais metas mudaram e acumula na transação',async()=>{
  const pg=await preparar();
  try{
-  await pg.exec(await sql('pente-fino-onda2/20261129130000_tempo_real_por_registro.sql'));
+  await pg.exec(await sql('../migrations/20261130011141_tempo_real_por_registro.sql'));
   const v0=(await revisao(pg)).versao;
   await pg.exec(`update public.metas set titulo='A2' where id='${A}'`);
   let r=await revisao(pg);assert.deepEqual(r.registros,[A]);assert.equal(Number(r.versao),Number(v0)+1);
@@ -79,7 +79,7 @@ test('SYNC-C7: só a edição de ficha existente avisa o id; criação, remoçã
  try{
   await pg.exec(`insert into public.fin_receb_clientes values('${F1}','Ana','${MU}',null,true,100),('${F2}','Bia','${MU}',null,true,200);
    insert into public.integracao_moradores values('processos','p1','fin_receb_clientes','${F1}','{"municipioId":"${MU}","telefone":"1"}'),('processos','local','','00000000-0000-0000-0000-000000000000','{"municipioId":"${MU}"}');`);
-  await pg.exec(await sql('pente-fino-onda2/20261129130000_tempo_real_por_registro.sql'));
+  await pg.exec(await sql('../migrations/20261130011141_tempo_real_por_registro.sql'));
   // Gravação da ficha: valor no Financeiro e complemento, na mesma transação.
   await pg.exec(`begin;update public.fin_receb_clientes set valor_global=150 where id='${F1}';update public.integracao_moradores set dados=dados||'{"telefone":"2"}' where registro_id='p1';commit;`);
   assert.deepEqual((await revisao(pg,'clientes')).registros,[F1]);

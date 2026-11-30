@@ -1,4 +1,4 @@
--- Reversão de 20261130190100_prazo_guarda_ia_crm.sql (BD-C11). Remove a função de prazo de
+-- Reversão de 20261130090347_prazo_guarda_ia_crm.sql (BD-C11). Remove a função de prazo de
 -- guarda. Linhas já apagadas por ela não voltam: só o backup do projeto as recupera.
 
 begin;

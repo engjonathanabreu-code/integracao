@@ -1,4 +1,4 @@
--- Reversão de 20261129180400_financeiro_clientes_sem_anon.sql (BD-C7). Devolve ao papel
+-- Reversão de 20261130011326_financeiro_clientes_sem_anon.sql (BD-C7). Devolve ao papel
 -- anon exatamente os privilégios lidos em produção em 29/11/2026 (fin_receb_clientes sem
 -- SELECT, como deixou 20261117143100_ficha_clientes_grants_anon.sql). Não toca em dados.
 

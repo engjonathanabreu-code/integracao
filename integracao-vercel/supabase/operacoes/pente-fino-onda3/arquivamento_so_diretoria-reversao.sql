@@ -1,4 +1,4 @@
--- Reversão de 20261130150000_arquivamento_so_diretoria.sql (EDI-C11). Remove a
+-- Reversão de 20261130090312_arquivamento_so_diretoria.sql (EDI-C11). Remove a
 -- conferência no banco; o arquivamento volta a ser restrito só pela tela. Não
 -- toca em dados.
 
