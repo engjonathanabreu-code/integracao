@@ -180,6 +180,8 @@ import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
 import {numeroRemessaEditavel,dadosRemessaAoSalvar,AVISO_NUMERO_REMESSA_TRAVADO} from './remessa-edicao.js';
 import {podeMoverClientes,destinosMover,planejarMovimento,movimentoDoCliente,aplicarMovimento,resumoMovimento} from './mover-clientes.js';
+import {podeMoverMunicipio,moverClienteDeMunicipio,marcarRevisaoMunicipio,AREAS_REVISAO_MUNICIPIO} from './mover-municipio.js';
+import {ModalMoverMunicipio,AvisoRevisaoMunicipio} from './MoverMunicipio.jsx';
 import {importarIntegrado, validarPacote} from './importar-integrado.js';
 import {situacaoInatividade, textoAvisoInatividade} from './sessao-inatividade.js';
 import { useState, useEffect, useRef, Fragment, Component } from "react";
@@ -5083,6 +5085,28 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     envioSituacao.executar((d) => { const q = d.processos.find((x) => x.id === p.id); q.situacao = situacao; q.motivoSituacao = motivo; return d; }, `Situação do morador: ${situacao}`, { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}, de ${p.situacao} para ${situacao}: ${motivo}` },
       `${p.codigo} agora está ${situacao.toLowerCase()}. Gravação confirmada.`, () => setModal(null));
   };
+  // EDI-C9: no servidor a mudança de município é uma função atômica do banco; na demonstração, a mesma regra local.
+  const moverMunicipioDemo = ({ remessaId, motivo }) => {
+    const opcoes = { clienteId: p.id, remessaId, motivo, usuario, codigoAtual: p.codigo };
+    const teste = clone(db._baseArquivo || db);
+    const r = moverClienteDeMunicipio(teste, { ...opcoes, montarCodigo: (n) => codigoCliente(teste, remessaId, n) });
+    mutar((d) => { moverClienteDeMunicipio(d, { ...opcoes, montarCodigo: (n) => codigoCliente(d, remessaId, n) }); return d; }, "Cliente movido para outro município",
+      { processoId: p.id, municipioId: remessaDe(db, remessaId)?.municipioId, remessaId, detalhe: `Código anterior ${p.codigo}, novo código ${r.codigo}. Motivo: ${String(motivo).trim()}` });
+    return { codigo: r.codigo, codigo_anterior: p.codigo };
+  };
+  const concluirMudancaMunicipio = async (resultado, remessa) => {
+    setModal(null);
+    setToast(`${resultado.codigo_anterior || p.codigo} agora é ${resultado.codigo}, em ${municipioDe(db, remessa?.municipioId)?.nome || "outro município"}.${AMBIENTE.DEMO ? "" : " Gravação confirmada."} Financeiro, CRM e Documental ficam marcados para revisão.`);
+    if (!AMBIENTE.DEMO) await Promise.resolve(recarregar?.({ force: true, fichas: [p.id] })).catch(() => {});
+  };
+  const marcarRevisaoMudanca = async (area) => {
+    const rotulo = AREAS_REVISAO_MUNICIPIO.find(([k]) => k === area)?.[1] || area;
+    try {
+      await (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => { const q = d.processos.find((x) => x.id === p.id); if (!q) throw new Error("Este cadastro está indisponível. Reabra a ficha."); marcarRevisaoMunicipio(q, area, usuario); return d; },
+        "Revisão após mudança de município", { processoId: p.id, municipioId: p.municipioId, remessaId: p.remessaId, detalhe: `${p.codigo}: ${rotulo} revisado` });
+      setToast(`${rotulo} marcado como revisado.${AMBIENTE.DEMO ? "" : " Gravação confirmada."}`);
+    } catch (e) { setToast(e?.message || "Não foi possível registrar a revisão."); }
+  };
   const irComCuidado = ir;
 
   const n = ctx.nucleo;
@@ -5099,8 +5123,10 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
           {p.requerente?.statusFinanceiro && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}
           {perm.situacao ? <button className={`btn btn-sm${cancelado ? " btn-perigo" : ""}`} onClick={() => setModal({ tipo: "situacao" })}>Situação: {p.situacao}</button> : <Tag tipo={cancelado ? "bloq" : "ok"}>{p.situacao}</Tag>}
           <BotaoArquivar colecao="processos" registro={p} />
+          {podeMoverMunicipio(usuario) && <button className="btn btn-sm" onClick={() => setModal({ tipo: "municipio" })}><MapPin size={13} />Mover de município</button>}
         </div>
       </div>
+      <AvisoRevisaoMunicipio p={p} podeMarcar={!cancelado && (perm.editarClientes || perm.cadastro)} onMarcar={marcarRevisaoMudanca} ui={{ Aviso }} />
 
       <div className="card" style={{ padding: "22px 14px 18px" }}>
         <Trilha rotulo="Etapas da unidade" estacoes={[
@@ -5183,6 +5209,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       {modal?.tipo === "motivo" && <ModalMotivo {...modal} onFechar={() => setModal(null)} />}
       {modal?.tipo === "confirmar" && <ModalConfirmar {...modal} onFechar={() => setModal(null)} />}
       {modal?.tipo === "situacao" && <ModalSituacao p={p} envio={envioSituacao} onSalvar={salvarSituacao} onFechar={() => { if (envioSituacao.fechar()) setModal(null); }} />}
+      {modal?.tipo === "municipio" && <ModalMoverMunicipio db={db} p={p} usuario={usuario} rascunhoAberto={sujo || !!tentativaCadastro.current} rotuloRemessa={(x) => `${nomeRemessa(db, x)}${x.titulo ? `, ${x.titulo}` : ""}`} demo={AMBIENTE.DEMO} executarDemo={moverMunicipioDemo} aoConcluir={concluirMudancaMunicipio} onFechar={() => setModal(null)} ui={{ Modal }} />}
     </div>
   );
 }
