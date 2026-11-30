@@ -1,4 +1,5 @@
 // Regras puras da edição de meta (formulário Editar meta).
+import { identidadeMeta } from './metas-identidade.js';
 
 /* ---------- EDI-M3: desmarcar "Esta meta é uma devolutiva" ---------- */
 // Campos de controle acrescentados ao guardar; não fazem parte da devolutiva.
@@ -93,3 +94,15 @@ export function erroPrazoSemanaMeta({ prazo, semana, semanaDigitada = semana }, 
   if (inicial && prazo === inicial.prazo && semanaDigitada === inicial.semana_inicio) return '';
   return ERRO_PRAZO_ANTES_DA_SEMANA;
 }
+
+/* ---------- EDI-M7: o autor corrige ou apaga o próprio comentário ---------- */
+// Só quem escreveu (pelo id gravado no comentário, nunca pelo nome) vê Editar e
+// Apagar. Comentário antigo sem id do autor fica como está. O banco aceita a
+// mesma coisa: meta_comentarios permite alterar e apagar ao autor.
+export function autorDoComentarioMeta(comentario, usuario) {
+  const autor = identidadeMeta(comentario?.autorId);
+  return !!autor && !!usuario && usuario.ativo !== false && [usuario.id, usuario.erpRef].filter(Boolean).some((id) => identidadeMeta(id) === autor);
+}
+// Texto do histórico ao corrigir ("de X para Y") e ao apagar.
+export const historicoComentarioEditado = (antes, depois) => `de ${entreAspas(antes, 'em branco')} para ${entreAspas(depois, 'em branco')}`;
+export const historicoComentarioApagado = (texto) => entreAspas(texto, 'comentário em branco');

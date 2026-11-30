@@ -142,7 +142,7 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
-import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta } from './metas-edicao.js';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta, autorDoComentarioMeta, historicoComentarioEditado, historicoComentarioApagado } from './metas-edicao.js';
 import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
 import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
@@ -11279,6 +11279,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
 function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar }) {
   const [item, setItem] = useState("");
   const [comentario, setComentario] = useState("");
+  const [comentarioEditado, setComentarioEditado] = useState(null);
   const [excluir, setExcluir] = useState(false);
   const [remocao, setRemocao] = useState(null);
   const [recusando, setRecusando] = useState(false);
@@ -11302,7 +11303,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     if (carregada && !campos.length) { onEditar(); return; }
     setMudancaMeta(campos);
   }, [versaoCarregada]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || motivoRecusa) && "rascunho"))) onFechar(); };
+  const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || comentarioEditado || motivoRecusa) && "rascunho"))) onFechar(); };
   const m = (db.metas || []).find((x) => x.id === metaId);
   const editar = async () => {
     if (AMBIENTE.DEMO || mudancaMeta || !adiadaParaMeta(adiadas, metaId)) { onEditar(); return; }
@@ -11360,6 +11361,14 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     alterar((q) => { q.arquivos = (q.arquivos || []).filter((x) => x.id !== a.id); }, "Arquivo removido", a.nome);
     setToast(AMBIENTE.DEMO ? "Anexo removido na demonstração." : "Remoção do anexo aguardando confirmação.");
   };
+  // EDI-M7: o autor corrige ou apaga o próprio comentário; o histórico guarda o antes e o depois.
+  const salvarComentarioEditado = () => {
+    const c = (m.comentarios || []).find((x) => x.id === comentarioEditado?.id), texto = comentarioEditado?.texto.trim();
+    if (!c || !texto) return;
+    if (texto !== c.texto) alterar((q) => { const x = (q.comentarios || []).find((y) => y.id === c.id); if (x) x.texto = texto; }, "Comentário editado", historicoComentarioEditado(c.texto, texto));
+    setComentarioEditado(null);
+  };
+  const apagarComentario = (c) => setRemocao({ ...confirmacaoRemocaoMeta("comentario", c.texto), onConfirmar: () => alterar((q) => { q.comentarios = (q.comentarios || []).filter((y) => y.id !== c.id); }, "Comentário apagado", historicoComentarioApagado(c.texto)) });
   const nucleo = nucleoDaMeta(db, m);
   const acaoConclusao = podeSolicitarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={concluir}>Enviar para aprovação</button>
     : podeAprovarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={aprovar}><Check size={15} />Aprovar conclusão</button>
@@ -11459,11 +11468,12 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       <section className="bloco-modal">
       <h3 className="titulo-bloco">Comentários <span className="conta-bloco">{(m.comentarios || []).length}</span></h3>
       {!(m.comentarios || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhum comentário ainda.</p>}
-      {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span></span><div style={{ marginTop: 2 }}>{c.texto}</div></div>)}
+      {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span>{colabora && autorDoComentarioMeta(c, usuario) && comentarioEditado?.id !== c.id && <span className="flex gap-1" style={{ marginLeft: "auto" }}><button className="btn-icone" onClick={() => setComentarioEditado({ id: c.id, texto: c.texto || "" })} aria-label="Editar comentário"><Pencil size={13} /></button><button className="btn-icone" onClick={() => apagarComentario(c)} aria-label="Apagar comentário"><Trash2 size={13} /></button></span>}</span>
+        {comentarioEditado?.id === c.id ? <div className="flex gap-2" style={{ marginTop: 4 }}><input className="inp" autoFocus aria-label="Corrigir comentário" value={comentarioEditado.texto} onChange={(e) => setComentarioEditado({ id: c.id, texto: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setComentarioEditado(null); } if (e.key === "Enter") salvarComentarioEditado(); }} /><button className="btn btn-sm" onClick={() => setComentarioEditado(null)}>Cancelar</button><button className="btn btn-sm btn-primario" disabled={!comentarioEditado.texto.trim()} onClick={salvarComentarioEditado}>Salvar</button></div> : <div style={{ marginTop: 2 }}>{c.texto}</div>}</div>)}
       {colabora && (
         <div className="flex gap-2" style={{ marginTop: 6 }}>
-          <input className="inp" value={comentario} placeholder="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
-          <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
+          <input className="inp" value={comentario} placeholder="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
+          <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
         </div>
       )}
 
