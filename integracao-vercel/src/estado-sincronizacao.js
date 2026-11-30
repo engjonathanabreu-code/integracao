@@ -102,6 +102,28 @@ export const ciclosBackoffIntencao=i=>falhaPreparacaoSemEnvio(i)&&alteracaoCadas
 export const podeVerificarPreparacaoAoReconectar=(i,agora)=>
  falhaPreparacaoSemEnvio(i)&&!i.verificadaAoReconectar&&
  i.original?.intencao?.edicoes?.some(e=>podeRearmarCadastro(i,e.id,agora))===true;
+// PEND-01: the server refused the whole client record when the status mirrored
+// to the CRM card was not a funnel stage (23514, integracao_crm_cards_status_check).
+// With the tolerant trigger the same frozen request is valid, so it is resumed
+// once per version of this rule: same id and payload, receipt lookup before any
+// resend. A new refusal parks it again and the marker keeps it in review.
+// The attempt is spent even when the server still refuses (tolerant trigger
+// not applied yet): bump the version to offer it again, e.g. when that server
+// rule changes or when this client was published before the SQL.
+export const VERSAO_REGRAS_STATUS_CRM=1;
+// Refusals recorded before the rule had a local name carry only the code; they
+// are recognised by the frozen payload changing the CRM status of an existing
+// record (the mirror runs on update only).
+const mudaStatusCrm=op=>op?.table==='integracao_moradores'&&op.key?.colecao==='processos'&&!op.insert&&!op.remove&&!!op.changes?.dados?.requerente&&
+ Object.hasOwn(op.changes.dados.requerente,'statusCRM')&&op.changes.dados.requerente.statusCRM!==op.expected?.dados?.requerente?.statusCRM;
+export function podeRearmarStatusCrm(i,agora){
+ const e=i?.erro;
+ return i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&e?.codigo==='23514'&&e.rejeicaoConfirmada===true&&
+  Array.isArray(i.payload)&&i.payload.length>0&&
+  (e.regra==='integracao_crm_cards_status_check'||!e.regra&&!e.restricao&&i.original?.modulo==='processos'&&i.payload.some(mudaStatusCrm))&&
+  !(Number.isSafeInteger(i.statusCrmRegrasVersao)&&i.statusCrmRegrasVersao>=VERSAO_REGRAS_STATUS_CRM);
+}
+export function marcarStatusCrmRearmado(i){i.estado=estadoRetomado(i);i.statusCrmRegrasVersao=VERSAO_REGRAS_STATUS_CRM;return i;}
 // A bounded repair of exhausted read-back only. It cannot prepare or resend a
 // payload, waive dependencies, change the original, or accept a divergent read.
 export function podeRetomarReleitura(i,agora){

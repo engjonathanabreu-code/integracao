@@ -1,0 +1,139 @@
+// PEND-01 (fila): rearme único, por versão da regra, do pedido de ficha recusado
+// pelo espelho do status do CRM (23514, integracao_crm_cards_status_check).
+// Somente dados fictícios; nenhuma rede ou armazenamento real.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {novaFila,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
+import {processarIntencao} from '../src/fila-intencoes.js';
+import {classificarFalha,podeRearmarStatusCrm,marcarStatusCrmRearmado,VERSAO_REGRAS_STATUS_CRM} from '../src/estado-sincronizacao.js';
+
+const MAX=Number.MAX_SAFE_INTEGER,REGRA='integracao_crm_cards_status_check';
+const sessao={conta:CONTA,dono:'d',sessaoAtual:()=>true,travas:null};
+const recusa=()=>erroCom('new row for relation "integracao_crm_cards" violates check constraint "'+REGRA+'"',{code:'23514',status:400});
+const ficha=(n,status='Cliente Ativo')=>[
+ {table:'integracao_moradores',key:{colecao:'processos',registro_id:uuid(n)},expected:{dados:{requerente:{statusCRM:'Cliente novo'}}},changes:{dados:{requerente:{statusCRM:status}},updated_at:'2026-11-30T12:00:00.000Z'}},
+ {table:'integracao_auditoria',key:{colecao:'auditoria',registro_id:uuid(n+100)},insert:true,changes:{dados:{id:uuid(n+100),acao:'Cadastro alterado'}}}];
+const enfileirarFicha=(fila,n=1,operacoes=ficha(n))=>fila.enfileirar({conta:CONTA,unidade:JSON.stringify(['processos',uuid(n)]),recursos:[JSON.stringify(['processos',uuid(n)])],
+ modulo:'processos',operacoes,base:{},intencao:{edicoes:[],arquivos:{}}});
+// Estado deixado por registrarFalha depois da recusa comprovada no envio.
+const recusado=(i,extra={})=>Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload:structuredClone(i.original.operacoes),preparado:{antes:{},depois:{},sent:{}},
+ tentativas:1,tentativasTotais:1,falhas:1,falhouEm:900_000,enviadoEm:900_000,proximaTentativa:MAX,erro:{...classificarFalha(recusa()),rejeicaoConfirmada:true,fase:'envio'}},extra);
+
+test('a recusa do espelho é classificada com a regra usada pelo rearme',()=>{
+ assert.deepEqual(classificarFalha(recusa()),{status:400,codigo:'23514',categoria:'validacao',regra:REGRA});
+});
+
+test('rearme único por versão: mesmo pedido, recibo consultado antes; nova recusa volta à revisão sem laço',async()=>{
+ const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0),seguinte=await enfileirarFicha(f0);
+ await editar(it.id,i=>recusado(i));await f0.fechar();
+ let fila=abrir();await fila.listar(CONTA);
+ let d=await ler(it.id);
+ assert.deepEqual([d.estado,d.statusCrmRegrasVersao,d.id,d.pedido,d.proximaTentativa<MAX,d.tentativas],['resultado_desconhecido',VERSAO_REGRAS_STATUS_CRM,it.id,it.id,true,1]);
+ assert.deepEqual(d.payload,it.original.operacoes,'o payload fixado não muda');
+ assert.equal(d.checksum,it.checksum);assert.deepEqual(d.original,it.original);
+ const passos=[];
+ // O SQL do espelho ainda não foi aplicado: o servidor recusa de novo.
+ await assert.rejects(()=>processarIntencao(fila,{...sessao,preparar:async()=>assert.fail('não prepara de novo'),
+  consultarRecibo:async i=>{passos.push('recibo:'+i.pedido);return null;},enviar:async i=>{passos.push('envio:'+i.pedido);throw recusa();},reler:async()=>assert.fail('sem recibo não relê')}),{code:'23514'});
+ assert.deepEqual(passos,['recibo:'+it.id,'envio:'+it.id]);
+ d=await ler(it.id);
+ assert.deepEqual([d.estado,d.proximaTentativa,d.erro.regra,d.statusCrmRegrasVersao,d.tentativas],['bloqueado_validacao',MAX,REGRA,VERSAO_REGRAS_STATUS_CRM,2]);
+ assert.equal(await fila.reservar(CONTA,{dono:'d'}),null,'o pedido seguinte da mesma ficha continua aguardando');
+ await fila.fechar();fila=abrir();await fila.listar(CONTA);
+ assert.equal((await ler(it.id)).estado,'bloqueado_validacao','nova abertura não rearma de novo');
+ assert.equal(await fila.reservar(CONTA,{dono:'d'}),null);
+ assert.equal((await ler(seguinte.id)).estado,'pendente_local');
+ await fila.fechar();
+});
+
+test('depois do SQL aplicado, o mesmo pedido é aceito e libera o seguinte da mesma ficha',async()=>{
+ const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0),seguinte=await enfileirarFicha(f0,1,ficha(1,'Negociação'));
+ await editar(it.id,i=>recusado(i));await f0.fechar();
+ const fila=abrir(),pedidos=[],consultas=[];
+ const opcoes={...sessao,preparar:async()=>assert.fail('não prepara'),consultarRecibo:async i=>{consultas.push(i.pedido);return null;},
+  enviar:async i=>{pedidos.push([i.pedido,i.payload[0].changes.dados.requerente.statusCRM]);return {aliases:{}};},reler:async()=>{}};
+ assert.equal((await processarIntencao(fila,opcoes)).estado,'confirmado');
+ assert.equal((await processarIntencao(fila,opcoes)).id,seguinte.id);
+ assert.deepEqual(pedidos,[[it.id,'Cliente Ativo'],[seguinte.id,'Negociação']]);
+ assert.deepEqual(consultas,[it.id],'só o pedido já enviado consulta o recibo');
+ assert.deepEqual([(await ler(it.id)).estado,(await ler(seguinte.id)).estado],['confirmado','confirmado']);
+ await fila.fechar();
+});
+
+test('recibo já existente no servidor encerra o pedido rearmado sem reenviar',async()=>{
+ const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0);
+ await editar(it.id,i=>recusado(i));await f0.fechar();
+ const fila=abrir();let leituras=0;
+ const r=await processarIntencao(fila,{...sessao,consultarRecibo:async()=>({aliases:{}}),enviar:async()=>assert.fail('não reenvia'),reler:async()=>{leituras++;}});
+ assert.deepEqual([r.estado,r.id,leituras],['confirmado',it.id,1]);
+ assert.deepEqual((await ler(it.id)).recibo,{aliases:{}});
+ await fila.fechar();
+});
+
+test('consulta de recibo inconclusiva não autoriza o reenvio',async()=>{
+ const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0);
+ await editar(it.id,i=>recusado(i));await f0.fechar();
+ const fila=abrir();
+ await assert.rejects(()=>processarIntencao(fila,{...sessao,consultarRecibo:async()=>undefined,enviar:async()=>assert.fail('não envia sem a ausência comprovada'),reler:async()=>{}}),{code:'RECIBO_INCONCLUSIVO'});
+ const d=await ler(it.id);
+ assert.deepEqual([d.estado,d.tentativas,d.proximaTentativa<MAX],['resultado_desconhecido',1,true]);
+ await fila.fechar();
+});
+
+test('versão nova da regra rearma mais uma vez; a mesma versão, nunca',async()=>{
+ for(const [marcador,esperado] of [[undefined,'resultado_desconhecido'],[VERSAO_REGRAS_STATUS_CRM-1,'resultado_desconhecido'],[VERSAO_REGRAS_STATUS_CRM,'bloqueado_validacao'],[VERSAO_REGRAS_STATUS_CRM+1,'bloqueado_validacao']]){
+  const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0);
+  await editar(it.id,i=>recusado(i,marcador===undefined?{}:{statusCrmRegrasVersao:marcador}));await f0.fechar();
+  const fila=abrir();await fila.listar(CONTA);
+  assert.equal((await ler(it.id)).estado,esperado,String(marcador));
+  await fila.fechar();
+ }
+});
+
+test('recusa anterior ao nome local da regra é reconhecida pelo payload que muda o status da ficha',async()=>{
+ const semRegra={status:400,codigo:'23514',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'};
+ const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0),outro=await enfileirarFicha(f0,2,[{table:'integracao_moradores',key:{colecao:'processos',registro_id:uuid(2)},expected:{dados:{requerente:{statusCRM:'Cliente novo'}}},changes:{dados:{requerente:{statusCRM:'Cliente novo'},endereco:{bairro:'Centro'}}}}]);
+ // Ficha nova: o espelho só roda em alteração, então a recusa não veio dele.
+ const nova=await enfileirarFicha(f0,3,[{table:'integracao_moradores',key:{colecao:'processos',registro_id:uuid(3)},insert:true,changes:{dados:{requerente:{statusCRM:'Cliente Ativo'}}}}]);
+ for(const x of [it,outro,nova])await editar(x.id,i=>recusado(i,{erro:semRegra}));
+ await f0.fechar();
+ const fila=abrir();await fila.listar(CONTA);
+ assert.equal((await ler(it.id)).estado,'resultado_desconhecido');
+ assert.equal((await ler(outro.id)).estado,'bloqueado_validacao','23514 sem mudança de status continua em revisão');
+ assert.equal((await ler(nova.id)).estado,'bloqueado_validacao','inclusão de ficha não passa pelo espelho');
+ await fila.fechar();
+});
+
+test('outras recusas, recibo, reserva ativa e pedido nunca enviado não são rearmados',async()=>{
+ const outra=regra=>({status:400,codigo:'23514',categoria:'validacao',regra,rejeicaoConfirmada:true,fase:'envio'});
+ const casos=[
+  {erro:outra('fin_receb_clientes_cpf_cnpj_tamanho_check')},
+  {erro:{status:400,codigo:'23514',categoria:'validacao',restricao:'fin_receb_clientes_dia_vencimento_check',rejeicaoConfirmada:true,fase:'envio'}},
+  {erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}},
+  {erro:{...outra(REGRA),rejeicaoConfirmada:false}},
+  {estado:'bloqueado_conflito'},
+  {recibo:{aliases:{}}},
+  {leaseAte:9e15},
+  {payload:undefined},
+  {payload:[]},
+ ];
+ for(const extra of casos){
+  const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0);
+  await editar(it.id,i=>recusado(i,extra));await f0.fechar();
+  const antes=await ler(it.id),fila=abrir();await fila.listar(CONTA);
+  assert.deepEqual(await ler(it.id),antes,JSON.stringify(extra));
+  await fila.fechar();
+ }
+});
+
+test('regra pura: marca a versão e devolve o item ao estado que consulta o recibo',()=>{
+ const base={estado:'bloqueado_validacao',payload:[{table:'integracao_moradores'}],erro:{codigo:'23514',regra:REGRA,rejeicaoConfirmada:true}};
+ assert.equal(podeRearmarStatusCrm(base,1),true);
+ assert.equal(podeRearmarStatusCrm(null,1),false);
+ assert.equal(podeRearmarStatusCrm({...base,estado:'confirmado'},1),false);
+ assert.equal(podeRearmarStatusCrm({...base,leaseAte:2},1),false);
+ assert.equal(podeRearmarStatusCrm({...base,leaseAte:1},2),true,'reserva vencida não impede');
+ const i=marcarStatusCrmRearmado(structuredClone(base));
+ assert.deepEqual([i.estado,i.statusCrmRegrasVersao,i.payload,i.erro],['resultado_desconhecido',VERSAO_REGRAS_STATUS_CRM,base.payload,base.erro]);
+ assert.equal(podeRearmarStatusCrm({...i,estado:'bloqueado_validacao'},1),false);
+});
