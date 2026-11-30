@@ -31,8 +31,12 @@ test('VIZ-C4: CRM, Financeiro e Agentes IA saem do pacote principal; Metas e Cli
  assert.match(app,/carregadorModulo\(\(\) => import\('\.\/AgentesIA\.jsx'\)\)/);
  // Os estilos continuam no pacote principal: classes como crm-nav e crm-erro são usadas em outras telas.
  for(const css of ['./marketing.css','./financeiro.css','./funil-institucional.css','./crm-dashboard.css','./crm-hoje-funil.css','./crm.css','./agentes.css'])assert.ok(imports.includes(css),`${css} segue importado em App.jsx`);
- // Metas e Clientes seguem no pacote principal (funcionam sem internet como antes).
- for(const tela of ['./PlanejamentoMetas.jsx','./MetasAgrupadas.jsx','./BuscaClientes.jsx','./ArquivoCadastros.jsx'])assert.ok(imports.includes(tela),`${tela} continua no pacote principal`);
+ // Metas e Clientes seguem no pacote principal (funcionam sem internet como antes): importados direto
+ // pelo App.jsx ou pelos módulos que saíram dele (COD-C8), que entram por importação direta também.
+ const modulos=MODULOS_APP.filter(f=>f!=='App.jsx'),importsDe=Object.fromEntries(modulos.map(f=>[f,estaticas(readFileSync(new URL(`../src/${f}`,import.meta.url),'utf8'))]));
+ for(const f of modulos)assert.ok([imports,...Object.values(importsDe)].some(l=>l.includes(`./${f}`)),`${f} entra por importação direta`);
+ const principal=[...imports,...Object.values(importsDe).flat()];
+ for(const tela of ['./PlanejamentoMetas.jsx','./MetasAgrupadas.jsx','./BuscaClientes.jsx','./ArquivoCadastros.jsx'])assert.ok(principal.includes(tela),`${tela} continua no pacote principal`);
  // Nenhum outro arquivo do pacote principal puxa essas telas de volta.
  const outros=['MetasVendas.jsx','Marketing.jsx','Andamentos.jsx','GestaoSemanal.jsx','SugestoesMetas.jsx',...MODULOS_APP.filter(f=>f!=='App.jsx')];
  for(const f of outros){const t=readFileSync(new URL(`../src/${f}`,import.meta.url),'utf8');for(const alvo of estaticas(t))assert.ok(!/\/(CRM|Financeiro|AgentesIA)\.jsx$/.test(alvo),`${f} importa ${alvo}`);}

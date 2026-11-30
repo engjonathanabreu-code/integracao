@@ -70,7 +70,7 @@ test('UI-M4: remover item do checklist, anexo ou setor pergunta antes, no padrã
  assert.match(detalhe,/onClick=\{\(\) => setRemocao\(\{ \.\.\.confirmacaoRemocaoMeta\("anexo", a\.nome\), onConfirmar: \(\) => removerAnexo\(a\) \}\)\}/);
  assert.doesNotMatch(detalhe,/onClick=\{\(\) => (removerAnexo\(a\)|alterar\(\(q\) => \{ q\.checklist = q\.checklist\.filter)/,'nenhuma lixeira remove direto');
  assert.match(detalhe,/\{remocao && <div [^\n]*<ModalConfirmar \{\.\.\.remocao\}/);
- const pagina=trecho('function PaginaMetas(','function AbaMetasNucleo(');
+ const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
  assert.match(pagina,/onClick=\{\(\) => setSetorRemocao\(\{ \.\.\.confirmacaoRemocaoMeta\("setor", s\.nome\), onConfirmar: \(\) => mutar\(/);
  assert.match(pagina,/\{setorRemocao && <ModalConfirmar \{\.\.\.setorRemocao\}/);
 });

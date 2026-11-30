@@ -55,7 +55,7 @@ test('USO-M3: botão individual e lote gravam pela mesma mutação, com a permis
 
  const modal=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(modal,/const aprovar = \(\) => envio\.executar\(d => aprovarConclusaoMeta\(d, m\.id, usuario\), "Meta: conclusão aprovada", \{ detalhe: m\.titulo \}, "Conclusão aprovada\.", onFechar\);/);
- const pagina=fonte.slice(fonte.indexOf('function PaginaMetas('),fonte.indexOf('function AbaMetasNucleo('));
+ const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
  const uso=pagina.split('\n').find(l=>l.includes('<AprovacoesPendentesMetas'));
  assert.match(uso,/aprovaMetas\(usuario\) && <AprovacoesPendentesMetas metas=\{todasVisiveis\}/,'só para quem aprova, sobre as metas que a pessoa já vê');
  assert.match(uso,/podeAprovar=\{\(m\) => podeAprovarConclusao\(m, usuario\)\}/);

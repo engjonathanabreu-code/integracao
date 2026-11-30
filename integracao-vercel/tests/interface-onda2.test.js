@@ -8,7 +8,7 @@ const fonteCadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.ur
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
 
 test('UI-M6: Devolutivas liga e desliga como os outros botões da barra de Metas',()=>{
- const pagina=trecho('function PaginaMetas(','function AbaMetasNucleo(');
+ const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
  const botao=pagina.match(/<button[^\n]*?<Reply size=\{16\} \/>Devolutivas<\/button>/)[0];
  assert.match(botao,/onClick=\{\(\) => setTela\(tela === "devolutivas" \? "home" : "devolutivas"\)\}/,'segundo toque volta à visão atual, para qualquer perfil');
  for(const [tela,rotulo] of [['os','Ordens de Serviço'],['ativas','Metas Ativas']])
@@ -20,7 +20,7 @@ test('UI-M7: a barra geral de Metas esconde semana, busca, setor e densidade ond
  assert.deepEqual(controlesBarraMetas('home'),{semana:true,filtros:true});
  for(const tela of ['ativas','os'])assert.deepEqual(controlesBarraMetas(tela),{semana:false,filtros:true},tela);
  for(const tela of ['planejamento','devolutivas','oficios',undefined])assert.deepEqual(controlesBarraMetas(tela),{semana:false,filtros:false},String(tela));
- const pagina=trecho('function PaginaMetas(','function AbaMetasNucleo(');
+ const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
  const barra=pagina.slice(pagina.indexOf('const barra = ('),pagina.indexOf('  return (\n'));
  assert.match(pagina,/const controles = controlesBarraMetas\(tela\);\n  const barra = \(/);
  assert.match(barra,/\{controles\.semana && <><button[^\n]*aria-label="Semana anterior"/);
@@ -65,7 +65,7 @@ test('UI-M8: Novo plano só grava ao salvar, e plano salvo pode ser excluído co
  assert.match(tela,/\{!ideia\.novo&&<button className="btn btn-perigo" onClick=\{\(\)=>setExclusao\(confirmacaoExclusaoPlano\(ideia\.titulo\)\)\}>Excluir plano<\/button>\}/,'a lixeira só abre a pergunta');
  assert.match(tela,/\{exclusao&&ideia&&ModalConfirmar&&<ModalConfirmar \{\.\.\.exclusao\} onConfirmar=\{excluirPlano\}/);
  assert.match(tela,/const excluirPlano=\(\)=>\{[^\n]*mutar\(d=>excluirPlanoPlanejamento\(d,id,usuario\),'Plano de planejamento excluído'/);
- assert.match(fonte,/<PlanejamentoMetas [^\n]*ModalConfirmar=\{ModalConfirmar\}\/>/);
+ assert.match(lerSrc('PaginaMetas.jsx'),/<PlanejamentoMetas [^\n]*ModalConfirmar=\{ModalConfirmar\}\/>/);
 });
 
 test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título da meta e Cancelar',()=>{
@@ -74,7 +74,7 @@ test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título 
  assert.match(detalhe,/"Meta: conclusão solicitada", \{detalhe:m\.titulo\}, "Meta enviada para aprovação\."/,'o botão e a mensagem de retorno dizem a mesma coisa');
  assert.match(detalhe,/onClick=\{\(\) => concluir\(true\)\}>Enviar sem revisão<\/button>/);
  assert.doesNotMatch(detalhe,/>Concluir(<| sem revisão)/);
- const cartao=trecho('function CartaoMeta(','function PaginaMetas(');
+ const cartao=declaracoes('App.jsx','CartaoMeta');
  assert.match(cartao,/const acao = podeSolicitarConclusao\(m, usuario\) \? "Enviar para aprovação" :/);
  const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  assert.match(formulario,/htmlFor="mtt">Título da meta \(obrigatório\)<\/label>/,'vale para criar e para editar');

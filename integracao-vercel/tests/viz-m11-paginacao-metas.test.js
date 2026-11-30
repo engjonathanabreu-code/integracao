@@ -5,6 +5,7 @@ import {transformSync} from 'esbuild';
 import React from 'react';
 import {parseHTML} from 'linkedom';
 import {corSetor, ordenarMetasContinuas, secoesPorSetor} from '../src/metas-organizacao.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 // VIZ-M11: a grade de metas só volta para a página 1 quando o filtro muda.
 const fonte = readFileSync(new URL('../src/MetasAgrupadas.jsx', import.meta.url), 'utf8');
@@ -58,7 +59,7 @@ test('VIZ-M11: conteúdo novo mantém a página; filtro novo volta para a primei
 test('VIZ-M11: as listas de Metas passam o filtro como chave de reinício da paginação', () => {
   assert.doesNotMatch(fonte, /identidade/);
   assert.match(fonte, /useEffect\(\(\) => \{ setPagina\(0\); \}, \[reinicio, colunas\]\);/);
-  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const app = lerApp();
   assert.match(app, /const reinicioPaginas = \[buscaTitulo\.trim\(\), filtroSetor, filtroIndicador, semanaOffset\]\.join\("\|"\);/);
   const usos = app.match(/<MetasAgrupadas [^\n]*?db=\{db\}/g);
   assert.equal(usos.length, 4);

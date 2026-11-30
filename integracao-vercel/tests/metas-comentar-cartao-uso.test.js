@@ -7,9 +7,9 @@ import {declaracoes} from './helpers/fonte-src.mjs';
 // USO-M12: comentário e checklist somam 45% das ações em metas. O cartão ganha
 // "Comentar", que abre a meta já na caixa de comentário.
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const cartao=fonte.slice(fonte.indexOf('function CartaoMeta('),fonte.indexOf('function PaginaMetas('));
+const cartao=declaracoes('App.jsx','CartaoMeta');
 const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
-const pagina=fonte.slice(fonte.indexOf('function PaginaMetas('),fonte.indexOf('function AbaMetasNucleo('));
+const pagina=declaracoes('PaginaMetas.jsx','PaginaMetas');
 
 function montarCartao({colabora}){
   const vazio=()=>null;
