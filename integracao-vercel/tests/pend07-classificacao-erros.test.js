@@ -240,3 +240,39 @@ test('falha de versão na lista de Pendências: rótulo próprio, sem botões de
  assert.equal(html.match(/alteração guardada neste aparelho ainda não foi confirmada/g)?.length,1);
  assert.doesNotMatch(html,/Resultado desconhecido|Retomar tentativas automáticas|Campos ou vínculos/);
 });
+
+// Um apelido por linha: código local guardado no item → código de 5 caracteres
+// aceito pelo validador do servidor (^[0-9A-Z]{5}$). Antes, todos viravam OUTRO.
+const APELIDOS=[
+ ['CLIENTE_SEM_VINCULO_CANONICO','SVINC'],
+ ['INTENCAO_SEM_OPERACOES','SEMOP'],
+ ['CADASTRO_LOCAL_SEM_VINCULO','LOCSV'],
+ ['MUNICIPIO_NAO_ENCONTRADO','MUNNE'],
+ ['EDICAO_LOCAL_INVALIDA','EDINV'],
+ ['RECIBO_INCONCLUSIVO','RECIN'],
+ ['RECIBO_INVALIDO','RECIV'],
+ ['CAMPO_COPIA_LEITURA_INCONCLUSIVA','CAMLI'],
+ ['CAMPO_COPIA_COM_DEPENDENTES','CAMDP'],
+ ['REVISAO_NECESSARIA','REVNE'],
+ ['CLIENTE_INDISPONIVEL','CLIND'],
+ ['CARGA_ALTERADA','CARAL'],
+ ['STORAGE_READ','STORD'],
+ ['STORAGE_UPLOAD','STOUP'],
+ ['PGRST202','PG202'],
+ ['PGRST204','PG204'],
+ ['PGRST116','PG116'],
+];
+for(const [bruto,apelido] of APELIDOS)test(`diagnóstico — ${bruto} é relatado como ${apelido}, não como OUTRO`,()=>{
+ assert.match(apelido,/^[0-9A-Z]{5}$/);
+ const item={id:uuid(1),pedido:uuid(1),estado:'bloqueado_validacao',original:{modulo:'processos'},erro:{codigo:bruto,categoria:'validacao',status:422}};
+ assert.deepEqual(resumoDiagnostico([item]),[{estado:'bloqueado_validacao',modulo:'processos',codigo:apelido,quantidade:1}]);
+ assert.equal(diagnosticoOperacao(item,0,[item]).codigo,apelido);
+});
+test('diagnóstico — apelidos são únicos e não repetem classe de SQLSTATE; código desconhecido continua OUTRO',()=>{
+ const apelidos=APELIDOS.map(a=>a[1]);
+ assert.equal(new Set(apelidos).size,apelidos.length);
+ for(const a of apelidos)assert.doesNotMatch(a,/^(\d|0[A-Z]|2[BDF]|3[BDF]|F0|HV|P0|PT|XX)/,`${a} parece um SQLSTATE`);
+ const relato=bruto=>resumoDiagnostico([{estado:'bloqueado_validacao',original:{modulo:'processos'},erro:{codigo:bruto}}])[0].codigo;
+ for(const bruto of ['Um código privado','constructor','toString','InvalidJWT','PGRST20X'])assert.equal(relato(bruto),'OUTRO');
+ for(const bruto of ['23514','P0001','PT409','42703','TRANSPORTE','LEITURA_DIVERGENTE'])assert.equal(relato(bruto),bruto,'códigos já aceitos não mudam');
+});

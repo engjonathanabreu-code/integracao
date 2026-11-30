@@ -6,7 +6,14 @@ const modulos=new Set(['processos','municipios','remessas','nucleos','metas','pl
 const codigos=new Set(['SESSAO_EXPIRADA','SESSAO_AUSENTE','TRANSPORTE','LEITURA_DIVERGENTE','ARQUIVO_LOCAL_AUSENTE','RESPONSAVEL_INDISPONIVEL','IDENTIDADE_OUTRA_META','PERSISTENCIA_INDISPONIVEL','PERSISTENCIA_ABORTADA','FILA_BLOQUEADA']);
 // Fixed five-character code accepted by the existing server validator. Do
 // not transmit the original message, row identifier, or any business data.
-const codigoPublico=bruto=>bruto==='CLIENTE_SEM_VINCULO_CANONICO'?'SVINC':
+// PEND-07: each local code has its own alias (it used to be reported as the
+// shared OUTRO), and PostgREST codes keep their number (PGRST202 -> PG202). No
+// alias starts like an SQLSTATE class, so it cannot be mistaken for one.
+const APELIDOS=Object.freeze({CLIENTE_SEM_VINCULO_CANONICO:'SVINC',INTENCAO_SEM_OPERACOES:'SEMOP',CADASTRO_LOCAL_SEM_VINCULO:'LOCSV',
+ MUNICIPIO_NAO_ENCONTRADO:'MUNNE',EDICAO_LOCAL_INVALIDA:'EDINV',RECIBO_INCONCLUSIVO:'RECIN',RECIBO_INVALIDO:'RECIV',
+ CAMPO_COPIA_LEITURA_INCONCLUSIVA:'CAMLI',CAMPO_COPIA_COM_DEPENDENTES:'CAMDP',REVISAO_NECESSARIA:'REVNE',
+ CLIENTE_INDISPONIVEL:'CLIND',CARGA_ALTERADA:'CARAL',STORAGE_READ:'STORD',STORAGE_UPLOAD:'STOUP'});
+const codigoPublico=bruto=>Object.hasOwn(APELIDOS,bruto)?APELIDOS[bruto]:/^PGRST\d{3}$/.test(bruto)?'PG'+bruto.slice(5):
  bruto==='SEM_ERRO'||codigos.has(bruto)||/^[0-9A-Z]{5}$/.test(bruto)?bruto:'OUTRO';
 export function resumoDiagnostico(itens){
  const grupos=new Map();
