@@ -11568,6 +11568,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
   const recusasDe = (id) => recusasPorUsuario(db.metas, db.usuarios).get(id) || 0;
+  const reinicioPaginas = [buscaTitulo.trim(), filtroSetor, filtroIndicador, semanaOffset].join("|");
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
   const abrir = (m) => setDetalhe(m.id);
   // A ordem é da coluna inteira da pessoa: com filtro de setor, a troca acontece entre as metas visíveis sem embaralhar as demais.
@@ -11661,10 +11662,10 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
           </div>
           {filtroIndicador && <p className="ajuda" role="status" style={{ margin: "-6px 0 12px" }}>Mostrando só: {ROTULOS_INDICADOR_META[filtroIndicador]}. Toque de novo no indicador para ver todas.</p>}
           <Secao titulo="Semana selecionada" nota="Controle semanal de metas. Os prazos individuais continuam visíveis dentro de cada card.">
-            {daSemana.filter(noIndicador).length ? <MetasAgrupadas metas={daSemana.filter(noIndicador)} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{daSemana.length ? `Nenhuma meta desta semana em ${ROTULOS_INDICADOR_META[filtroIndicador]}.` : buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
+            {daSemana.filter(noIndicador).length ? <MetasAgrupadas metas={daSemana.filter(noIndicador)} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{daSemana.length ? `Nenhuma meta desta semana em ${ROTULOS_INDICADOR_META[filtroIndicador]}.` : buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
           </Secao>
           <Secao titulo="Metas atrasadas" nota={`Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.${atrasadas.length > atrasadasAnteriores.length ? ` ${atrasadas.length - atrasadasAnteriores.length} atrasada(s) da semana selecionada aparece(m) só em Semana selecionada.` : ""}`}>
-            {atrasadasAnteriores.filter(noIndicador).length ? <MetasAgrupadas metas={atrasadasAnteriores.filter(noIndicador)} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
+            {atrasadasAnteriores.filter(noIndicador).length ? <MetasAgrupadas metas={atrasadasAnteriores.filter(noIndicador)} ordenar={ordenarMetasAtrasadas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
           </Secao>
           <h3 style={{ fontSize: 17, margin: "18px 0 10px" }}>Colaboradores</h3>
           <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))" }}>
@@ -11703,9 +11704,9 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
       {tela === "home" && colaborador && (
         <Secao titulo={`Metas de ${colaborador.nome}`} nota={`${SETORES[colaborador.setor]?.nome}. ${metasDe(colaborador.id).filter((m) => !["Concluído", "Cancelado"].includes(m.status)).length} ativa(s), ${metasDe(colaborador.id).filter((m) => !["Concluído", "Cancelado"].includes(m.status) && m.prazo && m.prazo < hoje).length} em atraso.`} acao={<button className="btn btn-sm" onClick={() => setColaborador(null)}><ChevronLeft size={14} />Voltar</button>}>
           {(() => { const { abertas, encerradas } = separarMetasColaborador(metasDe(colaborador.id)); return <>
-            {abertas.length > 0 && <MetasAgrupadas metas={abertas} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />} />}
+            {abertas.length > 0 && <MetasAgrupadas metas={abertas} ordenar={ordenarMetasAtrasadas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />} />}
             {!abertas.length && encerradas.length > 0 && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta em aberto para este colaborador.</p>}
-            {encerradas.length > 0 && <details className="metas-encerradas"><summary>Concluídas e canceladas ({encerradas.length})</summary><MetasAgrupadas metas={encerradas} ordenar={ordenarMetasEncerradas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} />} /></details>}
+            {encerradas.length > 0 && <details className="metas-encerradas"><summary>Concluídas e canceladas ({encerradas.length})</summary><MetasAgrupadas metas={encerradas} ordenar={ordenarMetasEncerradas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} />} /></details>}
             {!abertas.length && !encerradas.length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta para este colaborador.</p>}
           </>; })()}
         </Secao>
