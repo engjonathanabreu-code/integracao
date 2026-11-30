@@ -158,6 +158,7 @@ import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
 import {importarIntegrado, validarPacote} from './importar-integrado.js';
+import {situacaoInatividade, textoAvisoInatividade} from './sessao-inatividade.js';
 import { useState, useEffect, useRef, Fragment, Component } from "react";
 import {
   Mail, Radio, FileText, Upload, Check, AlertTriangle, AlertCircle, MoreHorizontal, Eye, EyeOff, ChevronLeft, Search, Sparkles, History, LogOut, KeyRound, Paperclip, Reply, Smile,
@@ -13065,21 +13066,26 @@ export default function App() {
     });
   };
 
+  // USO-C12: aviso 5 minutos antes de encerrar por falta de uso.
+  const [avisoOcioso, setAvisoOcioso] = useState(""), avisoOciosoVisivel = useRef(false);
   useEffect(() => {
     if (!usuarioId) return undefined;
     ultimoUso.current = Date.now();
-    const marcar = () => { ultimoUso.current = Date.now(); };
+    const marcar = () => { ultimoUso.current = Date.now(); if (avisoOciosoVisivel.current) { avisoOciosoVisivel.current = false; setAvisoOcioso(""); } };
     const eventos = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
     const iv = setInterval(async () => {
-      if (Date.now() - ultimoUso.current > LIMITE_OCIOSO_MS) {
-        clearInterval(iv);
+      const edicao = estadoEdicaoAtual();
+      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao });
+      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs, edicao)); }
+      if (fase === "encerrar") {
+        clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso("");
         if(!AMBIENTE.DEMO && temSessao()){try{await registrarAcesso("logout","inatividade");}catch{ /* A ausência do evento permanece explícita no relatório. */ }}
         mutar((d) => d, "Sessão encerrada por inatividade");
         compartilhado.close(); setUsuarioId(null); setAviso("Sessão encerrada depois de 2 horas sem uso. Entre de novo.");
       }
     }, 20000);
-    return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); };
+    return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso(""); };
   }, [usuarioId]); // eslint-disable-line
 
   // SYNC-M8: na tela de entrada, quantas alterações cada conta guarda aqui.
@@ -13327,6 +13333,7 @@ export default function App() {
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
+      {avisoOcioso && <div className="toast toast-erro" role="alertdialog" aria-label="Sessão prestes a encerrar" style={{ bottom: 150, alignItems: "center", width: "min(520px, calc(100vw - 32px))" }}><span style={{ flex: 1 }}>{avisoOcioso}</span><button type="button" className="btn btn-sm" onClick={() => { ultimoUso.current = Date.now(); avisoOciosoVisivel.current = false; setAvisoOcioso(""); }}>Continuar</button></div>}
       {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}
     </div>
   );
