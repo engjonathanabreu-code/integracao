@@ -1,5 +1,6 @@
 import {compactarResumo} from '../src/resumo-transporte.js';
 import {resumirMoradores} from '../src/resumo-moradores.js';
+import {agruparResumoMoradores} from '../src/resumo-detalhes-clientes.js';
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
@@ -56,6 +57,8 @@ export default async function handler(req,res) {
     if(Date.now()>=deadline)throw falha('Tempo total de leitura excedido.',504,'DEADLINE');
     const moradores=resumirMoradores(carga,context);
     console.info('resumo-moradores',{registros:moradores.length,duracaoMs:Date.now()-started});
+    // VIZ-C7: agrupado=true devolve só as contagens por município/remessa/núcleo (colunas Detalhes).
+    if(body.agrupado===true)return res.status(200).json({grupos:agruparResumoMoradores(moradores)});
     return res.status(200).json({resumo:compactarResumo(moradores)});
   } catch(error) {
     console.error('resumo-moradores',{tipo:error.name,duracaoMs:Date.now()-started});

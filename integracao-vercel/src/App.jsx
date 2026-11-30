@@ -18,7 +18,9 @@ import {ideiaPlanejamento,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
 import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo.js';
-import {ativosPorChave,recorteCarregado} from './resumo-detalhes-clientes.js';
+import {ativosPorChave,recorteCarregado,resumoDoRecorte} from './resumo-detalhes-clientes.js';
+import {useResumoServidor} from './use-resumo-servidor.js';
+import {lerResumoMoradores} from './dados-compartilhados.js';
 import {atrasadasForaDaSemana,metaNoIndicador,ROTULOS_INDICADOR_META,filtrosAtivosMetas} from './metas-tela-inicial.js';
 import {conferirNovoMorador} from './novo-morador.js';
 import {camposAlteradosFicha,achatar} from './ficha-alteracoes.js';
@@ -77,7 +79,13 @@ import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {documentoHtml} from './documento-formato.js';
 import {identificacaoDocumento,textoIdentificacao} from './documento-registro.js';
 import {flexionarGenero} from './genero.js';
-import Financeiro, {FinanceiroCliente} from './Financeiro.jsx';
+// VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
+import {carregadorModulo,sobDemanda} from './modulo-sob-demanda.jsx';
+import './marketing.css';
+import './financeiro.css';
+const carregarFinanceiro = carregadorModulo(() => import('./Financeiro.jsx'));
+const Financeiro = sobDemanda(carregarFinanceiro, "default", { rotulo: "o Financeiro" });
+const FinanceiroCliente = sobDemanda(carregarFinanceiro, "FinanceiroCliente", { rotulo: "o financeiro do cliente", pagina: false });
 import Oficios,{IconeOficios} from './Oficios.jsx';
 import {ConfigModeloOficio} from './GeradorOficio.jsx';
 import {SincronizadorPonto} from './use-ponto-local.js';
@@ -92,8 +100,15 @@ import {registrarAcesso} from './acessos-api.js';
 import { ETAPAS_PREFEITURA, etapaPrefeitura, processoProtocolado, moverProcessoPrefeitura, opcoesStatusAndamento } from './processos-protocolados.js';
 import ConfiguracaoIANucleo from './ConfiguracaoIANucleo.jsx';
 import { ETAPAS_PROCESSO, etapaProcesso, etapaProcessoPadrao } from './processo-etapas.js';
-import CRM, {HistoricoAtendimento} from './CRM.jsx';
-import AgentesIA from './AgentesIA.jsx';
+import './funil-institucional.css';
+import './crm-dashboard.css';
+import './crm-hoje-funil.css';
+import './crm.css';
+const carregarCRM = carregadorModulo(() => import('./CRM.jsx'));
+const CRM = sobDemanda(carregarCRM, "default", { rotulo: "o CRM" });
+const HistoricoAtendimento = sobDemanda(carregarCRM, "HistoricoAtendimento", { rotulo: "os atendimentos", pagina: false });
+import './agentes.css';
+const AgentesIA = sobDemanda(carregadorModulo(() => import('./AgentesIA.jsx')), "default", { rotulo: "os Agentes IA" });
 import SugestoesMetas from './SugestoesMetas.jsx';
 import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
@@ -3099,15 +3114,25 @@ function LegendaEtapas() { return (
       </div>
 ); }
 
-function PendenciasMunicipio({municipio,carregarMunicipio,db,carregado}) {
+// VIZ-C7 (onda 4): para o recorte que não está no aparelho, o servidor devolve só contagens
+// (pendências e etapas por município/remessa/núcleo), sem baixar os moradores. Sem internet,
+// em demonstração ou se a leitura falhar, nada muda: a coluna mostra o botão ou o aviso de antes.
+function useResumoDetalhes(db, usuario, faltaNoAparelho) {
+  const base = db._baseArquivo || db;
+  const grupos = useResumoServidor({ chave: usuario?.erpRef || usuario?.id, ativo: !AMBIENTE.DEMO && faltaNoAparelho && temConexao() && temSessao(), ler: () => lerResumoMoradores(base, { agrupado: true }) });
+  const arquivados = grupos ? mapaArquivamento(base) : null;
+  return (recorte) => grupos ? resumoDoRecorte(grupos, recorte, arquivados) : null;
+}
+
+function PendenciasMunicipio({municipio,carregarMunicipio,db,carregado,servidor}) {
   const [resumo,setResumo]=useState(null),[carregando,setCarregando]=useState(false),[erro,setErro]=useState('');
   // Moradores do município já estão todos neste aparelho: resume sem nova carga.
   useEffect(()=>{if(carregado&&db&&!resumo&&!carregando)setResumo(resumoMoradores(db,db.processos.filter(p=>p.municipioId===municipio.id)));},[carregado]);
   const carregar=async()=>{if(carregando)return;setCarregando(true);setErro('');try{const dados=dadosVisiveis(await carregarMunicipio(municipio.id));setResumo(resumoMoradores(dados,dados.processos.filter(p=>p.municipioId===municipio.id)));}catch(e){setErro(e.message);}finally{setCarregando(false);}};
   return <div className="municipio-pendencias" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
-    <button className="btn btn-sm" disabled={carregando} onClick={carregar}>{carregando?'Carregando pendências…':resumo?'Atualizar pendências do município':'Carregar pendências do município'}</button>
+    <button className="btn btn-sm" disabled={carregando} onClick={carregar}>{carregando?'Carregando pendências…':resumo||servidor?'Atualizar pendências do município':'Carregar pendências do município'}</button>
     {erro&&<p role="alert" className="msg-erro">{erro}</p>}
-    {resumo&&<div role="status"><p>{resumo.comPend} de {resumo.ativos} moradores com pendências</p><BarraEtapas cont={resumo.cont} ativos={resumo.ativos}/></div>}
+    {(resumo||servidor)&&(()=>{const r=resumo||servidor;return <div role="status"><p>{r.comPend} de {r.ativos} moradores com pendências</p><BarraEtapas cont={r.cont} ativos={r.ativos}/></div>;})()}
   </div>;
 }
 
@@ -3126,6 +3151,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
   const sugestoes = busca ? linhas.slice(0, 8) : [];
   const tot = { nucleos: db.nucleos.length, moradores: contagemClientes(db).ativos };
   const ativosLocais = ativosPorChave(db.processos, (p) => p.municipioId);
+  const resumoServidor = useResumoDetalhes(db, usuario, linhas.some((x) => x.ativos > 0 && !recorteCarregado(ativosLocais.get(x.m.id), x.ativos)));
   return (
     <div className="contem">
       <div className="cabeca">
@@ -3182,7 +3208,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
                 <td>{remessas || <span style={{ color: "var(--muted)" }}>nenhuma</span>}</td>
                 <td>{nucleos}</td>
                 <td><strong style={{ fontWeight: 650 }}>{ativos}</strong></td>
-                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio} db={db} carregado={recorteCarregado(ativosLocais.get(m.id), ativos)}/></td>
+                <td><PendenciasMunicipio municipio={m} carregarMunicipio={carregarMunicipio} db={db} carregado={recorteCarregado(ativosLocais.get(m.id), ativos)} servidor={resumoServidor({ municipioId: m.id })}/></td>
                 <td style={{ whiteSpace: "nowrap" }}>{ultima ? <><span style={{ fontWeight: 600 }}>{tempoRelativo(ultima.data)}</span><div className="ajuda" style={{ margin: 0 }}>{ultima.acao}</div></> : <span style={{ color: "var(--muted)" }}>sem movimentação</span>}</td>
                 <td><button className="btn btn-sm" onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setMunicipioPRF(m.id); }}><FileText size={14} />Dados do PRF ({pendenciasMunicipioPRF(m.prf || {}).length} pendentes)</button></td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><BotaoArquivar colecao="municipios" registro={m} /></td>
@@ -3207,6 +3233,8 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
   const ordem = useOrdenacao("nome");
   const [aba, setAba] = useState("conteudo");
   const cad = useCadastros({ db, usuario, ir, mutar, setToast });
+  const esperadosMunicipio = contagemClientes(db, municipioId).ativos;
+  const resumoServidor = useResumoDetalhes(db, usuario, esperadosMunicipio > 0 && !recorteCarregado(soAtivos(db.processos.filter((p) => p.municipioId === municipioId)).length, esperadosMunicipio));
   const m = municipioDe(db, municipioId);
   if (!m) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Município não encontrado.</p></div>;
   const perm = cad.perm;
@@ -3257,7 +3285,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
                         <td>{db.nucleos.filter((n) => n.remessaId === r.id).length}</td>
                         <td><strong style={{ fontWeight: 650 }}>{x.ativos}</strong></td>
 
-                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : "Abra Núcleos para ver pendências e etapas"}</td>
+                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : (() => { const rs = resumoServidor({ municipioId: m.id, remessaId: r.id }); return rs ? <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div> : "Abra Núcleos para ver pendências e etapas"; })()}</td>
                         <td>{dataBR(r.criada)}</td>
                         <td onClick={(e) => e.stopPropagation()} style={{ textAlign: "right", whiteSpace: "nowrap" }}>{perm.editarEstrutura && <button className="btn-icone" onClick={() => cad.abrir({ tipo: "remessa", municipio: m, inicial: r })} aria-label={`Editar ${nomeRemessa(db, r)}`}><Pencil size={14} /></button>}<BotaoArquivar colecao="remessas" registro={r} /></td>
                       </tr>
@@ -5147,7 +5175,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
             {alteradaFora && !tentativaCadastro.current && <span role="status">Outra pessoa alterou esta ficha enquanto você editava. Ao salvar, campos diferentes são combinados; se a mesma informação mudou dos dois lados, a alteração vai para Pendências para você escolher.</span>}
             <div className="flex gap-2">
               <button className="btn" style={{ background: "transparent", color: "var(--bg)", borderColor: "currentColor" }} disabled={confirmandoCadastro || !!tentativaCadastro.current} onClick={() => setModal({ tipo: "confirmar", ...confirmacaoDescarteCadastro(alterados.length), onConfirmar: () => { setModal(null); baseFormulario.current = { ...extrair(p), codigo: p.codigo }; setRascunho(baseFormulario.current); setIaPaths([]); iaSugestoes.current = {}; setErroCadastro(""); escolhasCadastro.current = {}; setConflitosCadastro([]); } })}>Descartar</button>
-              <button className="btn btn-primario" style={{ background: "var(--primary-3)", borderColor: "var(--primary-3)" }} disabled={confirmandoCadastro || (tentativaCadastro.current ? !tentativaCadastro.current.podeRetentar() : !sujo)} onClick={salvar}><Check size={16} />{confirmandoCadastro ? "Confirmando…" : tentativaCadastro.current ? "Confirmar mesmo pedido" : "Salvar alterações"}</button>
+              <button className="btn btn-primario btn-barra-acao" disabled={confirmandoCadastro || (tentativaCadastro.current ? !tentativaCadastro.current.podeRetentar() : !sujo)} onClick={salvar}><Check size={16} />{confirmandoCadastro ? "Confirmando…" : tentativaCadastro.current ? "Confirmar mesmo pedido" : "Salvar alterações"}</button>
             </div>
           </div>
         </div>

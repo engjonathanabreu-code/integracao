@@ -280,15 +280,17 @@ export async function lerMoradoresMunicipio(municipio) {
     alterada:()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'}),
   });
 }
-export async function lerResumoMoradores(db) {
+// agrupado: só as contagens por município, remessa e núcleo (VIZ-C7), sem uma linha por morador.
+export async function lerResumoMoradores(db,{agrupado=false}={}) {
   const scope=capturarSessao();scope.conferir();
   // Refresh the caller's session if needed, without exposing it to application state.
   await requisicao('rpc/erp_collab_directory',{method:'POST',body:'{}'});
   const contexto=Object.fromEntries(['nucleos','campos','checklistCampo','ajustesRequisitos','ajustesMunicipio'].map(k=>[k,db[k]]));
   contexto.nucleos=(db.nucleos||[]).map(({id,codigo,criterio,municipioId})=>({id,codigo,criterio,municipioId}));
-  scope.conferir();const response=await fetch('/api/resumo-moradores',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({contexto}),signal:AbortSignal.timeout(90000)});
+  scope.conferir();const response=await fetch('/api/resumo-moradores',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify(agrupado?{contexto,agrupado:true}:{contexto}),signal:AbortSignal.timeout(90000)});
   const body=await response.json();scope.conferir();
   if(!response.ok)throw Object.assign(new Error(body.message||'Não foi possível carregar as pendências.'),{status:response.status,code:body.code});
+  if(agrupado){if(!Array.isArray(body.grupos))throw new Error('Resumo das pendências incompleto.');return body.grupos;}
   return expandirResumo(body.resumo);
 }
 export const copy = x => structuredClone(x);
