@@ -48,3 +48,8 @@
 .rb .metas-encerradas{margin-top:14px;border-top:1px solid var(--line2);padding-top:10px}
 .rb .metas-encerradas>summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--titulo);padding:6px 0;min-height:32px}
 .rb .metas-encerradas[open]>summary{margin-bottom:10px}
+/* USO-M12: atalho para comentar direto do cartão da meta. */
+.rb .meta-card>.meta-card-comentar{align-self:flex-start;display:inline-flex;align-items:center;gap:5px;min-height:32px;margin:2px 0 0;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--primary);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.rb .meta-card>.meta-card-comentar:hover{border-color:var(--primary-3);background:var(--pill)}
+.rb .metas-grade-continua .meta-card:has(>.meta-card-comentar)>.meta-card-corpo{height:auto;flex:1 1 auto}
+@media (max-width:640px){.rb .meta-card>.meta-card-comentar{min-height:44px}}

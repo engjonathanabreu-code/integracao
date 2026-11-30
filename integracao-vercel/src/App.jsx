@@ -11278,7 +11278,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   );
 }
 
-function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar }) {
+function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar, focarComentario = false }) {
   const [item, setItem] = useState("");
   const [comentario, setComentario] = useState("");
   const [excluir, setExcluir] = useState(false);
@@ -11291,6 +11291,9 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
   const [confirmarRevisao, setConfirmarRevisao] = useState(false);
   const [relatorioIA, setRelatorioIA] = useState(false);
   const entradaArquivo = useRef(null);
+  // USO-M12: aberta pelo "Comentar" do cartão, a meta já mostra a caixa de comentário com o cursor nela.
+  const campoComentario = useRef(null);
+  useEffect(() => { if (!focarComentario) return; const el = campoComentario.current; el?.scrollIntoView?.({ block: "center" }); el?.focus?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const envio = useConfirmacaoEdicao(mutar, setToast);
   // EDI-M5: com aviso adiado desta meta, Editar primeiro carrega a versão atual
   // (nenhum formulário está aberto ainda) e, se ela mudou, mostra o que mudou.
@@ -11464,7 +11467,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span></span><div style={{ marginTop: 2 }}>{c.texto}</div></div>)}
       {colabora && (
         <div className="flex gap-2" style={{ marginTop: 6 }}>
-          <input className="inp" value={comentario} placeholder="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
+          <input ref={campoComentario} className="inp" value={comentario} placeholder="Escreva um comentário" aria-label="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
           <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
         </div>
       )}
@@ -11530,6 +11533,8 @@ function CartaoMeta({ db, m, usuario, onAbrir, atrasada, acoesOrdem, compacto })
         {acao && !compacto && <span className={`acao-meta${acao === "Aguardando aprovação" ? " pendente" : ""}`}>{acao}</span>}
         {acao && compacto && <span className="meta-acao-compacta">{acao}</span>}
       </button>
+      {/* USO-M12: comentário e checklist são 45% das ações; o comentário fica a um toque no cartão. */}
+      {podeColaborarMeta(m, usuario) && <button type="button" className="meta-card-comentar" onClick={() => onAbrir(m, { comentar: true })} aria-label={`Comentar na meta ${m.titulo}`}><MessageSquare size={13} />Comentar{(m.comentarios || []).length ? ` (${m.comentarios.length})` : ""}</button>}
 
     </div>
   );
@@ -11571,7 +11576,8 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
-  const abrir = (m) => setDetalhe(m.id);
+  const [focoComentario, setFocoComentario] = useState(false);
+  const abrir = (m, opcoes) => { setFocoComentario(!!opcoes?.comentar); setDetalhe(m.id); };
   // A ordem é da coluna inteira da pessoa: com filtro de setor, a troca acontece entre as metas visíveis sem embaralhar as demais.
   const moverNaColuna = (u, lista, i, dir) => {
     const j = i + dir;
@@ -11800,7 +11806,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
         );
       })()}
 
-      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} onEditar={() => { const m = db.metas.find((x) => x.id === detalhe); setDetalhe(null); setEditando(m); }} onFechar={() => setDetalhe(null)} />}
+      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} focarComentario={focoComentario} onEditar={() => { const m = db.metas.find((x) => x.id === detalhe); setDetalhe(null); setFocoComentario(false); setEditando(m); }} onFechar={() => { setDetalhe(null); setFocoComentario(false); }} />}
       {editando && <ModalMetaERP db={db} meta={editando.id ? editando : null} prefill={editando === "nova" || editando.id ? null : editando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditando(null)} />}
       {analiseDevolutiva && <ModalAnaliseDevolutiva db={db} meta={analiseDevolutiva === "nova" ? null : analiseDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnaliseDevolutiva(null)} />}
       {cadastroDevolutiva && <ModalCadastroDevolutiva db={db} meta={cadastroDevolutiva === "nova" ? null : cadastroDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setCadastroDevolutiva(null)} />}
