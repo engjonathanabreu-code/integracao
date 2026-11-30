@@ -57,7 +57,9 @@ export function validarModeloTermo(modelo) {
 export function preencherTermoMunicipal(modelo, dados) {
   const validacao = validarModeloTermo(modelo);
   if (validacao.erros.length) throw new Error(validacao.erros.join(' '));
-  const faltas = [...new Set(modelo.obrigatorios.filter(c => {
+  // BD-C5: {{qualificacao}} no texto é sempre obrigatória (igual ao servidor).
+  const obrigatorios = validacao.campos.includes('qualificacao') ? [...modelo.obrigatorios, 'qualificacao'] : modelo.obrigatorios;
+  const faltas = [...new Set(obrigatorios.filter(c => {
     const valor = Object.hasOwn(dados || {}, c) ? dados[c] : null;
     return valor === null || valor === undefined || !String(valor).trim() || (c === 'qualificacao' && /\[[^\]]+\]|_{4,}/.test(String(valor)));
   }))];

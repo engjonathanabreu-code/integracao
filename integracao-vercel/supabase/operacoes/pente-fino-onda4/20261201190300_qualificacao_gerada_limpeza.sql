@@ -24,17 +24,25 @@
 --  2. Rodar num horário de pouco uso: cada ficha alterada muda dados e sobe a revisão
 --     de clientes; um aparelho com edição pendente daquela ficha recebe o aviso de
 --     conflito e escolhe o valor, como em qualquer alteração simultânea.
---  3. Termos municipais (servidor, preparar_termo) usam como último recurso
---     dados.qualificacao.textos.completa quando a ficha não tem qualificação de
---     compromisso. Em 30/11/2026 não havia nenhum modelo de termo municipal nem
---     emissão. Depois da limpeza, a ficha sem compromisso precisa de completa editada
---     à mão (ou de qualificação de compromisso) para preencher {{qualificacao}}.
+--  3. Aplicar antes 20261201190250_termos_qualificacao_editada.sql: os termos municipais
+--     (servidor, preparar_termo) usavam como último recurso a Completa gerada gravada.
+--     Com aquele arquivo, a ficha sem compromisso precisa de Completa editada à mão (ou
+--     de qualificação de compromisso) para preencher {{qualificacao}}, que passa a ser
+--     sempre obrigatória. Este arquivo recusa rodar se preparar_termo ainda for o antigo.
 --
 -- Rodar no editor SQL (papel postgres). Tudo numa transação: se um gatilho recusar
 -- alguma ficha, nada é alterado. Idempotente (a segunda execução não encontra nada).
 -- Reversão: qualificacao_gerada_limpeza-reversao.sql (mesma pasta).
 
 begin;
+
+do $$
+declare f regprocedure := to_regprocedure('integracao_documentos_privado.preparar_termo(text,text,uuid)');
+begin
+  if f is not null and pg_get_functiondef(f) not like '%{qualificacao,origem,completa}%' then
+    raise exception 'Aplique antes 20261201190250_termos_qualificacao_editada.sql: os termos municipais ainda usam a qualificação gerada gravada. Nada foi alterado.';
+  end if;
+end $$;
 
 with alvo as (
   select e.colecao, e.registro_id, e.dados->'qualificacao' as q

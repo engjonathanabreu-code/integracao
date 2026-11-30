@@ -6,8 +6,10 @@
 --  - Com o app desta onda, a tela recalcula o texto a partir da ficha.
 --  - Se o app voltar à versão anterior, ela também mostra o texto gerado quando não há
 --    texto gravado e volta a gravá-lo no próximo salvamento de cada ficha.
--- Único efeito sem volta automática: o último recurso dos termos municipais
--- (preparar_termo) volta a ter a completa gerada só depois de a ficha ser salva de novo
+-- Os termos municipais não dependem do texto gerado: com
+-- 20261201190250_termos_qualificacao_editada.sql (pré-requisito da limpeza) a Completa
+-- gerada é ignorada. Se aquele arquivo também for revertido, o último recurso de
+-- preparar_termo volta a ter a Completa gerada só depois de a ficha ser salva de novo
 -- pela versão anterior do app.
 --
 -- Este arquivo não altera nada; existe para manter o par arquivo/reversão.
