@@ -38,7 +38,8 @@ import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_DOCUMENTO_IA, LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
 import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from "./documentos-ia-plausibilidade.js";
-import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO } from "./devolutivas-ia-validacao.js";
+import { criarCacheAnaliseDevolutiva, AVISO_ANALISE_REAPROVEITADA } from "./devolutivas-ia-cache.js";
+import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO, origemAnaliseDevolutiva, textoOrigemAnaliseDevolutiva } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
 import {useRespostaChat, CitacaoMensagem, PreviaResposta, BotaoResponder, irParaMensagem} from './ChatResposta.jsx';
@@ -1090,6 +1091,7 @@ Orientações:
   return processamento ? { ...resultado, metaIA: { model: dados.model, usage_total: dados.usage_total } } : resultado;
 }
 const MAX_LOTE_DEVOLUTIVA = 6;
+const cacheAnaliseDevolutiva = criarCacheAnaliseDevolutiva(); // IA-M9: mesmo material não paga outra análise
 const CATEGORIAS_ANALISE_DEVOLUTIVA = { pessoas: "Dados de pessoas", areas: "Áreas", memoriais: "Memoriais descritivos", lei: "Lei", decreto: "Decreto", tabela_planta: "Tabela dentro de planta", vertices: "Vértices dentro de planta", nome_lote: "Nome de lote dentro de planta", outro: "Outro" };
 async function blocosDeArquivosIA(arquivos) {
   const blocos = [];
@@ -1103,7 +1105,8 @@ async function blocosDeArquivosIA(arquivos) {
   return blocos;
 }
 // formato: nome de um formato de resposta do servidor (server/formatos-ia.js), exigido na própria chamada.
-async function chamarIA(content, maxTokens = 4000, formato = undefined) {
+// meta (opcional) recebe o modelo que respondeu, sem mudar o retorno usado pelos outros chamadores.
+async function chamarIA(content, maxTokens = 4000, formato = undefined, meta = null) {
   const body = JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }], ...(formato ? { formato } : {}) });
   conferirTamanhoPedidoIA(body); // IA-M5: passa do limite da rota? Avisa sem enviar.
   const resp = await fetch(URL_IA, {
@@ -1114,6 +1117,7 @@ async function chamarIA(content, maxTokens = 4000, formato = undefined) {
   });
   if (!resp.ok) { let msg = `o serviço respondeu com código ${resp.status}`; try { const j = await resp.json(); if (j.erro) msg = j.erro; } catch (e) { /* resposta sem JSON */ } throw new Error(msg); }
   const dados = await resp.json();
+  if (meta) meta.modelo = typeof dados.model === "string" ? dados.model : "";
   const texto = (dados.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").replace(/```json|```/g, "").trim();
   const i = texto.indexOf("{"); const f = texto.lastIndexOf("}");
   if (i < 0 || f < 0) throw new Error("a resposta veio sem os dados esperados");
@@ -1135,7 +1139,8 @@ Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSO
 Exemplo de resposta válida (fictício, só para mostrar o formato; não copie o conteúdo):
 {"resumo":"A prefeitura pede a correção da área do lote 3 da quadra B.","itens":[{"categoria":"areas","descricao":"Corrigir a área do lote 3 da quadra B, que diverge do memorial.","statusEsperado":"Área do lote 3 igual na planta e no memorial."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }], 4000, "devolutiva_teor").catch(erroRespostaDevolutivaIA));
+  const meta = {};
+  return { ...validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }], 4000, "devolutiva_teor", meta).catch(erroRespostaDevolutivaIA)), modeloIA: meta.modelo || "" };
 }
 // Etapa 2: a mesma IA recebe a devolutiva original (arquivos e/ou texto) e o trabalho já corrigido,
 // confere item a item o que a etapa 1 apontou e diz o que ainda falta fazer antes de responder ao município.
@@ -1162,7 +1167,8 @@ Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSO
 Exemplo de resposta válida (fictício, só para mostrar o formato; use os ids da lista acima e não copie o conteúdo):
 {"resumo":"Uma exigência foi atendida e outra não pôde ser conferida.","pronto":false,"itens":[{"refItemId":"iv_exemplo1","status":"corrigido","observacao":"A planta nova mostra a área corrigida do lote 3."},{"refItemId":"iv_exemplo2","status":"nao_verificavel","observacao":"O memorial corrigido não foi anexado."}],"pendencias":[{"refItemId":"iv_exemplo2","descricao":"Memorial do lote 3 não conferido.","oQueFazer":"Anexar o memorial corrigido e conferir de novo."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000, "devolutiva_conferencia").catch(erroRespostaDevolutivaIA), itensEtapa1);
+  const meta = {};
+  return { ...validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000, "devolutiva_conferencia", meta).catch(erroRespostaDevolutivaIA), itensEtapa1), modeloIA: meta.modelo || "" };
 }
 // Recupera um anexo guardado com a meta como File, para reenviar à IA
 async function arquivoDoArmazenamento(arq) {
@@ -8723,6 +8729,7 @@ function ModalRelatorioDevolutiva({ meta, onFechar }) {
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Etapa 1 — Teor da devolutiva</h3>
           <p style={{ margin: "0 0 8px" }}>{etapa1.resumo}</p>
+          {textoOrigemAnaliseDevolutiva(etapa1) && <p className="ajuda" style={{ margin: "0 0 8px" }}>{textoOrigemAnaliseDevolutiva(etapa1)}</p>}
           <p className="ajuda" style={{ margin: "0 0 8px" }}>{etapa1ConferidaDevolutiva(etapa1) ? `Exigências conferidas pela equipe${etapa1.conferencia.por ? ` (${etapa1.conferencia.por})` : ""} em ${dataHoraBR(etapa1.conferencia.em)}.` : "Exigências como a IA listou, ainda não conferidas pela equipe."}</p>
           {etapa1.itens.map((it) => (
             <div key={it.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
@@ -8742,6 +8749,7 @@ function ModalRelatorioDevolutiva({ meta, onFechar }) {
       {etapa2 && (
         <div>
           <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Etapa 2 — Conferência do trabalho corrigido</h3>
+          {textoOrigemAnaliseDevolutiva(etapa2) && <p className="ajuda" style={{ margin: "0 0 8px" }}>{textoOrigemAnaliseDevolutiva(etapa2)}</p>}
           <RelatorioEtapa2 etapa1={etapa1} etapa2={etapa2} />
         </div>
       )}
@@ -8850,8 +8858,9 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
     setErro(""); setCarregando("etapa1");
     try {
       const originais = arquivosEtapa1.length ? arquivosEtapa1 : await carregarOriginais();
-      const resultado = await analisarTeorDevolutivaIA(originais, textoLivre);
-      setEtapa1({ geradoEm: new Date().toISOString(), resumo: resultado.resumo || "", itens: (resultado.itens || []).map((it) => ({ ...it, id: uid("iv") })), naoIdentificado: resultado.naoIdentificado || [], arquivosAnalisados: arquivosEtapa1.length ? arquivosEtapa1.map((a) => ({ nome: a.name })) : anexosOriginais().map(a=>({id:a.id,nome:a.nome,chave:a.chave})) });
+      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "teor", arquivos: originais, texto: textoLivre }, () => analisarTeorDevolutivaIA(originais, textoLivre));
+      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
+      setEtapa1({ ...origemAnaliseDevolutiva("teor", resultado, usuario), resumo: resultado.resumo || "", itens: (resultado.itens || []).map((it) => ({ ...it, id: uid("iv") })), naoIdentificado: resultado.naoIdentificado || [], arquivosAnalisados: arquivosEtapa1.length ? arquivosEtapa1.map((a) => ({ nome: a.name })) : anexosOriginais().map(a=>({id:a.id,nome:a.nome,chave:a.chave})) });
       setEtapa2(null);
     } catch (e) { setErro(e.message); } finally { setCarregando(false); }
   };
@@ -8873,11 +8882,12 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
       let arquivosOriginais = arquivosEtapa1;
       if (!arquivosOriginais.length && meta) arquivosOriginais = await carregarOriginais();
       const textoOriginal = textoLivre.trim() || (arquivosOriginais.length ? "" : (meta?.observacoes || ""));
-      const resultado = await analisarRespostaDevolutivaIA({ itensEtapa1: etapa1?.itens || [], arquivosOriginais, textoOriginal, arquivosResposta: arquivosEtapa2 });
+      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "conferencia", arquivos: [...arquivosOriginais, ...arquivosEtapa2], grupos: [arquivosOriginais.length, arquivosEtapa2.length], texto: textoOriginal, itens: etapa1?.itens || [] }, () => analisarRespostaDevolutivaIA({ itensEtapa1: etapa1?.itens || [], arquivosOriginais, textoOriginal, arquivosResposta: arquivosEtapa2 }));
+      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
       const itens = resultado.itens || [];
       const pendencias = resultado.pendencias || [];
       const pronto = prontoParaReenviarDevolutiva(resultado, etapa1?.itens || []);
-      setEtapa2({ geradoEm: new Date().toISOString(), por: usuario.nome, resumo: resultado.resumo || "", pronto, itens, pendencias, naoIdentificado: resultado.naoIdentificado || [], comOriginal: arquivosOriginais.length > 0 || !!textoOriginal, arquivosAnalisados: arquivosEtapa2.map((a) => ({ nome: a.name })) });
+      setEtapa2({ ...origemAnaliseDevolutiva("conferencia", resultado, usuario), resumo: resultado.resumo || "", pronto, itens, pendencias, naoIdentificado: resultado.naoIdentificado || [], comOriginal: arquivosOriginais.length > 0 || !!textoOriginal, arquivosAnalisados: arquivosEtapa2.map((a) => ({ nome: a.name })) });
     } catch (e) { setErro(e.message); } finally { setCarregando(false); }
   };
 
@@ -8895,7 +8905,7 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
         // IA indisponível não cancela o salvamento: a devolutiva e os anexos são gravados e a análise fica pendente.
         try {
         const resultado = await analisarTeorDevolutivaIA(arquivosEtapa1.length ? arquivosEtapa1 : await carregarOriginais(), textoLivre);
-        etapa1Salvar = {geradoEm:new Date().toISOString(),resumo:resultado.resumo || "",itens:(resultado.itens || []).map(it => ({...it,id:uid("iv")})),naoIdentificado:resultado.naoIdentificado || []};
+        etapa1Salvar = {...origemAnaliseDevolutiva("teor", resultado, usuario),resumo:resultado.resumo || "",itens:(resultado.itens || []).map(it => ({...it,id:uid("iv")})),naoIdentificado:resultado.naoIdentificado || []};
         setEtapa1(etapa1Salvar);
         } catch (e) { falhaIA = e; }
         if (etapa1Salvar) { setErro("A IA listou as exigências da devolutiva. Confira, corrija se preciso e marque a conferência antes de salvar."); return; }
@@ -11094,7 +11104,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         // IA indisponível não cancela o salvamento: a meta e os anexos são gravados e a análise fica pendente.
         try {
         const resultado = await analisarTeorDevolutivaIA(arquivosDev, f.observacoes);
-        novaAnalise = { geradoEm: new Date().toISOString(), resumo: resultado.resumo || "", itens: (resultado.itens || []).map(it => ({...it,id:uid("iv")})), naoIdentificado: resultado.naoIdentificado || [] };
+        novaAnalise = { ...origemAnaliseDevolutiva("teor", resultado, usuario), resumo: resultado.resumo || "", itens: (resultado.itens || []).map(it => ({...it,id:uid("iv")})), naoIdentificado: resultado.naoIdentificado || [] };
         } catch (e) { falhaIA = e; }
       }
       for (const arquivo of f.devolutiva ? arquivosDev : []) {

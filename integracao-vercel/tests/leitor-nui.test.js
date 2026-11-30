@@ -34,3 +34,21 @@ test('IA-C8: CPF/CNPJ do proprietário é conferido e registro inválido não é
  const [d]=sugestoesDaLeitura({matricula:{numero:'9'},historico_registro:[{ato:'R.1',de:'A',para:'B',data:'31/02/2020'}]},'dominial');
  assert.equal('_avisos' in incluirSugestoesNUI({},r,'dominial',[d],u).proprietariosCadeiaDominial[0],false);
 });
+import {comSugestaoOriginal,camposAlteradosNUI} from '../src/leitor-nui.js';
+test('IA-C9: a confirmação guarda a sugestão original da IA e os campos que o técnico alterou',()=>{
+ const leitura={matricula:{numero:'77'},historico_registro:[{ato:'R.1',tipo:'Compra e venda',de:'A Fictício',para:'B Fictício',data:'31/02/2020'},{ato:'R.2',tipo:'Compra e venda',de:'B Fictício',para:'C Fictício',data:'15/03/2021'}]};
+ const [s1,s2]=comSugestaoOriginal(sugestoesDaLeitura(leitura,'dominial'));
+ assert.equal(s1._sugestaoIA.nome,'B Fictício');assert.equal('_avisos' in s1._sugestaoIA,false);assert.equal(s1._avisos.length,1);
+ // O técnico corrige o nome e a data do primeiro; o segundo vai como a IA sugeriu.
+ const editado={...s1,nome:'B Fictício da Silva',data:'2020-02-28'};
+ assert.deepEqual(camposAlteradosNUI(s1._sugestaoIA,editado),['data','nome']);
+ assert.deepEqual(camposAlteradosNUI({nome:'x',area:''},{nome:'x'}),[]);
+ const saida=incluirSugestoesNUI({},{hash:'h77',arquivo:'m.pdf',modelo:'leitor'},'dominial',[editado,s2],{id:'u',nome:'Técnico'},'2026-11-30T10:00:00.000Z');
+ const [r1,r2]=saida.proprietariosCadeiaDominial;
+ assert.equal(r1.nome,'B Fictício da Silva');assert.equal('_sugestaoIA' in r1,false);assert.equal('_avisos' in r1,false);
+ const [revisao]=saida.leiturasMatriculas;
+ assert.equal(revisao.confirmadoPor,'Técnico');
+ assert.deepEqual(revisao.sugestoes.map(s=>[s.registroId,s.sugerido.nome,s.alterados]),[[r1.id,'B Fictício',['data','nome']],[r2.id,'C Fictício',[]]]);
+ // Registros sem sugestão guardada (fluxo antigo) continuam sendo confirmados como antes.
+ assert.equal('sugestoes' in incluirSugestoesNUI({},{hash:'h78',arquivo:'n.pdf'},'matriculas',[{numero:'9'}],{id:'u',nome:'Técnico'}).leiturasMatriculas[0],false);
+});
