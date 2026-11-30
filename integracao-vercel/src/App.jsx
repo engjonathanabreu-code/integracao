@@ -62,6 +62,8 @@ import EstrategiasAgentes from './EstrategiasAgentes.jsx';
 import { catalogoDevolutivas } from "./devolutivas-catalogo.js";
 import { htmlRelatorioDevolutiva, nomeArquivoDevolutiva, temRelatorioDevolutiva } from "./devolutiva-relatorio.js";
 import { avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
+import { SELETOR_FOCAVEL, focoInicialJanela, destinoTabJanela } from "./foco-janela.js";
+import { formatarTelefone } from "./telefone-mascara.js";
 import { podeUsarAgentes } from "./permissoes.js";
 import { documentoPdf, documentoDocx } from "./geradores-documento.js";
 import MetasAgrupadas from "./MetasAgrupadas.jsx";
@@ -1873,6 +1875,7 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 @media (max-width:640px){.rb .toast-fechar{min-width:44px;min-height:44px;margin:-11px 0}}
 .rb .modal-fundo{position:fixed;inset:0;background:rgba(16,42,42,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
 .rb .modal{width:100%;max-height:92vh;overflow-y:auto;background:var(--card);border-radius:18px;padding:22px;box-shadow:0 24px 70px rgba(15,95,91,.25)}
+.rb .modal:focus{outline:none}
 .rb .modal-rodape{position:sticky;bottom:-22px;z-index:2;margin:0 -22px -22px;padding:12px 22px 16px;background:var(--card);border-top:1px solid var(--line2);border-radius:0 0 18px 18px}
 .rb .girando{animation:girar 1s linear infinite}
 .rb .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
@@ -2143,6 +2146,8 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
  .rb .form-campo .barra-salvar>div>span{width:100%;min-width:0}
  .rb .form-campo .barra-salvar .btn{white-space:normal}
 }
+/* UI-C12: no celular (também deitado) todo campo de digitação usa 16 px, para o iPhone não dar zoom ao tocar no campo; vence estilos menores das telas. */
+@media (max-width:640px),(pointer:coarse) and (max-height:500px){.rb :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit]),select,textarea){font-size:16px!important}}
 
 @media (max-width:640px){.rb .offline{padding:12px 10px 150px}.rb .offline .btn{font-size:15px}.rb .grade-unidades{grid-template-columns:1fr}.rb .offline .grade-fotos{grid-template-columns:1fr 1fr}.rb .offline .item-campo>div{flex:1 1 100%!important}}
 .rb .pagina-home .layout-home>*,.rb .pagina-home .grade-painel>*{min-width:0}
@@ -2390,13 +2395,27 @@ function estadoEdicaoAtual() {
 
 function Modal({ titulo, children, onFechar, largura = 480, rodape }) {
   const ref = useRef(null);
-  useEffect(() => { const el = ref.current?.querySelector("input,select,textarea,button"); el?.focus(); }, []);
+  // UI-M12: o foco começa no primeiro campo (não no X), o Tab fica preso na
+  // janela e, ao fechar, volta para onde estava antes de abrir.
+  const focaveis = () => [...(ref.current?.querySelectorAll(SELETOR_FOCAVEL) || [])].filter(el => !el.closest("[hidden]") && el.getClientRects?.().length !== 0);
+  useEffect(() => {
+    const anterior = document.activeElement;
+    const toque = window.matchMedia?.("(pointer: coarse)").matches;
+    if (!ref.current?.contains(document.activeElement)) (focoInicialJanela(focaveis(), { toque }) || ref.current)?.focus({ preventScroll: toque });
+    return () => { if (anterior?.isConnected) anterior.focus?.({ preventScroll: true }); };
+  }, []);
+  const teclado = (e) => {
+    // Janela aberta por cima de outra: só a de cima responde ao teclado.
+    if (e.target.closest?.(".modal-fundo") && e.target.closest(".modal-fundo") !== e.currentTarget) return;
+    if (e.key === "Escape") onFechar();
+    else if (e.key === "Tab") { const destino = destinoTabJanela(focaveis(), document.activeElement, e.shiftKey); if (destino) { e.preventDefault(); destino.focus(); } }
+  };
   return (
-    <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={(e) => { if (e.key === "Escape") onFechar(); }}>
-      <div className="modal" style={{ maxWidth: largura }} ref={ref}>
+    <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={teclado}>
+      <div className="modal" style={{ maxWidth: largura }} ref={ref} tabIndex={-1}>
         <div className="flex items-start justify-between gap-2" style={{ marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 20 }}>{titulo}</h2>
-          <button className="btn-icone" onClick={onFechar} aria-label="Fechar"><X size={16} /></button>
+          <button className="btn-icone" onClick={onFechar} aria-label="Fechar" data-fechar-janela><X size={16} /></button>
         </div>
         {children}
         {rodape && <div className="flex flex-wrap justify-end gap-2 modal-rodape" style={{ marginTop: 18 }}>{rodape}</div>}
@@ -2825,7 +2844,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
             <p className="ajuda" style={{ margin: 0 }}>O morador entra sem núcleo. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha.</p>
           </div>
           <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mnomer">Nome do requerente</label><input id="mnomer" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" /></div>
-          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>
+          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(formatarTelefone(e.target.value))} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>
           <div>
             <label className="rot" htmlFor="mcpf">CPF (obrigatório)</label>
             <input id="mcpf" className={`inp${tocouCpf && cpf && !cpfOk ? " erro" : ""}`} inputMode="numeric" value={cpf} autoComplete="off" onBlur={() => setTocouCpf(true)} onChange={(e) => { setCpf(fmtCPF(e.target.value)); setConfirmaDup(false); }} aria-required="true" />
@@ -3983,7 +4002,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
           <Campo form={form} rot="CNPJ" path={P("cnpj")} fmt={fmtCNPJ} im="numeric" dis={dis} erro={x.cnpj && !cnpjValido(x.cnpj) ? "CNPJ inválido. Confira os dígitos." : campoFaltando(form, P("cnpj"), x.cnpj)} />
           {campoCodigoMorador}
           <Campo form={form} rot="Representante legal" path={P("representante")} opcoes={representantes.length ? representantes : undefined} vazio="Escolha ou informe abaixo" span={representantes.length ? 1 : 2} dis={dis} ajuda={representantes.length ? "Um dos requerentes cadastrados nesta ficha." : "Nome de quem assina pela empresa. Cadastre a pessoa em Outros requerentes para ter a qualificação completa."} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
+          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
           <Campo form={form} rot="E-mail" path={P("email")} tipo="email" dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
           {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} />}
           {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} />}
@@ -4011,7 +4030,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
           <Campo form={form} rot="Empregador" path={P("empregador")} dis={dis} />
           <Campo form={form} rot="Renda mensal (R$)" path={P("renda")} im="decimal" dis={dis} />
           <Campo form={form} rot="Pessoa com deficiência" path={P("deficiencia")} opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={dis} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
+          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
           <Campo form={form} rot="Tem WhatsApp?" path={P("whatsapp")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} dis={dis} />
           <Campo form={form} rot="E-mail" path={P("email")} tipo="email" span={2} dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
           {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} ajuda="Mesma lista usada no CRM da Integral." />}
@@ -7517,7 +7536,7 @@ function FichaComercialOffline({ db, pk, cliente, usuario, conexao, comercial, m
                 <label className="rot" htmlFor={`cof_${c.id}`}>{c.rotulo}{c.obrigatorio ? " *" : ""}</label>
                 <input id={`cof_${c.id}`} className="inp" style={{ minHeight: 46 }}
                   inputMode={c.tipo === "telefone" ? "tel" : c.tipo === "cpf" || c.tipo === "numero" ? "numeric" : "text"}
-                  value={valor} onChange={(e) => mudar(c.tipo === "cpf" ? fmtCPF(e.target.value) : e.target.value)} />
+                  value={valor} onChange={(e) => mudar(c.tipo === "cpf" ? fmtCPF(e.target.value) : c.tipo === "telefone" ? formatarTelefone(e.target.value) : e.target.value)} />
               </div>
             );
           })}
@@ -7696,7 +7715,7 @@ function ComercialOffline({ db, usuario, comercial, conexao, ir, mutar, setToast
             <label className="rot" htmlFor="cnn">Nome</label>
             <input id="cnn" className="inp" value={nomeNovo} onChange={(e) => setNomeNovo(e.target.value)} />
             <label className="rot" htmlFor="cnt" style={{ marginTop: 12 }}>Telefone</label>
-            <input id="cnt" className="inp" inputMode="tel" value={telefoneNovo} onChange={(e) => setTelefoneNovo(e.target.value)} />
+            <input id="cnt" className="inp" inputMode="tel" value={telefoneNovo} onChange={(e) => setTelefoneNovo(formatarTelefone(e.target.value))} />
             <div className="ajuda" style={{ marginTop: 10 }}>O cadastro completo, com CPF e documentos, é feito no escritório. Aqui fica só o contato e as fotos.</div>
           </Modal>
         )}

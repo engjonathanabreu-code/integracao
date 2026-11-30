@@ -27,7 +27,10 @@ async function testeBusca(page) {
   const busca = await buscaGlobal(page);
   await busca.fill('joao');
   await page.getByRole('option',{name:/João Avulso/}).waitFor();
+  // UI-C11: o primeiro resultado já vem selecionado; as setas fixam a escolha.
+  assert.match(await page.getByRole('option',{selected:true}).innerText(),/João Avulso/);
   await busca.press('ArrowDown');
+  await busca.press('ArrowUp');
   assert.match(await page.getByRole('option',{selected:true}).innerText(),/João Avulso/);
   await page.evaluate(async()=>{
     const api = await import('/src/dados-compartilhados.js');
