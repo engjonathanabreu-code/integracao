@@ -19,7 +19,7 @@ import { exigeDocumentoCRM } from './crm-edicao.js';
 import { contexto, ativo, ehPJ, cnpjValido, cpfValido, so, unidadesDe, ETAPAS, pendencias, TOTAL, requisitosEtapa, preenchido, checklistDoMunicipio, itemRespondido, parseNum, codigoUnidade, MIN_MEMORIAL, letraUnidade } from './requisitos-moradores.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import { errosDigitacaoFicha } from './ficha-validacao.js';
-import { alteracoesFicha, caminhoPlano } from './ficha-historico.js';
+import { alteracoesFicha, caminhoPlano, ROTULO_CODIGO_HISTORICO } from './ficha-historico.js';
 import { confirmacaoDocumentoRepetido } from './documento-repetido.js';
 import { useAtualizacoesAdiadas, adiadaParaFicha, conferirFichaNoServidor } from './atualizacoes-adiadas.js';
 import { moverClienteDeMunicipio, AREAS_REVISAO_MUNICIPIO, marcarRevisaoMunicipio, podeMoverMunicipio } from './mover-municipio.js';
@@ -378,14 +378,14 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     }
     const novoCodigo = alteracaoCodigo?.codigo;
     const novoNumero = alteracaoCodigo?.numeroCliente;
-    const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do cliente" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
+    const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? ROTULO_CODIGO_HISTORICO : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
     // IA-C4: cada campo sugerido pela IA vai ao histórico com o valor anterior, o sugerido e o aceito.
     const camposIA = resumoSugestoesIA(iaSugestoes.current, (path) => getPath(rascunho, path));
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
     const escolhas = escolhasCadastro.current;
     // Histórico com valor anterior e novo (CPF só como "alterado"); campo em conflito resolvido com o valor atual não é desta edição.
-    const alteracoes = alteracoesFicha(planoSalvo, planoAtual, alterados, (k) => (k === "codigo" ? "Código do cliente" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])), Object.entries(escolhas).filter(([, v]) => v === "remoto").map(([k]) => caminhoPlano(rascunho, JSON.parse(k))));
+    const alteracoes = alteracoesFicha(planoSalvo, planoAtual, alterados, (k) => (k === "codigo" ? ROTULO_CODIGO_HISTORICO : rotuloCaminho(k, [...defs, ...CONFRONTANTES])), Object.entries(escolhas).filter(([, v]) => v === "remoto").map(([k]) => caminhoPlano(rascunho, JSON.parse(k))));
     rascunhoEnviado.current = rascunho; setEsperaAuto("");
     tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
       const q = d.processos.find((x) => x.id === p.id);

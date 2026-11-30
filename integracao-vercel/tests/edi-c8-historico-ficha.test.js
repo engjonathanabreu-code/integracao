@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {alteracoesFicha,caminhoPlano,textoAlteracao,LIMITE_ALTERACOES_HISTORICO} from '../src/ficha-historico.js';
+import {alteracoesFicha,caminhoPlano,textoAlteracao,LIMITE_ALTERACOES_HISTORICO,ROTULO_CODIGO_HISTORICO} from '../src/ficha-historico.js';
 import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
@@ -55,4 +55,11 @@ test('EDI-C8: a ficha grava as alterações na auditoria e o histórico mostra d
  assert.match(ficha,/"Cadastro alterado", \{[^\n]*, alteracoes(, \.\.\.\(camposIA\.length \? \{ camposIA \} : \{\}\))? \}, \{ permitirOffline: true, retomarTransporteCadastro: true \}\)\);/);
  assert.match(lista,/a\.alteracoes\.map\(\(x, i\) => <li key=\{i\}>\{textoAlteracao\(x\)\}<\/li>\)/);
  assert.match(ficha,/Valores de CPF não são gravados no histórico\./);
+});
+
+test('UI-C7: o rótulo do código gravado na auditoria continua "Código do morador"',()=>{
+ assert.equal(ROTULO_CODIGO_HISTORICO,'Código do morador');
+ // Os dois rótulos gravados ("Cadastro alterado": detalhe e alteracoes[].campo) usam a constante.
+ assert.equal(ficha.match(/k === "codigo" \? ROTULO_CODIGO_HISTORICO : rotuloCaminho\(/g)?.length,2);
+ assert.doesNotMatch(ficha,/"Código do cliente"/);
 });
