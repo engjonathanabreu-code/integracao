@@ -8,7 +8,7 @@ import {rascunhoAposSalvar} from '../src/ficha-salvamento.js';
 import {avisoErrosCadastro} from '../src/interface-regras.js';
 import { erroCodigoMorador, resolverCodigoMorador, mensagemCodigoRepetido } from '../src/codigo-morador.js';
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
-import {alteracoesFicha,caminhoPlano} from '../src/ficha-historico.js';
+import {alteracoesFicha,caminhoPlano,ROTULO_CODIGO_HISTORICO} from '../src/ficha-historico.js';
 import { resumoSugestoesIA, contagemSugestoesIA } from '../src/documentos-ia-registro.js';
 const source=readFileSync(new URL('../src/PaginaProcesso.jsx',import.meta.url),'utf8');
 const start=source.indexOf('  const confirmarCadastro = async () => {',source.indexOf('function PaginaProcesso('));
@@ -34,7 +34,7 @@ function fixture(codigo,permissao=true,opcoes={}) {
  SECOES:['requerente','conjuge','corequerentes','ocupantes','endereco','enderecoImovel','remessaId','nucleoId','extras'],clone:structuredClone,
  atualizarQualificacao:q=>q.qualificacao,usuario:{nome:'Teste'},setIaPaths:()=>{},setToast:t=>mensagens.push(t),
  // Onda 2 (EDI-C5, C6, C7, C8): conferências e histórico da ficha.
- errosDigitacaoFicha,alteracoesFicha,caminhoPlano,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
+ errosDigitacaoFicha,alteracoesFicha,caminhoPlano,ROTULO_CODIGO_HISTORICO,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
  documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],conferindoCodigo:{current:false},procurarCodigoRepetido:opcoes.procurarCodigoRepetido||(()=>null),mensagemCodigoRepetido,confirmacaoDocumentoRepetido:()=>null,ondeCadastro:(db,o)=>o?.onde||'',setModal:()=>{},
  });
  return {p,rodar:()=>vm.runInContext('(()=>{'+salvar+'return salvar();})()',context),gravacoes:()=>grava,mensagens,confirmar:()=>resolver(),retomadas:()=>retomar,

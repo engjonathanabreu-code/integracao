@@ -30,7 +30,7 @@ import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO} from '../src
 import {avisoErrosCadastro} from '../src/interface-regras.js';
 import {podeSalvarSozinho,rascunhoAposSalvar,ESPERA_SALVAMENTO_AUTOMATICO_MS} from '../src/ficha-salvamento.js';
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
-import {alteracoesFicha,caminhoPlano} from '../src/ficha-historico.js';
+import {alteracoesFicha,caminhoPlano,ROTULO_CODIGO_HISTORICO} from '../src/ficha-historico.js';
 import {resumoSugestoesIA,contagemSugestoesIA} from '../src/documentos-ia-registro.js';
 import {declaracoes} from './helpers/fonte-src.mjs';
 
@@ -74,7 +74,7 @@ function cenario(cpf){
   alterados:['requerente.cpf'],defs:[],CONFRONTANTES:[],iaPaths:[],rotuloCaminho:k=>k,SECOES,atualizarQualificacao:q=>q.qualificacao,usuario:{nome:'Teste'},
   setToast:t=>toasts.push(t),aba:'cadastro',observacaoPendente:false,setAba:()=>{},irAoPrimeiroErro:()=>{},setTimeout:()=>{},
   // Integração onda 2: conferências e histórico da ficha (EDI-C5 a C8) e sugestões da IA (IA-C4).
-  errosDigitacaoFicha,alteracoesFicha,caminhoPlano,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
+  errosDigitacaoFicha,alteracoesFicha,caminhoPlano,ROTULO_CODIGO_HISTORICO,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
   documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],conferindoCodigo:{current:false},procurarCodigoRepetido:()=>null,mensagemCodigoRepetido:()=>'',confirmacaoDocumentoRepetido:()=>null,ondeCadastro:()=>'',setModal:()=>{},
   iaSugestoes:{current:{}},resumoSugestoesIA,contagemSugestoesIA,getPath:(o,k)=>k.split('.').reduce((a,x)=>a?.[x],o),
  });
