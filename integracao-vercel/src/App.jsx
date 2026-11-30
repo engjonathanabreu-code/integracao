@@ -99,7 +99,7 @@ import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
 import {acessoCRM, ETAPAS_CRM} from './crm-regras.js';
-import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
+import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta, aprovaConclusaoMetas} from './recusas-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
 import {faixaDaPagina, textoDaFaixa} from './paginacao.js';
@@ -11027,7 +11027,7 @@ const ASSOC_TIPOS = [["plano", "Plano de Trabalho"], ["nucleo", "Processo"], ["o
 // No ERP quem gerencia e aprova metas são Administrador, Diretor Técnico, Diretor de Projetos e Pós-protocolo
 // A gerência geral de Metas não inclui a edição específica de devolutivas.
 const gerenciaMetas = (u) => u.setor === "diretoria";
-const aprovaMetas = (u) => acaoPermitida(u,"metas","aprovar",gerenciaMetas(u));
+const aprovaMetas = aprovaConclusaoMetas; // USO-M3: qualquer diretor ativo aprova qualquer meta
 const gerenciaOS = (u) => ["diretoria", "posprotocolo"].includes(u.setor);
 const respMeta = responsavelMeta;
 const vePendenteAprovacao = (m) => m.status === "Aguardando aprovação";
