@@ -16,6 +16,7 @@ import {processarIntencao} from '../src/fila-intencoes.js';
 import * as estado from '../src/estado-sincronizacao.js';
 import {motivoEspera} from '../src/estado-sincronizacao.js';
 import {diagnosticoOperacao} from '../src/diagnostico-sincronizacao.js';
+import {arquivosDaIntencao} from '../src/arquivos-intencoes.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
 import {projetar,prepararEdicao} from '../src/dados-compartilhados.js';
@@ -140,6 +141,38 @@ test('PEND-02: motivoEspera e o diagnóstico deixam de apontar o item com recibo
  const outraUnidade={...s,ordem:2,original:{unidade:'u9',dependencias:[p.id]}};
  assert.deepEqual(diagnosticoOperacao(outraUnidade,10,[rede,outraUnidade]).espera,{motivo:'dependencia',pedidos:[{id:p.id,estado:'confirmado_aguardando_leitura'}]});
  assert.deepEqual(diagnosticoOperacao(outraUnidade,10,[p,outraUnidade]).espera,{motivo:'pronto_para_verificacao'});
+});
+
+// Mesmo formato de tests/arquivos-intencoes.test.js.
+const chave='fixture-key',meta=hash=>({chave,hash});
+const alvo=(base,dependencias)=>({id:'root',conta:'owner',ordem:10,dependencias,original:{intencao:{arquivos:{arquivo:{key:chave,expected:base,value:'root',version:'v'}}}}});
+const anterior=(idItem,ordem,de,para,{typed=false,estado:situacao='confirmado'}={})=>{
+ const arquivo={key:chave,expected:de,value:'texto '+idItem,version:idItem};
+ const operacao={table:'integracao_arquivos',key:{colecao:'arquivos',registro_id:'arquivo'},...(de===null?{insert:true}:{expected:{dados:de}}),changes:{dados:para}};
+ const recibo=typed?{protocoloRecibo:1,pedido:idItem,confirmadoEm:'2026-11-20T00:00:00Z',aliases:{},resultados:[{indice:0,tipo:'registro',tabela:operacao.table,chave:operacao.key,removido:false,disponivel:true,versao:'1'.repeat(32),canonico:{...operacao.key,dados:para}}]}:{aliases:{}};
+ return {id:idItem,pedido:idItem,conta:'owner',ordem,estado:situacao,recibo,original:{intencao:{arquivos:{arquivo}}},preparado:{sent:{arquivo:{...arquivo,expected:de}}},payload:[operacao]};
+};
+const base=(item,items)=>arquivosDaIntencao(item,items).arquivo.expected;
+test('PEND-02: a base do arquivo avança pela gravação com recibo tipado que ainda aguarda leitura; sem prova exata fica a base capturada',()=>{
+ const [A,B,C,X]=['a','b','c','x'].map(meta),aguardando={typed:true,estado:'confirmado_aguardando_leitura'};
+ const a=anterior('a',1,A,B,{typed:true}),b=anterior('b',2,B,C,aguardando),item=alvo(A,['a','b']);
+ assert.deepEqual(base(item,[a,b]),C,'a versão seguinte do arquivo seria enviada sobre uma base anterior à gravação já aplicada');
+ assert.deepEqual(base(alvo(A,['a']),[anterior('a',1,A,B,aguardando)]),B);
+ // Recibo antigo (só aliases) não descreve o que o servidor gravou: só vale depois da leitura.
+ assert.deepEqual(base(item,[a,anterior('b',2,B,C,{estado:'confirmado_aguardando_leitura'})]),A);
+ for(const mudar of [
+  x=>{delete x.recibo;},
+  x=>{x.recibo.pedido='outro';},
+  x=>{x.recibo.resultados[0].canonico.dados=X;},
+  x=>{x.recibo.resultados[0].disponivel=false;x.recibo.resultados[0].canonico=null;x.recibo.resultados[0].versao=null;},
+  x=>{x.estado='resultado_desconhecido';},x=>{x.estado='bloqueado_conflito';},x=>{x.estado='pendente_local';},
+ ]){const x=structuredClone(b);mudar(x);assert.deepEqual(base(item,[a,x]),A);}
+ // Pedido de dados com recibo, aguardando leitura, cujo escopo congelado deixou este arquivo de fora: não rompe a cadeia.
+ const semArquivo={id:'dados',pedido:'dados',conta:'owner',ordem:2,estado:'confirmado_aguardando_leitura',recibo:{aliases:{}},payload:[{table:'metas',key:{id:'m'},changes:{titulo:'x'}}],
+  escopoArquivos:{versao:1,ids:[],dependencias:[]},original:{intencao:{arquivos:{arquivo:{key:chave,expected:A,value:'x',version:'d'}}}}};
+ assert.deepEqual(base(alvo(A,['a','dados']),[a,semArquivo]),B);
+ assert.deepEqual(base(alvo(A,['a','dados']),[a,{...semArquivo,recibo:undefined}]),A,'sem recibo continua incerto');
+ assert.deepEqual(base(alvo(A,['a','dados']),[a,{...semArquivo,escopoArquivos:undefined}]),A,'sem escopo congelado continua incerto');
 });
 
 const baseMorador=endereco=>{const b=fixture();b.integracao_moradores=[{colecao:'processos',registro_id:id(4),dados:{nucleoId:'',endereco},criado_por:id(1),referencia_tabela:'fin_receb_clientes',referencia_id:id(4)}];return b;};

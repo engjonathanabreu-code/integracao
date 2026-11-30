@@ -195,3 +195,7 @@ remove a restauração do pacote em outro aparelho.
   conferiria e viraria pendência sem saída.
   Limite conhecido: depois de liberada, uma seguinte que grave o mesmo campo (ou o mesmo arquivo) deixa a
   releitura da anterior sem como conferir; ela só fecha por "Reconhecer valores atuais".
+- **Base de arquivo (PEND-02):** em `arquivosDaIntencao`, a gravação de arquivo com recibo tipado (o recibo traz a
+  linha canônica daquela transação) que ainda aguarda leitura entra na cadeia de gravações próprias, e o pedido com
+  recibo cujo escopo congelado exclui o arquivo não a rompe. Recibo antigo (só `aliases`) só vale depois da
+  releitura, como antes. A comparação do valor anterior no servidor continua recusando ponteiro gravado por outro.

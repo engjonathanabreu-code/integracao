@@ -77,8 +77,13 @@ export function recursosEfetivosDaIntencao(item){
  return originais.filter(r=>!r.startsWith('arquivo:')||!Object.hasOwn(arquivos,r.slice(8))||escopo.ids.includes(r.slice(8)));
 }
 
+// PEND-02: later requests no longer wait for the read-back of a request that
+// already has a receipt, so that request can be part of the chain below.
+const aguardaLeituraComRecibo=dep=>dep.estado==='confirmado_aguardando_leitura'&&!!dep.recibo;
 // One proven write of this file by a confirmed request, or null when anything
-// about its payload, receipt or review decision is not exact.
+// about its payload, receipt or review decision is not exact. A request still
+// awaiting its read-back counts only with a typed receipt, whose canonical row
+// is the server's own record of that write; a legacy one proves nothing yet.
 function escritaComprovada(dep,id,arquivo){
  const anterior=dep.original?.intencao?.arquivos?.[id],ops=opsDoArquivo(dep,id);
  if(ops.length!==1)return null;
@@ -87,7 +92,7 @@ function escritaComprovada(dep,id,arquivo){
  const anteriorEfetivo=op.insert===true&&!op.remove&&op.expected==null?null:op.insert!==true&&Object.hasOwn(op.expected||{},'dados')?op.expected.dados:undefined;
  const sent=dep.preparado?.sent?.[id];
  if(!anterior||anterior.key!==arquivo.key||
-    !igualSemantico(op.key,{colecao:'arquivos',registro_id:id})||dep.estado!=='confirmado'||!dep.recibo||
+    !igualSemantico(op.key,{colecao:'arquivos',registro_id:id})||dep.estado!=='confirmado'&&!aguardaLeituraComRecibo(dep)||!dep.recibo||
     (op.remove!==undefined&&typeof op.remove!=='boolean')||(op.insert!==undefined&&typeof op.insert!=='boolean')||
     (op.remove===true&&(op.changes!=null||anterior.value!==null))||(!op.remove&&typeof anterior.value!=='string')||
     anteriorEfetivo===undefined||(!op.insert&&(!anteriorEfetivo||typeof anteriorEfetivo!=='object'||Array.isArray(anteriorEfetivo)))||
@@ -99,7 +104,7 @@ function escritaComprovada(dep,id,arquivo){
   if(validarReciboOperacoes(dep.recibo,dep.payload,dep.pedido)){
    const resultado=dep.recibo.resultados[indice];
    if(resultado.disponivel!==true||!igualSemantico(resultado.chave,op.key)||(!op.remove&&!igualSemantico(resultado.canonico?.dados,dados)))return null;
-  }else if(!dep.recibo.aliases||Object.getPrototypeOf(dep.recibo.aliases)!==Object.prototype)return null;
+  }else if(dep.estado!=='confirmado'||!dep.recibo.aliases||Object.getPrototypeOf(dep.recibo.aliases)!==Object.prototype)return null;
  }catch{return null;}
  return {anteriorEfetivo,dados};
 }
@@ -160,7 +165,7 @@ export function arquivosDaIntencao(item,items){
    if(dep.payload!=null&&!Array.isArray(dep.payload)){incerto=true;break;}
    if(!opsDoArquivo(dep,id).length){
     if(anterior&&dep.estado!=='dispensado'&&
-       !(dep.estado==='confirmado'&&dep.escopoArquivos?.versao===1&&!dep.escopoArquivos.ids.includes(id))){incerto=true;break;}
+       !((dep.estado==='confirmado'||aguardaLeituraComRecibo(dep))&&dep.escopoArquivos?.versao===1&&!dep.escopoArquivos.ids.includes(id))){incerto=true;break;}
     continue;
    }
    // A dispensed request never wrote: it neither advances nor breaks the chain.
