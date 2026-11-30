@@ -4,7 +4,7 @@ import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
 import {motivoEspera,reciboLiberaSeguintes} from './estado-sincronizacao.js';
 import {elegivelReconciliacaoMetas,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {escopoArquivosDaIntencao,recursosEfetivosDaIntencao,dependenciasEfetivasDaIntencao,provaCampoSemEscrita,arquivoUnicoDaIntencao,provaArquivoSemGravacao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
-import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
+import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente,podeRearmarStatusCrm,marcarStatusCrmRearmado} from './estado-sincronizacao.js';
 // Bounds for resumed/session items and for a repeated deterministic server error.
 const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=5,JANELA_ERRO_SERVIDOR_REPETIDO_MS=600000;
 import {remapearIdentidades} from './aliases-tipados.js';
@@ -107,6 +107,13 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // client is reopened once. Same request, with the receipt lookup first.
     if(podeRetomarFalhaVersao(i,VERSAO_CLIENTE,tempo)){
      marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-01: a record refused only by the CRM status mirror is resent once per
+    // rule version, as the same request and after its receipt lookup. If the
+    // server still refuses it, it parks again and the marker keeps it in review.
+    if(podeRearmarStatusCrm(i,tempo)){
+     marcarStatusCrmRearmado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
     }
     if(i.proximaTentativa!==Number.MAX_SAFE_INTEGER||!retomavelTransitoria(i,tempo))continue;
