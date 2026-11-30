@@ -50,7 +50,7 @@ test('EDI-C1: a ficha decide edição por editarClientes ou pela permissão da s
  const usos=app.split('\n').filter(l=>l.includes('perm.editarClientes'));
  assert.ok(usos.length>=6);
  // Todo uso é um portão de edição (habilitar campo, enviar, salvar código, estrutura de unidades) ou o aviso de somente leitura.
- for(const l of usos)assert.match(l,/const pode = |const dis = |podeEnviar|podeSecao|permissão para editar o código|podeEstrutura|não altera dados/,l.trim().slice(0,120));
+ for(const l of usos)assert.match(l,/const pode = |const dis = |podeEnviar|podeSecao|permissão para editar o código|podeEstrutura|podeMarcar=|não altera dados/,l.trim().slice(0,120));
  assert.match(app,/Seu perfil consulta o cadastro, mas não altera dados\./);
 });
 
