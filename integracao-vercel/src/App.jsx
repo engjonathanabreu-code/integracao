@@ -142,7 +142,7 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
-import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta, autorDoComentarioMeta, historicoComentarioEditado, historicoComentarioApagado } from './metas-edicao.js';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta, autorDoComentarioMeta, historicoComentarioEditado, historicoComentarioApagado, podeEditarDadosMeta, statusMetaBloqueadoNaEdicao } from './metas-edicao.js';
 import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
 import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
@@ -3812,12 +3812,6 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
 
 /* ---------------- metas do ERP ---------------- */
 const setorMetaPadrao = (setor) => Object.entries(SETORES_METAS_ERP).find(([, s]) => s === setor)?.[0] || "Projetos";
-function podeEditarMeta(meta, usuario) {
-  const perm = permissoes(usuario);
-  if (perm.diretor) return true;
-  if (perm.setor === "consulta") return false;
-  return (meta.responsaveis || []).includes(usuario.id) || SETORES_METAS_ERP[meta.setor] === perm.setor;
-}
 function inicioDaSemana(d = new Date()) { const x = new Date(d); const dia = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dia); return x.toISOString().slice(0, 10); }
 function somarDias(iso, dias) { const x = new Date(`${iso}T12:00:00`); x.setDate(x.getDate() + dias); return x.toISOString().slice(0, 10); }
 
@@ -11242,7 +11236,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         </div>
         <div><label className="rot" htmlFor="mts">Semana</label><input id="mts" type="date" className="inp" value={f.semana_inicio} onChange={(e) => set("semana_inicio", e.target.value)} />{semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) !== f.semana_inicio && <div className="ajuda">A semana começa na segunda-feira: será gravada como {dataBR(semanaAoSalvar(f.semana_inicio, meta?.semana_inicio))}.</div>}</div>
         <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className={`inp${ev.prazo ? " erro" : ""}`} min={f.devolutiva ? undefined : semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) || undefined} value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onBlur={() => tocar("prazo")} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}{ev.prazo && <div className="msg-erro" role="alert">{ev.prazo}</div>}</div>
-        <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x} disabled={statusMetaBloqueadoNaEdicao(x, nova ? "" : camposIniciais.current.status, aprovaMetas(usuario))}>{x}</option>)}</select></div>
         <div><label className="rot" htmlFor="mtse">Setor</label><select id="mtse" className="inp" value={f.setor} onChange={(e) => set("setor", e.target.value)}><option value="">Sem setor</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id}>{s.nome}</option>)}</select></div>
         <div style={{ gridColumn: "1 / -1" }}>
           <label className="rot" htmlFor="mta">Associar meta a</label>
@@ -11377,7 +11371,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     : vePendenteAprovacao(m) && respMeta(m, usuario) ? <Tag tipo="pend">Aguardando aprovação</Tag> : null;
   return (
     <Modal titulo={m.titulo} largura={680} onFechar={fechar}
-      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{gerencia && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
+      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{podeEditarDadosMeta(m, usuario, gerencia) && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
       <EstadoConfirmacaoEdicao envio={envio} />
       {mudancaMeta && <div role="status" style={{ marginBottom: 12 }}><Aviso tipo="info">{mudancaMeta.length ? `Outra pessoa alterou esta meta enquanto você a via (${listaEmPortugues(mudancaMeta)}). Os dados desta janela já são os atuais; toque em Editar para continuar.` : "Outra pessoa alterou Metas enquanto esta janela estava aberta, e a versão atual ainda não pôde ser carregada. Feche e abra a meta de novo antes de editar, ou toque em Editar para continuar assim mesmo."}</Aviso></div>}
       {recusando && <section className="bloco-modal" aria-label="Recusar conclusão">

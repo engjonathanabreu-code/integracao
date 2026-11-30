@@ -106,3 +106,21 @@ export function autorDoComentarioMeta(comentario, usuario) {
 // Texto do histórico ao corrigir ("de X para Y") e ao apagar.
 export const historicoComentarioEditado = (antes, depois) => `de ${entreAspas(antes, 'em branco')} para ${entreAspas(depois, 'em branco')}`;
 export const historicoComentarioApagado = (texto) => entreAspas(texto, 'comentário em branco');
+
+/* ---------- EDI-M9: regra única de quem edita os dados da meta ---------- */
+// É a regra que o banco aplica a todo o formulário: integracao_metas_privado.
+// visivel(meta, true), isto é, a gerência de Metas ou o autor da meta, vale para
+// os dados da meta, os responsáveis e a exclusão da linha. `gerencia` é
+// gerenciaMetas(usuario) da tela (Diretoria). Ficam de fora, por serem parciais
+// no banco: a ação metas.editar do contrato (libera a linha da meta, mas não os
+// responsáveis) e o Pós-protocolo, que edita a devolutiva pela regra própria
+// (podeGerirDevolutivaPosProtocolo). Ser responsável ou do mesmo setor não basta.
+export function podeEditarDadosMeta(meta, usuario, gerencia = false) {
+  if (!meta || !usuario || usuario.ativo === false || usuario.setor === 'consulta') return false;
+  if (gerencia) return true;
+  return !!meta.criadoPor && [usuario.id, usuario.erpRef].filter(Boolean).some((id) => identidadeMeta(id) === identidadeMeta(meta.criadoPor));
+}
+// Quem edita sem poder aprovar não escolhe "Concluído" no formulário: o banco
+// recusaria (a conclusão passa pelo pedido de aprovação). Se a meta já está
+// concluída, a opção continua disponível.
+export const statusMetaBloqueadoNaEdicao = (status, statusInicial, aprova) => status === 'Concluído' && !aprova && statusInicial !== 'Concluído';
