@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130132409).
 -- EDI-C9 (pente fino, onda 4): mover cliente cadastrado no município errado.
--- PREPARADO, NÃO APLICADO.
+-- APLICADO em 30/11/2026.
 --
 -- Antes: a ficha só aceita remessas do mesmo município e o código antigo permanece;
 -- não havia como corrigir um cliente cadastrado no município errado.

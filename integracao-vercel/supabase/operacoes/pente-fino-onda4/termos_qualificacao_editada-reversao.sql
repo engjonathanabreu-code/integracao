@@ -1,4 +1,4 @@
--- Reversão de 20261201190250_termos_qualificacao_editada.sql (BD-C5).
+-- Reversão de 20261130132643_termos_qualificacao_editada.sql (BD-C5).
 -- Volta preparar_termo e preencher_termo à definição de
 -- migrations/20261106170055_termos_municipais_qualificacoes.sql (Completa gravada como
 -- último recurso, qualquer origem; {{qualificacao}} obrigatória só se o modelo marcar).

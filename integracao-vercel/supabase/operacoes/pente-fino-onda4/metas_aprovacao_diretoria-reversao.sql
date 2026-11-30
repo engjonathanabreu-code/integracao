@@ -1,4 +1,4 @@
--- Reversão de 20261201180000_metas_aprovacao_diretoria.sql (USO-M3). Devolve a
+-- Reversão de 20261130132637_metas_aprovacao_diretoria.sql (USO-M3). Devolve a
 -- permitido() à regra anterior (contrato, senão o herdado) e remove a função diretoria().
 -- Não mexe em metas já aprovadas.
 

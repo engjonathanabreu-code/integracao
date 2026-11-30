@@ -56,7 +56,7 @@ test('USO-C5: carga do município pelos índices devolve exatamente o mesmo, com
   await pg.exec('reset role');
   const acl=async()=>(await pg.query(`select oid::regprocedure::text s,proacl::text a from pg_proc where proname='integracao_moradores_carga'`)).rows;
   const aclAntes=await acl();
-  const nova=await ler('operacoes/pente-fino-onda4/20261201190400_moradores_carga_indices.sql');
+  const nova=await ler('migrations/20261130132648_moradores_carga_indices.sql');
   await pg.exec(nova);await pg.exec(nova);
   assert.deepEqual(await acl(),aclAntes,'mesma assinatura e permissões (sem anon)');
   await como(pg,1);

@@ -7,7 +7,7 @@
 --  - Se o app voltar à versão anterior, ela também mostra o texto gerado quando não há
 --    texto gravado e volta a gravá-lo no próximo salvamento de cada ficha.
 -- Os termos municipais não dependem do texto gerado: com
--- 20261201190250_termos_qualificacao_editada.sql (pré-requisito da limpeza) a Completa
+-- 20261130132643_termos_qualificacao_editada.sql (pré-requisito da limpeza) a Completa
 -- gerada é ignorada. Se aquele arquivo também for revertido, o último recurso de
 -- preparar_termo volta a ter a Completa gerada só depois de a ficha ser salva de novo
 -- pela versão anterior do app.

@@ -1,7 +1,8 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130132643).
 -- BD-C5 (pente fino, onda 4): termos municipais deixam de usar a qualificação Completa
 -- GERADA gravada e passam a exigir {{qualificacao}} sempre que o marcador está no modelo.
 --
--- PREPARADO, NÃO APLICADO. APLICAR ANTES de 20261201190300_qualificacao_gerada_limpeza.sql
+-- APLICADO em 30/11/2026. APLICAR ANTES de 20261201190300_qualificacao_gerada_limpeza.sql
 -- (a limpeza recusa rodar enquanto preparar_termo não tiver esta versão).
 --
 -- Por quê: desde a onda 4 o app não grava mais os textos Simples/Completa gerados

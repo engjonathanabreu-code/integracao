@@ -1,4 +1,4 @@
--- Reversão de 20261201190400_moradores_carga_indices.sql (USO-C5).
+-- Reversão de 20261130132648_moradores_carga_indices.sql (USO-C5).
 --
 -- Recria integracao_moradores_carga(text, boolean, integer, boolean) exatamente como
 -- está em produção desde 30/11/2026 (texto idêntico ao de

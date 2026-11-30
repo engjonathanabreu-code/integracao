@@ -18,7 +18,7 @@ const qualificacao = async (db, q) => {
 test('BD-C5: termo municipal não usa a Completa gerada gravada e nunca sai sem {{qualificacao}}', async () => {
   const db = await criarBancoTermosTeste();
   try {
-    await db.exec(await ler('20261201190250_termos_qualificacao_editada.sql'));
+    await db.exec(await ler('../../migrations/20261130132643_termos_qualificacao_editada.sql'));
     await autenticarTermoTeste(db, i.admin);
     const modelo = await operarTermoTeste(db, 'salvar_modelo', modeloSemObrigatoria);
     await autenticarTermoTeste(db);
@@ -67,10 +67,10 @@ test('BD-C5: a limpeza da qualificação gerada recusa rodar com os termos antig
     await db.exec('reset role');
     const limpeza = await ler('20261201190300_qualificacao_gerada_limpeza.sql');
     const antes = (await db.query('select dados from integracao_moradores order by registro_id')).rows;
-    await assert.rejects(db.exec(limpeza), /Aplique antes 20261201190250/);
+    await assert.rejects(db.exec(limpeza), /Aplique antes 20261130132643/);
     await db.exec('rollback');
     assert.deepEqual((await db.query('select dados from integracao_moradores order by registro_id')).rows, antes, 'nada alterado');
-    await db.exec(await ler('20261201190250_termos_qualificacao_editada.sql'));
+    await db.exec(await ler('../../migrations/20261130132643_termos_qualificacao_editada.sql'));
     await db.exec(limpeza);
     assert.equal((await db.query("select count(*)::int n from integracao_moradores where dados#>'{qualificacao,textos}' ? 'completa'")).rows[0].n, 0);
   } finally { await db.close(); }

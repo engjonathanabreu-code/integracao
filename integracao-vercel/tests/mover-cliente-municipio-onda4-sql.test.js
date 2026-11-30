@@ -38,8 +38,8 @@ async function preparar(){
   insert into integracao_complementos(colecao,registro_id,dados,criado_por,referencia_tabela,referencia_id) values
    ('processos','${E}','{"nucleoId":"n2","extras":null}','${DIRETOR}','fin_receb_clientes','${E}');
  `);
- await pg.exec(await ler('operacoes/pente-fino-onda4/20261201140000_mover_cliente_municipio.sql'));
- await pg.exec(await ler('operacoes/pente-fino-onda4/20261201140000_mover_cliente_municipio.sql'));
+ await pg.exec(await ler('migrations/20261130132409_mover_cliente_municipio.sql'));
+ await pg.exec(await ler('migrations/20261130132409_mover_cliente_municipio.sql'));
  return pg;
 }
 const como=(pg,u)=>pg.exec(`reset role; set role authenticated; set request.jwt.claim.sub = '${u}';`);
