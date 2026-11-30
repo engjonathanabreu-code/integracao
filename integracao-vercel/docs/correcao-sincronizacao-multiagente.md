@@ -273,6 +273,10 @@ Casos em `tests/fase0-integracao.test.js`.
   (a categoria `leitura` só existe com o código `LEITURA_DIVERGENTE`), então o item "Gravado; conferindo" nunca
   segura as seguintes. Se uma conferência posterior cair por rede ou sessão, o erro deixa de ser de leitura e o
   item volta a segurar as seguintes até a próxima leitura (recuo de até 5 min); não pede ação de ninguém.
+  Na tela (`materializar`, contrato C4), a edição desse item continua sobreposta à leitura do servidor só até
+  uma gravação posterior do mesmo registro ser comprovada (confirmada, ou encerrada como já presente): daí em
+  diante vale a leitura do servidor para aquele registro. Sem isso, desfazer um campo depois de uma gravação que
+  segue conferindo trazia o valor antigo de volta à tela (servidor igual à base da edição pendente).
 - **Recibo local de lote vazio (PEND-03 com PEND-02 e PEND-04):** não entra na espera longa (o lote vazio fica
   fora de `leituraDivergenteComRecibo`) e continua em revisão até ser encerrado pela consulta do pedido. As
   seguintes da mesma unidade não esperam por esse encerramento.

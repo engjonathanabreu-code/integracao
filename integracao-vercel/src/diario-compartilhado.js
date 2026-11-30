@@ -6,7 +6,7 @@ import {validarVinculoMoradoresDoEnvio,responsaveisIndisponiveis,semResponsaveis
 import {provarMetasNoServidor,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {ajustarComparacaoFinanceira} from './contrato-financeiro.js';
 import {revisaoDeRecusa,classificarFalha,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
-import {releituraAntecipada} from './estado-sincronizacao.js';
+import {releituraAntecipada,leituraDivergenteComRecibo} from './estado-sincronizacao.js';
 export {motivoEspera} from './estado-sincronizacao.js';
 import {edicaoDerivada,preservarDerivadasFixadas} from './projecoes-derivadas.js';
 import {abrirFilaIntencoes,processarIntencao,lerIntencaoExistente,reconciliarIntencaoMetas,recusadoComReciboConsultavel,checksumIntencao} from './fila-intencoes.js';
@@ -45,7 +45,21 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   // waits. Conflicting leaves still show the server value (see `aplicar`), the
   // entry stays pending and nothing here confirms it. Hiding it made the next
   // edit capture the stale value and conflict with the user's own first edit.
-  for(const item of items.filter(i=>!terminal(i)))aplicar(item.original.intencao.edicoes||[]);
+  // PEND-02 with PEND-04: that entry no longer holds later requests and never
+  // parks. Once a later request that edits the same record is proven on the
+  // server (confirmed, or closed as already present), the server read is the
+  // truth for that record: showing this entry's edit again would bring back a
+  // value the later write undid (server = this edit's base), for as long as its
+  // own read-back keeps diverging. Its other records stay visible as above.
+  const chave=e=>JSON.stringify([e.colecao,e.id??null]);
+  const provados=items.filter(i=>i.estado==='confirmado'||i.estado==='dispensado'&&i.decisao?.tipo==='ja_presente_no_servidor');
+  const visiveis=item=>{
+   const edicoes=item.original.intencao.edicoes||[];
+   if(!provados.length||!leituraDivergenteComRecibo(item))return edicoes;
+   const depois=new Set(provados.filter(p=>p.ordem>item.ordem).flatMap(p=>(p.original?.intencao?.edicoes||[]).map(chave)));
+   return depois.size?edicoes.filter(e=>!depois.has(chave(e))):edicoes;
+  };
+  for(const item of items.filter(i=>!terminal(i)))aplicar(visiveis(item));
   for(const p of volateis.values())aplicar(p.intencao.edicoes);
   return db;
  }

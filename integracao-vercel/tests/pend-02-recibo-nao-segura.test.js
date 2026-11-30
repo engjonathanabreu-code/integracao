@@ -250,6 +250,35 @@ test('PEND-02 no diário: segunda edição do mesmo campo, depois de leitura div
   assert.equal(motivoEspera(de(s),itens),null,'a segunda edição pede revisão por conta própria');
  }finally{d.fechar();}
 });
+test('PEND-02 e 04 no diário: desfazer o campo depois de uma gravação que segue conferindo não traz o valor antigo de volta à tela',async()=>{
+ const v0=projetar(baseMorador({bairro:'',rua:''}),blank()).db,v1=structuredClone(v0);
+ v1.processos[0].endereco.bairro='Centro';v1.processos[0].endereco.rua='Rua a';
+ // O servidor regrava a rua em maiúsculas: a leitura da primeira gravação nunca confere.
+ const servidor=servidorFicticio(baseMorador({bairro:'',rua:''}),{reescrever:d=>({...d,endereco:{...d.endereco,rua:String(d.endereco.rua||'').toUpperCase()}})});
+ const {fila,relogio}=novaFila(),d=diarioCom(servidor,fila);
+ const tela=()=>d.materializar(projetar(structuredClone(servidor.base),blank()).db).processos[0].endereco;
+ try{
+  const p=await d.adicionar(v0,v1);
+  let itens=await d.executar(),de=x=>itens.find(i=>i.id===x.id);
+  assert.deepEqual([de(p).estado,de(p).erro?.codigo],['confirmado_aguardando_leitura','LEITURA_DIVERGENTE']);
+  assert.deepEqual(tela(),{bairro:'Centro',rua:'RUA A'});
+  // Sem gravação posterior, a edição que aguarda continua visível (contrato C4).
+  const antes=structuredClone(servidor.base);antes.integracao_moradores[0].dados.endereco={bairro:'',rua:''};
+  assert.deepEqual(d.materializar(projetar(antes,blank()).db).processos[0].endereco,{bairro:'Centro',rua:'Rua a'});
+  // O usuário desfaz o bairro; a segunda gravação não espera a primeira e é confirmada.
+  const visto=d.materializar(projetar(structuredClone(servidor.base),blank()).db),v2=structuredClone(visto);
+  v2.processos[0].endereco.bairro='';
+  const s=await d.adicionar(visto,v2);
+  relogio.agora+=10;itens=await d.executar();
+  assert.deepEqual([de(p).estado,de(p).erro?.codigo,de(s).estado],['confirmado_aguardando_leitura','LEITURA_DIVERGENTE','confirmado']);
+  assert.deepEqual(servidor.base.integracao_moradores[0].dados.endereco,{bairro:'',rua:'RUA A'});
+  assert.deepEqual(tela(),{bairro:'',rua:'RUA A'},'a tela mostrava de novo o bairro que a gravação seguinte desfez');
+  // E continua assim a cada nova conferência da primeira, que não reenvia nada.
+  relogio.agora=de(p).proximaTentativa;itens=await d.executar();
+  assert.deepEqual([de(p).estado,servidor.envios.length],['confirmado_aguardando_leitura',2]);
+  assert.deepEqual(tela(),{bairro:'',rua:'RUA A'});
+ }finally{d.fechar();}
+});
 test('PEND-02 no diário: sem recibo (resposta perdida) a segunda edição continua esperando',async()=>{
  const [v0,v1,v2]=edicoesDaFicha();
  const servidor=servidorFicticio(baseMorador({bairro:'',rua:''}),{perderResposta:()=>true});
