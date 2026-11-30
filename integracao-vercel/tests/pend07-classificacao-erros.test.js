@@ -367,3 +367,10 @@ test('a migração do protocolo 1 marcada como rejeitada é relatada como LEGAD 
  assert.equal(await fila.reservar(CONTA,{dono:'consumidor-teste'}),null,'continua fora de qualquer tentativa automática');
  await fila.fechar();
 });
+
+test('módulo notificacoes continua relatado como "outros" até o SQL preparado ser aplicado',()=>{
+ // supabase/operacoes/pendencias-20261130/20261201080000_diagnostico_modulo_notificacoes.sql
+ // O validador em produção recusa o relato inteiro se receber um módulo fora da lista.
+ const item={estado:'pendente_local',original:{modulo:'notificacoes'}};
+ assert.deepEqual(resumoDiagnostico([item]),[{estado:'pendente_local',modulo:'outros',codigo:'SEM_ERRO',quantidade:1}]);
+});
