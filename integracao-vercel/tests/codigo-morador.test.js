@@ -44,3 +44,19 @@ test('sufixos acima do inteiro seguro permanecem distintos na edição, releitur
  assert.equal(proximoNumeroMorador([atual,{remessaId:'fora',...b}],'r1'),213);
  assert.equal(numeroDoCodigoMorador('ITA01_007'),7);
 });
+
+test('BD-C3: consulta no servidor só pelo código digitado, comparando como o banco (maiúsculas e espaços)',async()=>{
+ const {consultarCodigoNoServidor,outrosComCodigo,mensagemCodigoRepetido}=await import('../src/codigo-morador.js');
+ const chamadas=[];
+ const lerTabela=async(tabela,campos,filtro)=>{chamadas.push([tabela,campos,filtro]);return [
+  {id:'c1',codigo:'ita01_300 ',municipio_id:'m1',remessa_id:'r1'},{id:'c2',codigo:'ITA01X300',municipio_id:'m1',remessa_id:'r1'},{id:'c3',codigo:'ITA01_300',municipio_id:'m2',remessa_id:'r9'}];};
+ const r=await consultarCodigoNoServidor(' ita01_300 ',lerTabela);
+ assert.deepEqual(chamadas,[['fin_receb_clientes','id,codigo,municipio_id,remessa_id','&codigo=ilike.ITA01_300']],'sem CPF, sem nome, sem baixar a lista');
+ assert.deepEqual(r.map(x=>x.id),['c1','c3'],'o curinga do ilike (_) não vira repetido');
+ assert.deepEqual(await consultarCodigoNoServidor('A B',lerTabela),[]);assert.equal(chamadas.length,1,'código inválido nem consulta');
+ const outros=outrosComCodigo(r,{id:'p3',financeiroRef:'c3'},'ITA01_300','m2');
+ assert.deepEqual(outros.map(x=>x.id),['c1'],'o próprio cliente não conta');
+ assert.deepEqual(outrosComCodigo(r,{id:'novo'},'ITA01_300','m2').map(x=>x.id),['c3','c1'],'mesmo município primeiro');
+ assert.equal(mensagemCodigoRepetido(outros,'m2',()=>'Itapema'),'O código ITA01_300 já é usado por outro cliente em Itapema. Escolha outro código.');
+ assert.equal(mensagemCodigoRepetido([],'m2'),'');
+});

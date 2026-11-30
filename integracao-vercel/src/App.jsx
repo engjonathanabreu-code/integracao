@@ -32,7 +32,7 @@ import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
 import ArquivoMetas from './ArquivoMetas.jsx';
 import Mailing from './Mailing.jsx';
 import {useMailingCount} from './use-mailing-count.js';
-import { normalizarCodigoMorador, erroCodigoMorador, resolverCodigoMorador, proximoNumeroMorador, proximoNumeroLivreMorador, codigoMoradorAoGravar } from "./codigo-morador.js";
+import { normalizarCodigoMorador, erroCodigoMorador, resolverCodigoMorador, proximoNumeroMorador, proximoNumeroLivreMorador, codigoMoradorAoGravar, consultarCodigoNoServidor, outrosComCodigo, mensagemCodigoRepetido } from "./codigo-morador.js";
 import {escopoRegrasMunicipio,alterarRegrasMunicipio,requisitosDoMunicipio} from './regras-municipio.js';
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
@@ -4856,6 +4856,13 @@ async function procurarDocumentoRepetido(db, atual, documento) {
     return outrosComDocumento([...locais, ...remotos], atual, documento);
   } catch { return outrosComDocumento(locais, atual, documento); }
 }
+// BD-C3: código editado na ficha conferido no servidor antes de gravar (o banco recusa repetido).
+// Sem conexão (null, sem esperar) ou demora acima de 8 s fica a conferência local; o banco continua barrando.
+function procurarCodigoRepetido(atual, codigo) {
+  if (AMBIENTE.DEMO || !temSessao() || navigator.onLine === false) return null;
+  return Promise.race([consultarCodigoNoServidor(codigo, lerTabelaCompartilhada), new Promise((_, falhar) => setTimeout(() => falhar(new Error("tempo esgotado")), 8000))])
+    .then((remotos) => outrosComCodigo(remotos, atual, codigo, atual.municipioId), () => []);
+}
 const ondeCadastro = (db, o) => { const r = remessaDe(db, o.remessaId); return r ? nomeRemessa(db, r) : municipioDe(db, o.municipioId)?.nome || "outro município"; };
 
 function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInicial, pedidoAgente, recarregar, continuarPreenchendo }) {
@@ -4898,7 +4905,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   }, [adiadas.contador, rascunhoAberto]); // eslint-disable-line react-hooks/exhaustive-deps
   // Conflito no mesmo campo: lista os campos e guarda, por campo, qual valor fica (meu ou o atual).
   const [conflitosCadastro, setConflitosCadastro] = useState([]); const escolhasCadastro = useRef({});
-  const documentoConfirmado = useRef(""), conferindoDocumento = useRef(false);
+  const documentoConfirmado = useRef(""), conferindoDocumento = useRef(false), conferindoCodigo = useRef(false);
   const [salvoEm, setSalvoEm] = useState(null);
   // USO-C1: a ficha do cliente recém-cadastrado grava sozinha a cada pausa na digitação.
   const [autoSalvar, setAutoSalvar] = useState(!!continuarPreenchendo);
@@ -4984,6 +4991,14 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       if (rascunho.codigo !== baseFormulario.current.codigo && (cancelado || !(perm.editarClientes || perm.cadastro))) throw new Error("Você não tem permissão para editar o código do morador.");
       alteracaoCodigo = resolverCodigoMorador({ atual: { ...p, codigo: baseFormulario.current.codigo }, rascunho, processos: (db._baseArquivo || db).processos });
     } catch (e) { avisar(e.message); return; }
+    if (alteracaoCodigo && conferindoCodigo.current) return;
+    const buscaCodigo = alteracaoCodigo ? procurarCodigoRepetido(p, alteracaoCodigo.codigo) : null;
+    if (buscaCodigo) {
+      conferindoCodigo.current = true;
+      let repetidos = [];
+      try { repetidos = await buscaCodigo; } finally { conferindoCodigo.current = false; }
+      if (repetidos.length) { avisar(mensagemCodigoRepetido(repetidos, p.municipioId, (o) => ondeCadastro(db, o))); return; }
+    }
     // Documento do requerente digitado nesta edição e já usado em outro cadastro: confirmar antes de salvar.
     const documentoDe = (x) => so(ehPJ(x?.requerente) ? x.requerente.cnpj : x?.requerente?.cpf);
     const documentoNovo = documentoDe(rascunho);
