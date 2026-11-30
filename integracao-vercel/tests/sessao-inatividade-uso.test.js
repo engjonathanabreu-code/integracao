@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {situacaoInatividade, textoAvisoInatividade, AVISO_OCIOSO_ANTES_MS} from '../src/sessao-inatividade.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 // USO-C12: a sessão era encerrada depois de 2 horas sem uso, sem aviso.
 const LIMITE=2*60*60*1000, MIN=60*1000;
@@ -52,5 +53,5 @@ test('App mostra o aviso com Continuar e usa a regra para encerrar',()=>{
   assert.match(fonte,/if \(fase === "adiado"\) \{ ultimoUso\.current = Date\.now\(\);/,'enquanto há rascunho a contagem fica parada');
   assert.match(fonte,/if \(fase === "encerrar"\) \{/);
   assert.match(fonte,/role="alertdialog" aria-label="Sessão prestes a encerrar"[^>]*><span style=\{\{ flex: 1 \}\}>\{avisoOcioso\}<\/span><button type="button" className="btn btn-sm" onClick=\{[^\n]*?\}>Continuar<\/button>/);
-  assert.doesNotMatch(fonte,/Date\.now\(\) - ultimoUso\.current > LIMITE_OCIOSO_MS/,'o encerramento passa pela regra única');
+  assert.doesNotMatch(lerApp(),/Date\.now\(\) - ultimoUso\.current > LIMITE_OCIOSO_MS/,'o encerramento passa pela regra única');
 });

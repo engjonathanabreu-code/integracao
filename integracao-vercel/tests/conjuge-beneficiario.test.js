@@ -9,6 +9,7 @@ import {assinantesDocumento} from '../src/documentos-bloqueio.js';
 import {flexionarGenero} from '../src/genero.js';
 import {qualificacaoParaGravar} from '../src/qualificacoes-nucleo.js';
 import {montar,dadosExemplo} from './documentos-comerciais.fixture.js';
+import {lerSrc} from './helpers/fonte-src.mjs';
 const src=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const ctx={qualificacaoParaGravar,flexionarGenero,preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUGE,cpfDispensado,fmtCPF:x=>x,fmtCNPJ:x=>x,fmtCEP:x=>x,codigosUnidades:()=>['TESTE_0001']};
 vm.createContext(ctx);
@@ -48,7 +49,7 @@ test('troca sim-nao-sim preserva cadastro, histórico e qualificações editadas
  for(const valor of ['nao','sim']){p.conjuge.beneficiario=valor;const q=ctx.atualizar(p,{nome:'Teste'});assert.equal(q.textos.completa,'Texto manual anterior');assert.equal(q.desatualizada,true);assert.equal(p.conjuge.nome,nome);assert.equal(JSON.stringify(p.documentosGerados),docs);}
 });
 test('seletor usa a permissão existente e modelos personalizados respeitam marcadores',()=>{
- assert.match(src,/papel === "conjuge" && <Campo[^\n]+path=\{P\("beneficiario"\)\}[^\n]+dis=\{dis\}/);
+ assert.match(lerSrc('AbaCadastro.jsx'),/papel === "conjuge" && <Campo[^\n]+path=\{P\("beneficiario"\)\}[^\n]+dis=\{dis\}/);
  const html=montar('contrato',{...dadosExemplo,conjugeBeneficiario:false},{modelosDoc:{contrato:'{{p:{{conjuge}} {{cpfConjuge}}}}'}},{});assert.doesNotMatch(html,/João|111/);
 });
 

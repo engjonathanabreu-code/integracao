@@ -5,7 +5,8 @@ import {avisoErrosCadastro,campoFaltando,MENSAGEM_NOME_FALTANDO,MENSAGEM_CAMPO_F
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
-const bloco=fonte.slice(fonte.indexOf('function BlocoPessoa('),fonte.indexOf('function BlocoEndereco('));
+const cadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
+const bloco=cadastro.slice(cadastro.indexOf('function BlocoPessoa('),cadastro.indexOf('function BlocoEndereco('));
 
 test('EDI-C4: nome vazio impede salvar e o campo de nome fica destacado',()=>{
  const aviso=avisoErrosCadastro(['Nome do requerente, que é obrigatório','CEP da residência']);

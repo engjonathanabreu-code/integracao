@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {formatarTelefone} from '../src/telefone-mascara.js';
 import {telefoneValido} from '../src/ficha-validacao.js';
 
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {lerApp} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
 
 test('UI-C12: telefone completo com DDD é formatado ao digitar',()=>{
  assert.equal(formatarTelefone('11988887777'),'(11) 98888-7777');

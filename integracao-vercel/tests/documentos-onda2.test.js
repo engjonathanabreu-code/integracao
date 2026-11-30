@@ -68,12 +68,13 @@ test('DOC-C7: distrato cita a data de assinatura informada e a empresa com CNPJ'
  const p=solteiro();delete p.distrato.dataContrato;
  assert.deepEqual(faltaNaTela('distrato',p),['data de assinatura do contrato no distrato']);
  // A data não vem mais do último download do contrato.
- assert.doesNotMatch(fonte,/dataContrato: \(\(\) => \{ const g = \(p\.documentosGerados/);
+ assert.doesNotMatch(lerApp(),/dataContrato: \(\(\) => \{ const g = \(p\.documentosGerados/);
 });
 
 // dadosDocumento real do App.jsx, com o restante da tela substituído por versões mínimas.
 import {temConjuge,ehPJ,preenchido,unidadesDe,codigoUnidade} from '../src/requisitos-moradores.js';
 import {flexionarGenero} from '../src/genero.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 export function carregarDadosDocumento(extra={}){
  const ctx={flexionarGenero,temConjuge,ehPJ,preenchido,unidadesDe,parseNum,MESES:['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'],
   nucleoDe:()=>({codigo:'N1'}),nomeNucleo:n=>n.codigo,municipioDe:(db,id)=>(db.municipios||[]).find(m=>m.id===id),remessaDe:()=>null,condicoesDoCliente:()=>null,empresaDoMunicipio:()=>({}),

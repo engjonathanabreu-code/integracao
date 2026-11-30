@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {segundaDaMeta,semanaAoSalvar,metaNaSemana} from '../src/metas-semana.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 test('qualquer dia escolhido vira a segunda-feira da mesma semana',()=>{
  // 2026-11-23 é segunda-feira.
@@ -26,6 +27,6 @@ test('filtro da semana encontra a meta gravada em qualquer dia daquela semana',(
 });
 test('tela de Metas usa as regras: filtro por semana e ajuste ao salvar',()=>{
  assert.match(fonte,/const daSemana = visiveis\.filter\(\(m\) => metaNaSemana\(m, inicioSemana\)\);/);
- assert.doesNotMatch(fonte,/m\.semana_inicio === inicioSemana/);
+ assert.doesNotMatch(lerApp(),/m\.semana_inicio === inicioSemana/);
  assert.match(fonte,/semana_inicio: semanaAoSalvar\(f\.semana_inicio, meta\?\.semana_inicio\),/);
 });

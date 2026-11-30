@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+const fonteCadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
 
 test('UI-M6: Devolutivas liga e desliga como os outros botões da barra de Metas',()=>{
@@ -147,7 +148,7 @@ test('UI-C6: Novo morador explica em texto que o núcleo é escolhido depois, se
  assert.doesNotMatch(passo1,/id="mnuc"|<select[^>]*disabled/,'nenhuma lista desabilitada no lugar do núcleo');
  assert.match(passo1,/<span className="rot">Núcleo<\/span>\n\s+<p className="ajuda" style=\{\{ margin: 0 \}\}>O morador entra sem núcleo\. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha\.<\/p>/,'a explicação aparece sem depender do mouse');
  // A ficha tem mesmo esse campo para o vínculo posterior.
- assert.match(trecho('function AbaCadastro(','function PaginaProcesso('),/<Campo form=\{form\} rot="Núcleo" path="nucleoId"/);
+ assert.match(fonteCadastro.slice(fonteCadastro.indexOf('function AbaCadastro(')),/<Campo form=\{form\} rot="Núcleo" path="nucleoId"/);
  // O cadastro continua nascendo sem núcleo.
  // COD-C9: sem o estado de núcleo que nunca era preenchido; quem garante o "sem núcleo" é montarMorador.
  assert.match(morador,/montarMorador\(db, municipio\.id, \{ remessaId, nome, telefone, cpf, qtdUnidades \}\)/);
@@ -205,13 +206,13 @@ test('UI-C10: remover outro requerente ou ocupante com dados pergunta antes; ite
  assert.equal(pessoaTemDados({id:'oc-antigo',parentesco:'',pessoa:{}},{id:'oc',parentesco:'',vinculo:'principal',pessoa:pessoa()}),false);
  assert.deepEqual(confirmacaoRemocaoPessoa('Requerente','Herdeira Fictícia'),{titulo:'Remover este requerente?',texto:'"Herdeira Fictícia" e todos os dados preenchidos dele sairão da ficha. A remoção só vale depois de salvar a ficha.',rotuloBotao:'Remover requerente'});
  assert.deepEqual(confirmacaoRemocaoPessoa('Ocupante',''),{titulo:'Remover este ocupante?',texto:'O ocupante e todos os dados preenchidos dele sairão da ficha. A remoção só vale depois de salvar a ficha.',rotuloBotao:'Remover ocupante'});
- const lista=trecho('function ListaPessoas(','function AbaCadastro(');
+ const lista=fonteCadastro.slice(fonteCadastro.indexOf('function ListaPessoas('),fonteCadastro.indexOf('function AbaCadastro('));
  assert.match(lista,/const remover = \(item\) => \{ const tirar = \(\) => setLista\(lista\.filter\(\(y\) => y\.id !== item\.id\)\); if \(pessoaTemDados\(item, novo\.criar\(\)\)\) setRemocao\(\{ \.\.\.confirmacaoRemocaoPessoa\(titulo, item\.pessoa\?\.nome\), onConfirmar: \(\) => \{ setRemocao\(null\); tirar\(\); \} \}\); else tirar\(\); \};/);
  assert.match(lista,/aria-label=\{`Remover \$\{x\.nome \|\| titulo\}`\} onClick=\{\(\) => remover\(item\)\}/,'a lixeira passa pela regra');
  assert.equal(lista.split('setLista(lista.filter(').length,2,'um único caminho remove a pessoa');
  assert.match(lista,/\{remocao && <ModalConfirmar \{\.\.\.remocao\} onFechar=\{\(\) => setRemocao\(null\)\} \/>\}/);
  // As duas listas da ficha usam o componente.
- const cadastro=trecho('function AbaCadastro(','function PaginaProcesso(');
+ const cadastro=fonteCadastro.slice(fonteCadastro.indexOf('function AbaCadastro('));
  assert.match(cadastro,/<ListaPessoas form=\{form\} chave="corequerentes"[^\n]*titulo="Requerente"/);
  assert.match(cadastro,/<ListaPessoas form=\{form\} chave="ocupantes"[^\n]*titulo="Ocupante"/);
 });

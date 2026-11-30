@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {podeEditarDadosMeta,statusMetaBloqueadoNaEdicao} from '../src/metas-edicao.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const migracao=readFileSync(new URL('../supabase/migrations/20261117143000_escopo_metas_e_anexos.sql',import.meta.url),'utf8');
@@ -28,7 +29,7 @@ test('EDI-M9: o banco usa a mesma regra (gerência ou autor) para a meta e os re
 });
 
 test('EDI-M9: a tela usa só a regra única e a função antiga saiu',()=>{
- assert.doesNotMatch(fonte,/function podeEditarMeta\(/,'função antiga removida');
+ assert.doesNotMatch(lerApp(),/function podeEditarMeta\(/,'função antiga removida');
  assert.match(detalhe,/\{podeEditarDadosMeta\(m, usuario, gerencia\) && <button className="btn"[^\n]*onClick=\{editar\}>/);
  assert.match(formulario,/disabled=\{statusMetaBloqueadoNaEdicao\(x, nova \? "" : camposIniciais\.current\.status, aprovaMetas\(usuario\)\)\}/);
 });
