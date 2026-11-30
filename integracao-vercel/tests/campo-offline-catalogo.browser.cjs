@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
    page.setDefaultTimeout(15000);
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
-   if(workaround)await page.route('**/src/App.jsx*',async route=>{
+   if(workaround)await page.route('**/src/PaginaCampoOffline.jsx*',async route=>{
     const response=await route.fetch(),body=await response.text();
     const catalogo=/const candidatos = nucleosParaCampoOffline\((\w+), \w+\.municipiosCarregados\)/;
     assert(catalogo.test(body));

@@ -35,7 +35,7 @@ test('dados indisponíveis/arquivados não geram pacote vazio nem substituem dad
  assert.throws(()=>dadosParaPacoteOffline(db,'n'),/não está mais disponível/);
 });
 test('tela usa catálogo independente, valida carga antes de gravar e libera botão após falha',()=>{
- const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const fonte=lerApp();
  assert.match(fonte,/const candidatos = nucleosParaCampoOffline\(db, offline.municipiosCarregados\)/);
  assert.match(fonte,/dadosParaPacoteOffline\(carga, n.id\)/);
  assert.match(fonte,/finally \{ setBaixando\(false\); \}/);
