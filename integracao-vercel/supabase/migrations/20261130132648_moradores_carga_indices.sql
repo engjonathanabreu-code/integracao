@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130132648).
 -- USO-C5 (pente fino, onda 4): carga do município mais leve para o banco, sem mudar
--- o contrato. PREPARADO, NÃO APLICADO.
+-- o contrato. APLICADO em 30/11/2026.
 --
 -- Hoje cada página de integracao_moradores_carga(municipio, ...) com município:
 --  - filtra os clientes por c.municipio_id::text = municipio, o que impede o índice

@@ -71,8 +71,8 @@ test('USO-M3 (banco preparado): diretor aprova mesmo com contrato que negaria; o
   const quadro=async()=>{const r=[];for(const n of [1,2,3,4,5])r.push([await perguntar(n,'metas','aprovar',n===1||n===4),await perguntar(n,'metas','editar',true),await perguntar(n,'clientes','editar',true)]);return r;};
   const antes=await quadro();
   assert.deepEqual(antes,[[true,true,true],[false,false,false],[false,true,true],[false,false,false],[false,false,false]],'hoje o contrato tira a aprovação do diretor 2');
-  await pg.exec(await onda4('20261201180000_metas_aprovacao_diretoria.sql'));
-  await pg.exec(await onda4('20261201180000_metas_aprovacao_diretoria.sql'));
+  await pg.exec(await onda4('../../migrations/20261130132637_metas_aprovacao_diretoria.sql'));
+  await pg.exec(await onda4('../../migrations/20261130132637_metas_aprovacao_diretoria.sql'));
   const depois=await quadro();
   assert.deepEqual(depois[1],[true,false,false],'diretor com contrato contrário aprova; editar e outros recursos seguem o contrato');
   assert.deepEqual(depois[0],antes[0]);assert.deepEqual(depois[2],antes[2],'perfil inativo: segue o herdado de quem chama, como antes');

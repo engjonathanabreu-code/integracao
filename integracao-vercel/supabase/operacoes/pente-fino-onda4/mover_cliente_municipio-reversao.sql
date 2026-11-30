@@ -1,4 +1,4 @@
--- Reversão de 20261201140000_mover_cliente_municipio.sql (EDI-C9). Remove a função de mover
+-- Reversão de 20261130132409_mover_cliente_municipio.sql (EDI-C9). Remove a função de mover
 -- cliente para outro município; o app volta a mostrar que a ação depende da atualização do
 -- banco. Não desfaz movimentos já feitos (código, município e remessa novos continuam, e o
 -- histórico em extras.mudancasMunicipio e na auditoria fica guardado).

@@ -24,7 +24,7 @@
 --  2. Rodar num horário de pouco uso: cada ficha alterada muda dados e sobe a revisão
 --     de clientes; um aparelho com edição pendente daquela ficha recebe o aviso de
 --     conflito e escolhe o valor, como em qualquer alteração simultânea.
---  3. Aplicar antes 20261201190250_termos_qualificacao_editada.sql: os termos municipais
+--  3. Aplicar antes 20261130132643_termos_qualificacao_editada.sql: os termos municipais
 --     (servidor, preparar_termo) usavam como último recurso a Completa gerada gravada.
 --     Com aquele arquivo, a ficha sem compromisso precisa de Completa editada à mão (ou
 --     de qualificação de compromisso) para preencher {{qualificacao}}, que passa a ser
@@ -40,7 +40,7 @@ do $$
 declare f regprocedure := to_regprocedure('integracao_documentos_privado.preparar_termo(text,text,uuid)');
 begin
   if f is not null and pg_get_functiondef(f) not like '%{qualificacao,origem,completa}%' then
-    raise exception 'Aplique antes 20261201190250_termos_qualificacao_editada.sql: os termos municipais ainda usam a qualificação gerada gravada. Nada foi alterado.';
+    raise exception 'Aplique antes 20261130132643_termos_qualificacao_editada.sql: os termos municipais ainda usam a qualificação gerada gravada. Nada foi alterado.';
   end if;
 end $$;
 

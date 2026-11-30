@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130132637).
 -- USO-M3 (pente fino, onda 4): qualquer diretor aprova qualquer meta aguardando aprovação.
--- PREPARADO, NÃO APLICADO.
+-- APLICADO em 30/11/2026.
 --
 -- Decisão do dono (30/11/2026): qualquer perfil ativo da Diretoria (Administrador,
 -- Diretor Técnico, Diretor de Projetos) pode aprovar qualquer meta, sem substituto indicado.
