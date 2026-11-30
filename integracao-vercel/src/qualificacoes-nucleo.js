@@ -1,10 +1,35 @@
+// BD-C5: textos que o sistema gera a partir do cadastro. Não são gravados: a tela
+// recalcula. Só o texto editado à mão (ou trazido do Integrado) fica gravado e
+// prevalece até "Gerar de novo".
+export const MODOS_QUALIFICACAO_GERADA = ['simples', 'completa'];
+
+// Qualificação a gravar junto do cadastro. Para os modos gerados, tira o texto e as
+// faltas (ficha antiga que ainda tinha o gerado gravado também perde a cópia) e marca
+// origem "gerada"; editado/migrado fica e, sem `forcar`, vira "desatualizada".
+// Os demais modos (básica, memorial, CRF etc., trazidos do Integrado) não mudam.
+export function qualificacaoParaGravar(anterior, { forcar = false, por = 'sistema', agora = new Date().toISOString() } = {}) {
+  const base = anterior && typeof anterior === 'object' && !Array.isArray(anterior) ? anterior : {};
+  const q = { textos: {}, origem: {}, faltas: {}, atualizadoEm: '', por: '', desatualizada: false, ...base,
+    textos: { ...(base.textos || {}) }, origem: { ...(base.origem || {}) }, faltas: { ...(base.faltas || {}) } };
+  let desatualizada = false;
+  for (const modo of MODOS_QUALIFICACAO_GERADA) {
+    const manual = q.origem[modo] === 'editada' || q.origem[modo] === 'migrada';
+    if (manual && !forcar) { desatualizada = true; continue; }
+    delete q.textos[modo]; delete q.faltas[modo]; q.origem[modo] = 'gerada';
+  }
+  q.desatualizada = desatualizada;
+  q.atualizadoEm = agora; q.por = por;
+  return q;
+}
+
 // A visão consolidada consulta o cadastro; não mantém uma segunda qualificação.
 export function resolverQualificacaoCadastro(processo, gerar, modo = 'completa') {
   const q = processo?.qualificacao || {};
   const salvo = q.textos?.[modo];
   const origem = q.origem?.[modo] || '';
-  const gerado = ['simples', 'completa'].includes(modo) ? gerar(processo, modo) : null;
-  const temSalvo = salvo !== undefined && salvo !== null && salvo !== '';
+  const gerado = MODOS_QUALIFICACAO_GERADA.includes(modo) ? gerar(processo, modo) : null;
+  // Texto gerado gravado por versões anteriores é ignorado: vale o recalculado agora.
+  const temSalvo = !(gerado && origem === 'gerada') && salvo !== undefined && salvo !== null && salvo !== '';
   return {
     texto: temSalvo ? String(salvo) : gerado?.texto || '',
     faltas: [...new Set(gerado && (origem === 'gerada' || !temSalvo) ? gerado.faltas || [] : q.faltas?.[modo] || [])],

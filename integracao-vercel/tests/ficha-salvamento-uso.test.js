@@ -74,7 +74,7 @@ function cenario(cpf){
   setToast:t=>toasts.push(t),aba:'cadastro',observacaoPendente:false,setAba:()=>{},irAoPrimeiroErro:()=>{},setTimeout:()=>{},
   // Integração onda 2: conferências e histórico da ficha (EDI-C5 a C8) e sugestões da IA (IA-C4).
   errosDigitacaoFicha,alteracoesFicha,caminhoPlano,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
-  documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],confirmacaoDocumentoRepetido:()=>null,ondeCadastro:()=>'',setModal:()=>{},
+  documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],conferindoCodigo:{current:false},procurarCodigoRepetido:()=>null,mensagemCodigoRepetido:()=>'',confirmacaoDocumentoRepetido:()=>null,ondeCadastro:()=>'',setModal:()=>{},
   iaSugestoes:{current:{}},resumoSugestoesIA,contagemSugestoesIA,getPath:(o,k)=>k.split('.').reduce((a,x)=>a?.[x],o),
  });
  return {ctx,estados,toasts,gravacoes:()=>gravacoes,p,rodar:arg=>vm.runInContext(`(()=>{${trechoSalvar}return salvar(${arg});})()`,ctx)};

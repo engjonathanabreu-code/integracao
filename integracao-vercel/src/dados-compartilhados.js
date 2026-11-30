@@ -1,4 +1,5 @@
 import {numeroDoCodigoMorador} from './codigo-morador.js';
+import {lerCargaMunicipio} from './carga-municipio.js';
 import {COLUNAS_FINANCEIRAS,codificarNumeroFinanceiro,projetarNumeroFinanceiro} from './contrato-financeiro.js';
 import {colecaoDerivada} from './projecoes-derivadas.js';
 import {remapearIdentidades} from './aliases-tipados.js';
@@ -249,38 +250,16 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   }
   scope.conferir();return result;
 }
-// SYNC-C10: pages use OFFSET, so a row added or removed between two pages
-// shifts the next one (a repeated or skipped row). The whole load is repeated
-// when a repetition appears or a count differs from page 0's total.
-const TENTATIVAS_CARGA_MUNICIPIO=3;
+// BD-C2 and SYNC-C10 protections live in carga-municipio.js (shared with the
+// server export of contacts, USO-C5): pages of 500 clients, fallback to the old
+// call (PGRST202), revision/count/repetition checks and up to 3 full retries.
 export async function lerMoradoresMunicipio(municipio) {
   const scope=capturarSessao();
-  // BD-C2: clients also come in pages of 500. Until the database has the new
-  // parameter (PGRST202) the load falls back to every client on page 0.
-  let paginado=true;
-  const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
-  // Pages are separate statements. Each paged one carries revisao_clientes: a
-  // change between pages (which can shift OFFSET without changing the total)
-  // restarts the read (BD-C2). A count mismatch or a repeated row also restarts
-  // it (SYNC-C10). After the last attempt the caller sees CARGA_ALTERADA.
-  const alterada=()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
-  const semRepeticao=(lista,chave)=>new Set(lista.map(chave)).size===lista.length;
-  for(let tentativa=1;;tentativa++){
-    let carga;
-    try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202'||!paginado)throw e;paginado=false;carga=await pagina(0);}
-    scope.conferir();
-    const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
-    const revisada=paginado&&Object.prototype.hasOwnProperty.call(carga,'revisao_clientes');
-    const fim=Math.max(carga.total||0,totalClientes??0);
-    let revisaoMudou=false;
-    for(let inicio=500;inicio<fim;inicio+=500){const next=await pagina(inicio);scope.conferir();if(revisada&&next.revisao_clientes!==carga.revisao_clientes){revisaoMudou=true;break;}if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
-    // A single page is one statement snapshot: rows and totals always agree.
-    const completa=!revisaoMudou&&(totalClientes===null||carga.clientes.length===totalClientes)&&(fim<=500||
-      semRepeticao(carga.clientes,c=>c.id)&&semRepeticao(carga.complementos,e=>e.registro_id)&&
-      (!Number.isSafeInteger(carga.total)||carga.complementos.length===carga.total));
-    if(completa)return carga;
-    if(tentativa>=TENTATIVAS_CARGA_MUNICIPIO)throw alterada();
-  }
+  return lerCargaMunicipio({
+    pagina:(inicio,paginado)=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})}),
+    semParametro:e=>e?.code==='PGRST202',conferir:()=>scope.conferir(),
+    alterada:()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'}),
+  });
 }
 export async function lerResumoMoradores(db) {
   const scope=capturarSessao();scope.conferir();

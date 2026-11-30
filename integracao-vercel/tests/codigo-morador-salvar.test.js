@@ -6,14 +6,14 @@ import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO} from '../src
 import {conciliarEdicoes} from '../src/concorrencia.js';
 import {rascunhoAposSalvar} from '../src/ficha-salvamento.js';
 import {avisoErrosCadastro} from '../src/interface-regras.js';
-import { erroCodigoMorador, resolverCodigoMorador } from '../src/codigo-morador.js';
+import { erroCodigoMorador, resolverCodigoMorador, mensagemCodigoRepetido } from '../src/codigo-morador.js';
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
 import {alteracoesFicha,caminhoPlano} from '../src/ficha-historico.js';
 import { resumoSugestoesIA, contagemSugestoesIA } from '../src/documentos-ia-registro.js';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const start=source.indexOf('  const confirmarCadastro = async () => {',source.indexOf('function PaginaProcesso('));
 const salvar=source.slice(start,source.indexOf('  const aplicarIA =',start));
-function fixture(codigo,permissao=true) {
+function fixture(codigo,permissao=true,opcoes={}) {
  const p={id:'a',codigo:'ITA01_212',numeroCliente:212,municipioId:'m',remessaId:'r',nucleoId:'n',requerente:{nome:'Pessoa',cpf:''},conjuge:{},corequerentes:[],ocupantes:[],endereco:{},enderecoImovel:{},docs:[{id:'doc'}],unidades:[{id:'un'}],extras:{}};
  const rascunho={...structuredClone(p),codigo};
  const db={processos:[p,{id:'b',codigo:'ITA01_213'}]};
@@ -35,7 +35,7 @@ function fixture(codigo,permissao=true) {
  atualizarQualificacao:q=>q.qualificacao,usuario:{nome:'Teste'},setIaPaths:()=>{},setToast:t=>mensagens.push(t),
  // Onda 2 (EDI-C5, C6, C7, C8): conferências e histórico da ficha.
  errosDigitacaoFicha,alteracoesFicha,caminhoPlano,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
- documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],confirmacaoDocumentoRepetido:()=>null,ondeCadastro:()=>'',setModal:()=>{},
+ documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],conferindoCodigo:{current:false},procurarCodigoRepetido:opcoes.procurarCodigoRepetido||(()=>null),mensagemCodigoRepetido,confirmacaoDocumentoRepetido:()=>null,ondeCadastro:(db,o)=>o?.onde||'',setModal:()=>{},
  });
  return {p,rodar:()=>vm.runInContext('(()=>{'+salvar+'return salvar();})()',context),gravacoes:()=>grava,mensagens,confirmar:()=>resolver(),retomadas:()=>retomar,
   falhar:()=>rejeitar(Object.assign(Error('Tempo esgotado'),{retentarConfirmacao:()=>{retomar++;return pendente();}}))};
@@ -67,4 +67,19 @@ test('cadastro não anuncia sucesso no atraso ou timeout e retoma a mesma inten�
  f.confirmar();
  await retry;
  assert.match(f.mensagens[0],/Gravação confirmada/);
+});
+
+test('BD-C3: código já usado em outro cliente no servidor é avisado antes de gravar; sem conferência possível segue o banco',async()=>{
+ const consultas=[];
+ const repetido=fixture('ITA01_300',true,{procurarCodigoRepetido:(atual,codigo)=>{consultas.push([atual.id,codigo]);return Promise.resolve([{id:'c9',financeiroRef:'c9',codigo:'ita01_300',municipioId:'m',onde:'Itapema 01'}]);}});
+ await repetido.rodar();
+ assert.deepEqual(consultas,[['a','ITA01_300']],'confere só o código digitado');
+ assert.equal(repetido.gravacoes(),0);assert.equal(repetido.p.codigo,'ITA01_212');
+ assert.deepEqual(repetido.mensagens,['O código ITA01_300 já é usado por outro cliente neste município (Itapema 01). Escolha outro código.']);
+ const livre=fixture('ITA01_301',true,{procurarCodigoRepetido:()=>Promise.resolve([])});
+ const gravacao=livre.rodar();await new Promise(r=>setTimeout(r,0));livre.confirmar();await gravacao;
+ assert.equal(livre.gravacoes(),1);assert.equal(livre.p.codigo,'ITA01_301');
+ // Sem alteração de código não há consulta.
+ let chamadas=0;const semCodigo=fixture('ITA01_212',true,{procurarCodigoRepetido:()=>{chamadas++;return null;}});
+ const g=semCodigo.rodar();await new Promise(r=>setTimeout(r,0));semCodigo.confirmar();await g;assert.equal(chamadas,0);
 });
