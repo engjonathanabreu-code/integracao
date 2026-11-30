@@ -27,7 +27,7 @@ export default function PlanejamentoMetas({db,ideias=[],usuario,mutar,onAbrir,on
   // O plano novo só existe na janela até Salvar plano; fechar não grava nada (UI-M8).
   const novoPlano=semana=>setIdeia({id:crypto.randomUUID(),titulo:'',observacoes:'',setor,semana_inicio:semana,novo:true});
   const salvarIdeia=converter=>{if(!ideia.titulo.trim()){setToast('Informe o título do plano.');return;}
-    if(converter){const [erro]=errosConversaoPlano(ideia);if(erro){setToast(erro);return;}}
+    if(converter){const [erro]=errosConversaoPlano(ideia,setoresUnicos(db.setoresMeta));if(erro){setToast(erro);return;}}
     if(ideia.novo){const {id,titulo,observacoes,setor:setorPlano,semana_inicio}=ideia;mutar(d=>{criarPlanoPlanejamento(d,{id,titulo:titulo.trim(),semana:semana_inicio,setor:setorPlano},usuario);const m=d.metas.find(x=>x.id===id);if(ideiaPlanejamento(m))m.observacoes=observacoes;return d;},'Plano de planejamento criado',{detalhe:titulo.trim()});setIdeia(null);return;}
     mutar(d=>{const m=d.metas.find(x=>x.id===ideia.id);if(!ideiaPlanejamento(m))return d;Object.assign(m,{titulo:ideia.titulo.trim(),observacoes:ideia.observacoes,setor:ideia.setor,semana_inicio:segundaPlanejamento(ideia.semana_inicio)});if(converter)m.responsaveis=[...ideia.responsaveis];return converter?converterPlanoPlanejamento(d,m.id,usuario):d;},converter?'Plano convertido em meta':'Plano de planejamento editado');setIdeia(null);};
   const excluirPlano=()=>{const {id,titulo}=ideia;setExclusao(null);setIdeia(null);mutar(d=>excluirPlanoPlanejamento(d,id,usuario),'Plano de planejamento excluído',{detalhe:titulo});};

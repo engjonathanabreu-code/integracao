@@ -23,7 +23,7 @@ test('plano convertido com responsável grava a meta e o responsável juntos',()
 
 test('janela do plano exige responsável antes de Converter em meta e só grava ao converter',()=>{
   const fonte=readFileSync(new URL('../src/PlanejamentoMetas.jsx',import.meta.url),'utf8');
-  assert.match(fonte,/if\(converter\)\{const \[erro\]=errosConversaoPlano\(ideia\);if\(erro\)\{setToast\(erro\);return;\}\}/);
+  assert.match(fonte,/if\(converter\)\{const \[erro\]=errosConversaoPlano\(ideia,setoresUnicos\(db\.setoresMeta\)\);if\(erro\)\{setToast\(erro\);return;\}\}/);
   assert.match(fonte,/if\(converter\)m\.responsaveis=\[\.\.\.ideia\.responsaveis\]/);
   assert.match(fonte,/Responsáveis da meta \(obrigatório para converter\)/);
 });

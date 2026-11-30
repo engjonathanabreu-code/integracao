@@ -26,8 +26,12 @@ export function criarIdeiaPlanejamento(db,{id=crypto.randomUUID(),titulo,semana,
 }
 // USO-M11: toda meta precisa de ao menos um responsável. O plano só vira meta
 // depois de escolher quem responde por ela (o formulário de meta já exige o mesmo).
-export function errosConversaoPlano(plano) {
-  return (plano?.responsaveis||[]).length?[]:['Escolha ao menos um responsável antes de converter em meta.'];
+// USO-M10: com setores cadastrados, a meta também precisa de um setor.
+export function errosConversaoPlano(plano,setores=[]) {
+  const erros=[];
+  if(!(plano?.responsaveis||[]).length)erros.push('Escolha ao menos um responsável antes de converter em meta.');
+  if((setores||[]).length&&!plano?.setor)erros.push('Escolha o setor antes de converter em meta.');
+  return erros;
 }
 export function converterIdeiaPlanejamento(db,id,usuario,data=new Date().toISOString()) {
   exigirGestao(usuario);const m=db.metas.find(m=>m.id===id);if(!ideiaPlanejamento(m))return db;
