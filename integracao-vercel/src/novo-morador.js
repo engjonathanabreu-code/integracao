@@ -6,8 +6,8 @@ import {normalizarCodigoMorador} from './codigo-morador.js';
 // cadastros (qualquer remessa ou município, pelo índice completo) têm o mesmo CPF.
 export function conferirNovoMorador({remessaId,prefixoMunicipio,codigoGerado,nome,cpf,confirmaDup,documentoRepetido=0,confirmaDocumentoRepetido=false,conferindoDocumento=false},processos,todos=processos){
   const cpfOk = cpfValido(cpf);
-  const cpfDup = cpfOk && processos.find((p) => p.remessaId === remessaId && so(p.requerente.cpf) === so(cpf));
-  const nomeDup = !cpfDup && nome.trim().length > 3 && processos.find((p) => p.remessaId === remessaId && normalizar(p.requerente.nome) === normalizar(nome));
+  const cpfDup = cpfOk && processos.find((p) => p.remessaId === remessaId && so(p.requerente?.cpf) === so(cpf));
+  const nomeDup = !cpfDup && nome.trim().length > 3 && processos.find((p) => p.remessaId === remessaId && normalizar(p.requerente?.nome) === normalizar(nome));
   const erros = [];
   if (!remessaId) erros.push("Escolha a remessa");
   if (!prefixoMunicipio) erros.push("Cadastre o prefixo em Editar município antes de adicionar um morador");

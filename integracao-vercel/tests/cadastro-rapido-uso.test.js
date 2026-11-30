@@ -34,7 +34,7 @@ test('USO-C9: Concluir e cadastrar outro grava uma vez e reabre o Novo morador n
   assert.deepEqual(c.rotas, [], 'continua na tela de digitação');
   assert.equal(c.fechou(), 0);
   assert.equal(c.modais.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(c.modais[0])), { tipo: 'morador', municipio: { id: 'm', nome: 'Itá' }, remessaId: 'r1', nucleoId: '', chave: 'cad_1' });
+  assert.deepEqual(JSON.parse(JSON.stringify(c.modais[0])), { tipo: 'morador', municipio: { id: 'm', nome: 'Itá' }, remessaId: 'r1', chave: 'cad_1' });
   // Integração onda 2: o aviso segue a regra do SYNC-C5 (guardado no aparelho até o servidor confirmar).
   assert.match(c.avisos[0], /^ITA01_002 guardado neste aparelho; enviando ao servidor\. Digite o próximo cliente\.$/);
   c.salvar(novo('p2'), { proximo: true });

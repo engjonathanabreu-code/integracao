@@ -56,7 +56,7 @@ function parseNum(v) {
 
 const ehPJ = (x) => x?.tipoPessoa === "juridica";
 
-const temConjuge = (p) => !ehPJ(p.requerente) && COM_CONJUGE.includes(p.requerente.estadoCivil);
+const temConjuge = (p) => !ehPJ(p.requerente) && COM_CONJUGE.includes(p.requerente?.estadoCivil);
 
 function cnpjValido(v) {
   const c = so(v);
@@ -66,7 +66,7 @@ function cnpjValido(v) {
   return c.endsWith(`${d1}${d2}`);
 }
 
-const documentoValido = (x) => (ehPJ(x) ? cnpjValido(x.cnpj) : (cpfDispensado(x) || cpfValido(x.cpf)));
+const documentoValido = (x) => (ehPJ(x) ? cnpjValido(x.cnpj) : (cpfDispensado(x) || cpfValido(x?.cpf)));
 
 const docBloqueado = (d) => !!d?.regras?.some((r) => r.gravidade === "bloqueia" && r.resultado === "nao_atende");
 
@@ -82,6 +82,7 @@ function docStatusTexto(p, tipo) {
 }
 
 function faltantesPessoa(x, ehRequerente) {
+  x = x || {}; // COD-C10: cadastro antigo sem o bloco da pessoa
   const f = [];
   if (ehPJ(x)) {
     if (!x.nome) f.push("razão social");
@@ -127,14 +128,14 @@ function acharDuplicado(db, p) {
   if(!index){
     index={cpf:new Map(),nome:new Map(),ordem:new Map()};
     db.processos.forEach((o,i)=>{index.ordem.set(o.id,i);if(!ativo(o)||o._resumo)return;
-      for(const [tipo,valor] of [['cpf',so(o.requerente.cpf)],['nome',normalizar(o.requerente.nome)]]){
+      for(const [tipo,valor] of [['cpf',so(o.requerente?.cpf)],['nome',normalizar(o.requerente?.nome)]]){
         if(!valor||(tipo==='cpf'&&valor.length!==11))continue;
         const key=JSON.stringify([o.remessaId,valor]),list=index[tipo].get(key)||[];
         list.push(o);index[tipo].set(key,list);
       }
     });duplicadosIndex.set(db.processos,index);
   }
-  const cpf=so(p.requerente.cpf),nome=normalizar(p.requerente.nome);
+  const cpf=so(p.requerente?.cpf),nome=normalizar(p.requerente?.nome);
   const c=cpf.length===11?index.cpf.get(JSON.stringify([p.remessaId,cpf]))?.find(o=>o.id!==p.id):null;
   const n=nome?index.nome.get(JSON.stringify([p.remessaId,nome]))?.find(o=>o.id!==p.id):null;
   const o=c&&(!n||index.ordem.get(c.id)<=index.ordem.get(n.id))?c:n;
@@ -182,7 +183,7 @@ function requisitosPadrao(etapaId, p, ctx) {
   const marcador = (id, label, ajuda) => R.push({ id, label, ok: true, tipo: "marcador", marcado: !!(p.checks || {})[id], opcional: true, ajuda });
   switch (etapaId) {
     case "mobilizacao": {
-      const temTelefone = so(p.requerente.telefone).length >= 10;
+      const temTelefone = so(p.requerente?.telefone).length >= 10;
       manual("apresentacao", "Participou da apresentação da REURB");
       manual("docsEntregues", "Entregou documentos");
       manual("contatoValido", "Entregou contato válido e testado", temTelefone ? {} : { bloqueado: "Cadastre o telefone antes de marcar" });
