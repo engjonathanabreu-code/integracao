@@ -6,6 +6,7 @@ import {validarVinculoMoradoresDoEnvio,responsaveisIndisponiveis,semResponsaveis
 import {provarMetasNoServidor,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {ajustarComparacaoFinanceira} from './contrato-financeiro.js';
 import {revisaoDeRecusa,classificarFalha,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
+import {releituraAntecipada} from './estado-sincronizacao.js';
 export {motivoEspera} from './estado-sincronizacao.js';
 import {edicaoDerivada,preservarDerivadasFixadas} from './projecoes-derivadas.js';
 import {abrirFilaIntencoes,processarIntencao,lerIntencaoExistente,reconciliarIntencaoMetas,recusadoComReciboConsultavel,checksumIntencao} from './fila-intencoes.js';
@@ -380,9 +381,21 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  // the 120 s tick. Only transient/session items; review stays untouched.
  async function retomarTransitorias(motivo='manual'){
   await corrente.catch(()=>{});conferir();
+  // PEND-04: focus and reconnection also bring forward the read-back of
+  // writes that already have a receipt. The periodic tick does not.
+  const leituras=['online','foco'].includes(motivo)?await fila.anteciparReleituras(conta):0;conferir();
   const total=await fila.retomarTransitorias(conta);conferir();
+  if(total||leituras){await atualizar();sinalizar();}
+  return {motivo,total,leituras};
+ }
+ // PEND-04: realtime notice of `grupo` (null = any). Notices are frequent, so
+ // the list in memory is checked first and the queue is not opened for nothing.
+ async function anteciparReleituras(grupo=null){
+  await corrente.catch(()=>{});conferir();
+  if(!items.some(i=>releituraAntecipada(i,Date.now(),grupo)!==null))return 0;
+  const total=await fila.anteciparReleituras(conta,{grupo});conferir();
   if(total){await atualizar();sinalizar();}
-  return {motivo,total};
+  return total;
  }
  async function retomarAutomaticas({id=null}={}){
   await corrente.catch(()=>{});conferir();await atualizar();
@@ -402,5 +415,5 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const salvo=await fila.exportar(conta),ids=new Set(salvo.intencoes.map(i=>i.id));
   return {...salvo,naoPersistidas:emCurso.filter(i=>!ids.has(i.id))};
  }
- return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,retomarAutomaticas,retomarTransitorias,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
+ return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
 }

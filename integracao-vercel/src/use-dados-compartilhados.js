@@ -266,7 +266,11 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     return !!ok;
   };
   const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo&&!(Date.now()-(enviosProprios.current.get(grupo)||0)<JANELA_PROPRIA_MS)){alheios.current.add(grupo);contadorAlheios.current++;}if(grupo==='clientes'||!grupo){invalidarIndiceClientes();if(!(grupo&&Array.isArray(registros)))municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
-  const iniciarTempoReal=()=>{vivo.current?.fechar();vivo.current=conectarTempoReal({url:configERP.url,chave:configERP.chave,token:tokenTempoReal,alterou:avisar,estado:estadoDoTempoReal});};
+  // PEND-04: a realtime notice of a group (or a realtime reconnection, null)
+  // brings forward the read-back of this device's writes to that group that
+  // already have a receipt. Only the read is repeated; nothing is sent again.
+  const conferirGravadas=grupo=>{const d=diario.current,gen=generation.current;if(!usarDiario||typeof d?.anteciparReleituras!=='function')return;d.anteciparReleituras(grupo).then(total=>{if(total&&gen===generation.current&&actor.current&&temSessao()&&temConexao())return flush();}).catch(()=>{});};
+  const iniciarTempoReal=()=>{vivo.current?.fechar();vivo.current=conectarTempoReal({url:configERP.url,chave:configERP.chave,token:tokenTempoReal,alterou:(grupo,registros)=>{avisar(grupo,registros);conferirGravadas(grupo);},estado:estadoDoTempoReal});};
   const conciliar=async(escolhas={})=>{
     const gen=generation.current,anterior=server.current;
     const base=await carregarBase(current.current);

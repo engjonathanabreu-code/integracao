@@ -10,6 +10,7 @@ const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=
 import {remapearIdentidades} from './aliases-tipados.js';
 import {VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
 import {validarReciboOperacoes} from './recibo-operacoes.js';
+import {leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada} from './estado-sincronizacao.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
@@ -385,6 +386,9 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // Other non-review categories (read-back, storage, unproven conflict) keep
   // the previous bounded automatic attempts.
   if(['permissao','validacao','registro_indisponivel'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
+  // PEND-04: a divergent read-back of a write that has a receipt is never
+  // parked: long wait (up to 30 min, then every 6 h), only the read is repeated.
+  if(leituraDivergenteComRecibo(atual))atual.proximaTentativa=agora()+atrasoReleituraDivergente(atual.falhas,aleatorio);
   // Review without a proven refusal: the same request can still be resumed by
   // the user (with the receipt lookup first); automatic resumption skips it.
   if(atual.repeticoesEnvio>=LIMITE_ERRO_SERVIDOR_REPETIDO&&agora()-atual.repeticoesDesde>=JANELA_ERRO_SERVIDOR_REPETIDO_MS&&!atual.recibo){atual.estado='bloqueado_validacao';atual.erro={...atual.erro,categoria:'validacao',rejeicaoConfirmada:false,repetida:true};atual.proximaTentativa=Number.MAX_SAFE_INTEGER;}
@@ -453,6 +457,22 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     const piso=i.erro?.categoria==='sessao'?tempo:Math.max(tempo,(i.falhouEm||0)+PISO_RETOMADA_MS);
     if(piso>=i.proximaTentativa)continue;
     i.estado=estadoRetomado(i);i.proximaTentativa=piso;i.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(i));total++;
+   }
+   return total;
+  });
+ }
+ // PEND-04: a realtime notice of a group this request wrote to (`grupo`), focus
+ // or reconnection (no group) brings forward the next comparison of a write that
+ // already has a receipt. Reads only; payload, receipt and counters are kept.
+ async function anteciparReleituras(conta,{grupo=null}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const tempo=agora();let total=0;
+   for(const i of await requisicao(s.intencoes.index('conta').getAll(conta))){
+    const quando=releituraAntecipada(i,tempo,grupo);
+    if(quando===null)continue;
+    i.proximaTentativa=quando;i.atualizadoEm=tempo;
     await requisicao(s.intencoes.put(i));total++;
    }
    return total;
@@ -543,7 +563,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

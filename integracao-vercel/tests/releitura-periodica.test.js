@@ -54,7 +54,8 @@ test('SYNC-M5: o tick e o foco consultam a regra; avisos do tempo real, reconex�
  assert.match(fonte,/retomarEEnviar\('tick'\)\.finally\(\(\)=>\{if\(!releituraDispensada\(\)\)refresh\(\);\}\)/);
  assert.match(fonte,/retomarEEnviar\('foco'\);if\(!releituraDispensada\(\)\)avisar\(null\);/);
  // A retomada da fila continua em todo tick/foco (C5), independentemente da releitura.
- assert.match(fonte,/alterou:avisar,estado:estadoDoTempoReal/);
+ // PEND-04: o aviso do tempo real segue direto para avisar e também antecipa a conferência das gravações com recibo.
+ assert.match(fonte,/alterou:\(grupo,registros\)=>\{avisar\(grupo,registros\);conferirGravadas\(grupo\);\},estado:estadoDoTempoReal/);
  assert.match(fonte,/void verificar\.then\(\(\)=>retomar\('online'\)\)[^\n]*\n\s*avisar\(null\);/);
  assert.match(fonte,/if\(completa&&!emCache\)\{baseCompletaEm\.current=Date\.now\(\);completaIniciadaEm\.current=iniciadaEm;/);
 });
