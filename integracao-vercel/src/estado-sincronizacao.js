@@ -51,6 +51,10 @@ export const itemAtrasado=i=>!terminal(i)&&!requerRevisaoFila(i)&&(i.falhas||0)>
 // Before phase tracking, a receipt failure could be mistaken for rejection.
 // A previously sent entry without proof remains uncertain, including old queues.
 export const revisaoDeRecusa=i=>['bloqueado_conflito','bloqueado_validacao'].includes(i.estado)&&i.erro?.rejeicaoConfirmada!==false&&i.erro?.categoria!=='sessao'&&!(i.enviadoEm&&i.erro&&!Object.hasOwn(i.erro,'rejeicaoConfirmada'));
+// PEND-07: the only bloqueado_validacao without an error is a protocol-1 draft
+// imported as rejected (fila-intencoes, `legado.rejeitada`); its old message
+// was not carried over. Derived, so the stored entry keeps its format.
+export const legadoRecusadoSemErro=i=>i?.estado==='bloqueado_validacao'&&!i.erro;
 // C1/C5: a transient or session failure without a server refusal may become
 // eligible again. Old clients stored 401 as a "confirmed" rejection; a session
 // failure is never a business refusal. Leases, receipts and payloads are kept.
@@ -175,6 +179,7 @@ export function marcarConflitoRepreparado(i){i.estado='pendente_local';i.fase='p
 export const podeRetomarLeituraAutomaticamente=(i,agora)=>podeRetomarReleitura(i,agora)||podeRetomarReleituraDivergentePorVersao(i,agora);
 export function orientacaoPendencia(i){
  if(pausaDeVersao(i))return 'O servidor e este aparelho estão em versões diferentes do sistema (uma coluna ou função ainda não existe de um dos lados). Esta alteração não foi recusada: continua guardada neste aparelho e será enviada sozinha depois da atualização. Nenhuma ação é necessária.';
+ if(legadoRecusadoSemErro(i))return 'Este rascunho antigo foi recusado pelo servidor antes da atualização do sistema, e o motivo da recusa não foi guardado. Ele não será reenviado sozinho: revise esta alteração para enviá-la de novo ou descarte-a. O original continua preservado.';
  if(i.erro?.repetida)return 'O servidor devolveu o mesmo erro interno várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e não foi confirmada. Tente retomar mais tarde; se o erro persistir, informe o suporte antes de descartar.';
  if(i.erro?.codigo==='CLIENTE_SEM_VINCULO_CANONICO')return 'Este cadastro não tem vínculo confirmado no servidor. A alteração não foi enviada nesta tentativa e continua neste aparelho. Confira o cadastro com a equipe autorizada antes de retomar; não crie outra ficha.';
  if(i.erro?.codigo==='CADASTRO_LOCAL_SEM_VINCULO')return 'Este registro foi criado só neste aparelho e ainda não tem identidade no banco compartilhado. Nada foi enviado; o original continua preservado para revisão.';

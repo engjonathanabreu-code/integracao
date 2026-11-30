@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {processarIntencao} from '../src/fila-intencoes.js';
-import {classificarFalha,requerRevisaoFila,revisaoDeRecusa,orientacaoPendencia,atrasoFalhaVersao} from '../src/estado-sincronizacao.js';
+import {classificarFalha,requerRevisaoFila,revisaoDeRecusa,orientacaoPendencia,atrasoFalhaVersao,legadoRecusadoSemErro} from '../src/estado-sincronizacao.js';
 import {resumoDiagnostico,diagnosticoOperacao,VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 import {avisoAguardandoEnvio} from '../src/aviso-aguardando-envio.js';
 import {CONTA,uuid,novaFila,enfileirarMeta,erroCom} from './apoio-sync-fila.js';
@@ -275,4 +275,32 @@ test('diagnóstico — apelidos são únicos e não repetem classe de SQLSTATE; 
  const relato=bruto=>resumoDiagnostico([{estado:'bloqueado_validacao',original:{modulo:'processos'},erro:{codigo:bruto}}])[0].codigo;
  for(const bruto of ['Um código privado','constructor','toString','InvalidJWT','PGRST20X'])assert.equal(relato(bruto),'OUTRO');
  for(const bruto of ['23514','P0001','PT409','42703','TRANSPORTE','LEITURA_DIVERGENTE'])assert.equal(relato(bruto),bruto,'códigos já aceitos não mudam');
+});
+
+test('rascunho antigo recusado sem erro guardado: código próprio (LEGAD) e texto que não promete nova tentativa',()=>{
+ // Único caminho: importação do protocolo 1 marcada como rejeitada (fila-intencoes, `legado.rejeitada`).
+ const legado={id:uuid(1),pedido:uuid(1),estado:'bloqueado_validacao',tentativas:0,proximaTentativa:0,payload:[operacao(uuid(1))],preparado:{antes:{},depois:{}},original:{modulo:'metas',intencao:{edicoes:[]}}};
+ assert.equal(legadoRecusadoSemErro(legado),true);
+ assert.deepEqual(resumoDiagnostico([legado]),[{estado:'bloqueado_validacao',modulo:'metas',codigo:'LEGAD',quantidade:1}]);
+ assert.equal(diagnosticoOperacao(legado,0,[legado]).codigo,'LEGAD');
+ const texto=orientacaoPendencia(legado);
+ assert.match(texto,/rascunho antigo/i);assert.match(texto,/não será reenviado/);assert.match(texto,/descarte/);
+ assert.doesNotMatch(texto,/tentadas novamente/,'o texto antigo prometia nova tentativa, o que é falso para este item');
+ // Item comum sem erro continua SEM_ERRO e com o texto de espera.
+ const pendente={...legado,estado:'pendente_local',payload:undefined};
+ assert.equal(legadoRecusadoSemErro(pendente),false);
+ assert.equal(resumoDiagnostico([pendente])[0].codigo,'SEM_ERRO');
+ assert.match(orientacaoPendencia(pendente),/tentadas novamente/);
+ assert.equal(legadoRecusadoSemErro({...legado,erro:{codigo:'P0001'}}),false);
+});
+
+test('a migração do protocolo 1 marcada como rejeitada é relatada como LEGAD desde a criação',async()=>{
+ const {fila,ler}=novaFila();
+ const id=crypto.randomUUID(),metaId=uuid(40);
+ await fila.enfileirar({conta:CONTA,id,unidade:JSON.stringify(['metas',metaId]),modulo:'metas',operacoes:[operacao(metaId)],base:{},intencao:{edicoes:[],arquivos:{}},legado:{before:{},after:{},rejeitada:true}});
+ const item=ler(id);
+ assert.equal(item.estado,'bloqueado_validacao');assert.equal(item.erro,undefined,'o formato gravado não muda');
+ assert.equal(resumoDiagnostico([item])[0].codigo,'LEGAD');
+ assert.equal(await fila.reservar(CONTA,{dono:'consumidor-teste'}),null,'continua fora de qualquer tentativa automática');
+ await fila.fechar();
 });
