@@ -60,6 +60,7 @@ import MetasVendas from './MetasVendas.jsx';
 import EstrategiasAgentes from './EstrategiasAgentes.jsx';
 import { catalogoDevolutivas } from "./devolutivas-catalogo.js";
 import { avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
+import { SELETOR_FOCAVEL, focoInicialJanela, destinoTabJanela } from "./foco-janela.js";
 import { podeUsarAgentes } from "./permissoes.js";
 import * as documentoPdf from "./documento-pdf.js";
 import * as documentoDocx from "./documento-docx.js";
@@ -1862,6 +1863,7 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 @media (max-width:640px){.rb .toast-fechar{min-width:44px;min-height:44px;margin:-11px 0}}
 .rb .modal-fundo{position:fixed;inset:0;background:rgba(16,42,42,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
 .rb .modal{width:100%;max-height:92vh;overflow-y:auto;background:var(--card);border-radius:18px;padding:22px;box-shadow:0 24px 70px rgba(15,95,91,.25)}
+.rb .modal:focus{outline:none}
 .rb .modal-rodape{position:sticky;bottom:-22px;z-index:2;margin:0 -22px -22px;padding:12px 22px 16px;background:var(--card);border-top:1px solid var(--line2);border-radius:0 0 18px 18px}
 .rb .girando{animation:girar 1s linear infinite}
 .rb .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
@@ -2379,13 +2381,27 @@ function estadoEdicaoAtual() {
 
 function Modal({ titulo, children, onFechar, largura = 480, rodape }) {
   const ref = useRef(null);
-  useEffect(() => { const el = ref.current?.querySelector("input,select,textarea,button"); el?.focus(); }, []);
+  // UI-M12: o foco começa no primeiro campo (não no X), o Tab fica preso na
+  // janela e, ao fechar, volta para onde estava antes de abrir.
+  const focaveis = () => [...(ref.current?.querySelectorAll(SELETOR_FOCAVEL) || [])].filter(el => !el.closest("[hidden]") && el.getClientRects?.().length !== 0);
+  useEffect(() => {
+    const anterior = document.activeElement;
+    const toque = window.matchMedia?.("(pointer: coarse)").matches;
+    if (!ref.current?.contains(document.activeElement)) (focoInicialJanela(focaveis(), { toque }) || ref.current)?.focus({ preventScroll: toque });
+    return () => { if (anterior?.isConnected) anterior.focus?.({ preventScroll: true }); };
+  }, []);
+  const teclado = (e) => {
+    // Janela aberta por cima de outra: só a de cima responde ao teclado.
+    if (e.target.closest?.(".modal-fundo") && e.target.closest(".modal-fundo") !== e.currentTarget) return;
+    if (e.key === "Escape") onFechar();
+    else if (e.key === "Tab") { const destino = destinoTabJanela(focaveis(), document.activeElement, e.shiftKey); if (destino) { e.preventDefault(); destino.focus(); } }
+  };
   return (
-    <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={(e) => { if (e.key === "Escape") onFechar(); }}>
-      <div className="modal" style={{ maxWidth: largura }} ref={ref}>
+    <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={teclado}>
+      <div className="modal" style={{ maxWidth: largura }} ref={ref} tabIndex={-1}>
         <div className="flex items-start justify-between gap-2" style={{ marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 20 }}>{titulo}</h2>
-          <button className="btn-icone" onClick={onFechar} aria-label="Fechar"><X size={16} /></button>
+          <button className="btn-icone" onClick={onFechar} aria-label="Fechar" data-fechar-janela><X size={16} /></button>
         </div>
         {children}
         {rodape && <div className="flex flex-wrap justify-end gap-2 modal-rodape" style={{ marginTop: 18 }}>{rodape}</div>}

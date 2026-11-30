@@ -7,7 +7,8 @@ import './planejamento-metas.css';
 import {confirmacaoExclusaoPlano} from './interface-regras-onda2.js';
 import {useArrastePlanejamento} from './use-arraste-planejamento.js';
 import {lerDensidade,guardarDensidade,limitarZoom,armazenamentoDensidade} from './planejamento-densidade.js';
-const tecladoModal=(e,fechar)=>{if(e.key==="Escape"){e.stopPropagation();fechar();}else if(e.key==="Tab"){const nodes=[...e.currentTarget.querySelectorAll("input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)")];const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};
+import {SELETOR_FOCAVEL,destinoTabJanela} from './foco-janela.js';
+const tecladoModal=(e,fechar)=>{if(e.key==="Escape"){e.stopPropagation();fechar();}else if(e.key==="Tab"){const destino=destinoTabJanela([...e.currentTarget.querySelectorAll(SELETOR_FOCAVEL)],document.activeElement,e.shiftKey);if(destino){e.preventDefault();destino.focus();}}};
 const rotulo=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'short'});
 export default function PlanejamentoMetas({db,ideias=[],usuario,mutar,onAbrir,onNova,setToast,registrarHistorico,ModalConfirmar}) {
   const [inicio,setInicio]=useState(segundaPlanejamento),[horizonte,setHorizonte]=useState(4),[busca,setBusca]=useState(''),[setor,setSetor]=useState(''),[pessoa,setPessoa]=useState(''),[status,setStatus]=useState(''),[compacto,setCompacto]=useState(false),[ideia,setIdeia]=useState(null),[mostrarEncerradas,setMostrarEncerradas]=useState(false);
