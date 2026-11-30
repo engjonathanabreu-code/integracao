@@ -2630,11 +2630,10 @@ function ModalNucleo({ db, municipio, inicial, remessaPadrao, perm, onSalvar, on
   );
 }
 
-function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onSalvar, onFechar, onAdicionarUnidade }) {
+function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFechar, onAdicionarUnidade }) {
   const remessas = db.remessas.filter((r) => r.municipioId === municipio.id).sort((a, b) => a.numero - b.numero);
   const [passo, setPasso] = useState(1);
   const [remessaId, setRemessaId] = useState(remessaPadrao || remessas[0]?.id || "");
-  const [nucleoId, setNucleoId] = useState("");
   const [nome, setNome] = useState("");
   const [telefone, setTelefone] = useState("");
   const [cpf, setCpf] = useState("");
@@ -2688,7 +2687,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
   const avancar = () => {
     const semContato = alertaSemContatoMorador(telefone);
     if (semContato && !window.confirm(semContato)) return;
-    const np = montarMorador(db, municipio.id, { remessaId, nucleoId: acessoCRM(usuario).comercial ? "" : nucleoId, nome, telefone, cpf, qtdUnidades });
+    const np = montarMorador(db, municipio.id, { remessaId, nome, telefone, cpf, qtdUnidades }); // nasce sem núcleo; ele é escolhido depois, na ficha
     np.id = idMorador.current;
     definirRascunho(np);
     setPasso(2);
@@ -2804,7 +2803,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
           </div>
           <div>
             <label className="rot" htmlFor="mrem">Remessa</label>
-            <select id="mrem" className="inp" value={remessaId} onChange={(e) => { setRemessaId(e.target.value); setConfirmaDup(false); const n = nucleoDe(db, nucleoId); if (n && n.remessaId && n.remessaId !== e.target.value) setNucleoId(""); }}>
+            <select id="mrem" className="inp" value={remessaId} onChange={(e) => { setRemessaId(e.target.value); setConfirmaDup(false); }}>
               {remessas.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
             </select>
           </div>
@@ -3026,14 +3025,12 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     // O código foi calculado quando o formulário abriu: refaz a conta agora e de novo dentro da gravação.
     const recodificar = (base) => { const r = codigoMoradorAoGravar(np, (base._baseArquivo || base).processos || [], (n) => codigoCliente(base, np.remessaId, n)); if (r.mudou) { np.codigo = r.codigo; np.numeroCliente = r.numeroCliente; } return r.mudou; };
     const codigoPrevisto = np.codigo, renumerado = recodificar(db);
-    const nuc = nucleoDe(db, np.nucleoId);
-    const vincular = nuc && !nuc.remessaId;
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
-    mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); if (vincular) d.nucleos.find((n) => n.id === nuc.id).remessaId = np.remessaId; return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, nucleoId: np.nucleoId || undefined, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}${nuc ? `, ${nuc.codigo}` : ", sem núcleo"}${vincular ? `. ${nuc.codigo} vinculado à ${nomeR}` : ""}${textoDocs}` });
+    mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoDocs}` });
     const aviso = renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "";
     // The record is queued on this device; the sync bar reports the server confirmation (SYNC-C5).
-    if (info.proximo) { setModal({ tipo: "morador", municipio, remessaId: np.remessaId, nucleoId: np.nucleoId || "", chave: uid("cad") }); setToast(`${aviso}${np.codigo} guardado neste aparelho; enviando ao servidor. Digite o próximo cliente.`); return; }
+    if (info.proximo) { setModal({ tipo: "morador", municipio, remessaId: np.remessaId, chave: uid("cad") }); setToast(`${aviso}${np.codigo} guardado neste aparelho; enviando ao servidor. Digite o próximo cliente.`); return; }
     fechar(); ir({ pag: "processo", id: np.id, continuar: true });
     setToast(aviso + (info.docs ? `${np.codigo} guardado neste aparelho, com ${info.campos} campos preenchidos pela IA; enviando ao servidor. Continue preenchendo: a ficha é salva sozinha.` : `${np.codigo} guardado neste aparelho; enviando ao servidor. Continue preenchendo: a ficha é salva sozinha.`));
   };
@@ -3053,7 +3050,7 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     : modal.tipo === "remessa" ? <ModalRemessa db={db} municipio={modal.municipio} inicial={modal.inicial} onSalvar={salvarRemessa(modal.municipio, modal.inicial)} onFechar={fechar} />
     : modal.tipo === "criterio" ? <Modal titulo={`Critério REURB-S — ${modal.municipio.nome}`} largura={900} onFechar={fechar}><AbaRegrasMunicipio db={db} municipio={modal.municipio} usuario={usuario} mutar={mutar} setToast={setToast} abaInicial="criterio" /></Modal>
     : modal.tipo === "nucleo" ? <ModalNucleo db={db} municipio={modal.municipio} inicial={modal.inicial} remessaPadrao={modal.remessaId} perm={perm} onSalvar={salvarNucleo(modal.municipio, modal.inicial)} onFechar={fechar} />
-    : modal.tipo === "morador" ? <ModalMorador key={modal.chave || "morador"} db={db} usuario={usuario} municipio={modal.municipio} remessaPadrao={modal.remessaId} nucleoPadrao={modal.nucleoId} onSalvar={salvarMorador(modal.municipio)} onFechar={fechar} onAdicionarUnidade={adicionarUnidade} />
+    : modal.tipo === "morador" ? <ModalMorador key={modal.chave || "morador"} db={db} usuario={usuario} municipio={modal.municipio} remessaPadrao={modal.remessaId} onSalvar={salvarMorador(modal.municipio)} onFechar={fechar} onAdicionarUnidade={adicionarUnidade} />
     : modal.tipo === "vincular" ? <ModalVincular db={db} nucleo={modal.nucleo} onSalvar={vincular(modal.nucleo)} onFechar={fechar} />
     : modal.tipo === "trazer" ? <ModalTrazer db={db} remessa={modal.remessa} onSalvar={(nuc) => vincular(nuc)(modal.remessa.id)} onFechar={fechar} />
     : null;

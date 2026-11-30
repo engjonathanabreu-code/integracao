@@ -98,9 +98,10 @@ test('dois cadastros na mesma remessa de envio: a gravação confere o estado ma
   assert.deepEqual(codigos, ['ITA01_001', 'ITA01_002', 'ITA01_003', 'ITA01_004']);
   assert.equal(new Set(codigos).size, codigos.length);
 });
-test('núcleo sem remessa é vinculado à remessa do morador', () => {
+test('COD-C9: o novo morador nasce sem núcleo e não mexe na remessa dos núcleos', () => {
   const c = cenario({ nucleos: [{ id: 'nu', codigo: 'NUI01', remessaId: '' }] });
-  c.salvar(novo({ nucleoId: 'nu' }), {});
-  assert.equal(c.estado.nucleos[0].remessaId, 'r1');
-  assert.match(c.registros[0].log.detalhe, /NUI01 vinculado à Remessa 01/);
+  c.salvar(novo(), {});
+  assert.equal(c.estado.nucleos[0].remessaId, '');
+  assert.match(c.registros[0].log.detalhe, /^ITA01_003 em Remessa 01, sem núcleo/);
+  assert.equal(c.registros[0].log.nucleoId, undefined);
 });
