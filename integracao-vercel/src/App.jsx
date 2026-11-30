@@ -3820,7 +3820,7 @@ function AbaRegrasMunicipio({ db, municipio, usuario, mutar, setToast, abaInicia
   const enviarModelo = async (arq) => {
     setErroArquivo("");
     if (!arq) return;
-    if (arq.size > MAX_ARQUIVO) { setErroArquivo("O arquivo passa de 3 MB. Reduza as imagens do modelo."); return; }
+    if (arq.size > MAX_ARQUIVO) { setErroArquivo(`O arquivo passa de ${MAX_ARQUIVO / 1024 / 1024} MB. Reduza as imagens do modelo.`); return; }
     try {
       let html = "";
       if (/\.docx$/i.test(arq.name)) {
@@ -3905,7 +3905,7 @@ function AbaRegrasMunicipio({ db, municipio, usuario, mutar, setToast, abaInicia
             ) : <p className="ajuda" style={{ margin: 0 }}>Este município usa o modelo geral.</p>}
             {pode && (
               <div style={{ marginTop: 12 }}>
-                <label className="rot" htmlFor="prfmun">Enviar modelo (.docx, .html ou .txt, até 3 MB)</label>
+                <label className="rot" htmlFor="prfmun">Enviar modelo (.docx, .html ou .txt, até {MAX_ARQUIVO / 1024 / 1024} MB)</label>
                 <input id="prfmun" type="file" className="inp" accept=".docx,.html,.htm,.txt" onChange={(e) => enviarModelo(e.target.files?.[0])} />
                 {erroArquivo && <div className="msg-erro">{erroArquivo}</div>}
               </div>
