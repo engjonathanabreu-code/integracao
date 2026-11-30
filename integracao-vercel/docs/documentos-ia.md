@@ -10,6 +10,13 @@ campo, devolutivas e agentes continuam no contrato e modelo global anteriores.
 - Sem override documental, permanece `OPENAI_MODEL` ou `gpt-6-astra`.
 - Para usar Sol em ambas as etapas, configure `OPENAI_DOCUMENT_MODEL=gpt-6.1-sol`.
   Não é necessário alterar `OPENAI_MODEL` nem criar o override de OCR.
+- O padrão `gpt-6-astra` fica só em `MODELO_PADRAO_IA` (`server/openai.js`) e vale
+  para todas as finalidades (devolutivas, ofícios, agentes e documentos) quando
+  `OPENAI_MODEL` não está definida (IA-M12). Para saber o modelo em produção,
+  confira `OPENAI_MODEL` e `OPENAI_DOCUMENT_MODEL` nas variáveis da Vercel; o
+  modelo que de fato respondeu aparece no campo `model` dos registros de consumo.
+- Pendente: antes de trocar o modelo (padrão ou variável), rodar o conjunto de
+  avaliação com documentos reais anonimizados, que ainda não existe (IA-C12).
 - Uma alteração na Vercel só vale para o deployment que incorporar o código e
   essa configuração. Não há chave de API ou escolha livre de modelo no browser.
 

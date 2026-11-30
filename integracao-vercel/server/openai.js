@@ -3,8 +3,12 @@ import {VERSAO_DOCUMENTOS_CLIENTE} from '../src/documentos-ia-versao.js';
 export class ErroIA extends Error {constructor(message,status=503){super(message);this.status=status;}}
 
 // A versão do contrato/prompt documental que compõe o cache vem de src/documentos-ia-versao.js (IA-C10).
+// IA-M12: modelo padrão num único lugar. Para trocar em produção use OPENAI_MODEL na Vercel;
+// a troca do padrão no código exige testar antes com o conjunto de avaliação (docs/documentos-ia.md).
+export const MODELO_PADRAO_IA='gpt-6-astra';
+export const modeloIA=()=>process.env.OPENAI_MODEL?.trim()||MODELO_PADRAO_IA;
 export function configuracaoDocumentosIA(){
- const model=process.env.OPENAI_DOCUMENT_MODEL?.trim()||process.env.OPENAI_MODEL?.trim()||'gpt-6-astra';
+ const model=process.env.OPENAI_DOCUMENT_MODEL?.trim()||modeloIA();
  return {model,ocr_model:process.env.OPENAI_DOCUMENT_OCR_MODEL?.trim()||model,version:VERSAO_DOCUMENTOS_CLIENTE};
 }
 
@@ -92,7 +96,7 @@ export async function chamarOpenAI({messages,system='',max_tokens=4000,formato=n
  const documental=purpose==='documentos_cliente';
  if(documental&&stage!=='analise'&&stage!=='ocr')throw new ErroIA('Etapa de análise documental inválida.',400);
  const configuracao=documental?configuracaoDocumentosIA():null;
- const model=documental?(stage==='ocr'?configuracao.ocr_model:configuracao.model):(process.env.OPENAI_MODEL?.trim()||'gpt-6-astra');
+ const model=documental?(stage==='ocr'?configuracao.ocr_model:configuracao.model):modeloIA();
  const tentativas=[];
  const registrar=(status,usage,modeloResposta)=>{
   if(!documental)return;
