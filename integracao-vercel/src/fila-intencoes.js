@@ -301,7 +301,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
  const registrarRecibo=(item,recibo)=>{
   if(!recibo||typeof recibo!=='object'||Array.isArray(recibo))throw erro('Recibo inválido.','RECIBO_INVALIDO');
   validarReciboOperacoes(recibo,item.payload,item.pedido);
-  return alterarReserva(item,atual=>{atual.fase='releitura';atual.recibo=structuredClone(recibo);atual.estado='confirmado_aguardando_leitura';atual.confirmadoEm=agora();atual.proximaTentativa=0;});
+  return alterarReserva(item,atual=>{atual.fase='releitura';atual.recibo=structuredClone(recibo);atual.estado='confirmado_aguardando_leitura';atual.confirmadoEm=agora();atual.proximaTentativa=0;atual.divergencias=0;});
  };
  const registrarAusenciaReciboReconciliacao=item=>alterarReserva(item,atual=>{
   if(atual.recibo||atual.estado!=='bloqueado_validacao'||atual.erro?.rejeicaoConfirmada!==false)
@@ -386,7 +386,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   if(categoria==='versao'){
    // Start of this run of the same version code; other failures in between
    // (network, session) do not restart it.
-   if(atual.versaoCodigo!==codigo||!Number.isFinite(atual.versaoDesde)){atual.versaoCodigo=codigo;atual.versaoDesde=agora();}
+   if(atual.versaoCodigo!==codigo||!Number.isFinite(atual.versaoDesde)){atual.versaoCodigo=codigo;atual.versaoDesde=agora();atual.falhasVersao=0;}
+   atual.falhasVersao=(atual.falhasVersao||0)+1;
    atual.fase=fase;atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();atual.repeticoesEnvio=0;atual.repeticoesDesde=null;
    // The way out of the pause: without a receipt and still the same code after
    // LIMITE_PAUSA_VERSAO_MS, it is parked for review as the refusal it would
@@ -397,10 +398,11 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     soltar(atual);return;}
    atual.estado=atual.recibo?'confirmado_aguardando_leitura':atual.payload?'resultado_desconhecido':'pendente_local';
    atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
-   atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhas);
+   // Same reason: the pause follows the failures of this run, not `falhas`.
+   atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhasVersao);
    soltar(atual);return;}
   // A verdict about the request itself ends any run of version failures.
-  if(categoria!=='transitoria'){delete atual.versaoCodigo;delete atual.versaoDesde;}
+  if(categoria!=='transitoria'){delete atual.versaoCodigo;delete atual.versaoDesde;delete atual.falhasVersao;}
   const rejeicaoConfirmada=['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
   // Only statuses received from the server prove rejection. A lost response does not.
   if(atual.recibo)atual.estado='confirmado_aguardando_leitura';
@@ -434,7 +436,16 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   if(['permissao','validacao','registro_indisponivel'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
   // PEND-04: a divergent read-back of a write that has a receipt is never
   // parked: long wait (up to 30 min, then every 6 h), only the read is repeated.
-  if(leituraDivergenteComRecibo(atual))atual.proximaTentativa=agora()+atrasoReleituraDivergente(atual.falhas,aleatorio);
+  // The wait grows with the divergent comparisons of this receipt only
+  // (`divergencias`), not with `falhas`, which also counts every network,
+  // session and version failure since the entry was created: the first
+  // comparisons after the write must stay seconds apart.
+  // An entry already being compared before this counter existed keeps its place:
+  // its earlier comparisons are the failures counted so far.
+  if(leituraDivergenteComRecibo(atual)){
+   const feitas=Number.isSafeInteger(atual.divergencias)?atual.divergencias:anterior?.codigo==='LEITURA_DIVERGENTE'&&anterior.fase==='releitura'?atual.falhas-1:0;
+   atual.divergencias=feitas+1;atual.proximaTentativa=agora()+atrasoReleituraDivergente(atual.divergencias,aleatorio);
+  }
   // Review without a proven refusal: the same request can still be resumed by
   // the user (with the receipt lookup first); automatic resumption skips it.
   // PEND-07 exception, checked first: a database timeout repeated that long is
@@ -550,7 +561,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(['confirmado','substituido','dispensado'].includes(item.estado))return item;
    if(!['pendente_local','resultado_desconhecido','falha_transitoria','confirmado_aguardando_leitura'].includes(item.estado)&&!(['bloqueado_validacao','bloqueado_conflito'].includes(item.estado)&&!revisaoDeRecusa(item)))throw erro('A pendência mudou. Abra novamente a prévia antes de retomar.','REVISAO_NECESSARIA');
    if(item.leaseAte>agora())return item;
-   item.proximaTentativa=0;item.tentativas=0;item.falhas=0;item.repeticoesEnvio=0;item.repeticoesDesde=null;delete item.versaoCodigo;delete item.versaoDesde;item.estado=item.recibo?'confirmado_aguardando_leitura':item.payload?'resultado_desconhecido':'pendente_local';
+   item.proximaTentativa=0;item.tentativas=0;item.falhas=0;item.repeticoesEnvio=0;item.repeticoesDesde=null;item.divergencias=0;delete item.versaoCodigo;delete item.versaoDesde;delete item.falhasVersao;item.estado=item.recibo?'confirmado_aguardando_leitura':item.payload?'resultado_desconhecido':'pendente_local';
    await requisicao(s.intencoes.put(item));return item;
   });
  }

@@ -76,6 +76,30 @@ test('aceite: com recibo e leitura divergente o item volta a ser comparado, sem 
  assert.equal(await fila.reservar(CONTA,{dono:'d'}),null);
 });
 
+test('falhas anteriores ao recibo (rede, versão) não encurtam a progressão: a primeira leitura divergente é refeita em segundos',async()=>{
+ const {fila,ler,relogio}=novaFila(),it=await enfileirarMeta(fila),s=servidor();
+ // Aparelho com conexão ruim: 12 falhas de transporte antes de conseguir gravar.
+ let rede=false;
+ const opcoes={...s.opcoes,consultarRecibo:async()=>{if(!rede)throw new TypeError('fetch failed');return s.opcoes.consultarRecibo();},enviar:async()=>{if(!rede)throw new TypeError('fetch failed');return s.opcoes.enviar();}};
+ for(let n=0;n<12;n++){await assert.rejects(()=>processarIntencao(fila,opcoes),TypeError);relogio.agora=(await ler(it.id)).proximaTentativa;}
+ assert.deepEqual([(await ler(it.id)).falhas,(await ler(it.id)).estado,s.envios],[12,'resultado_desconhecido',0]);
+ rede=true;const esperas=[];
+ for(let n=1;n<=13;n++){
+  await assert.rejects(()=>processarIntencao(fila,opcoes),{code:'LEITURA_DIVERGENTE'});
+  const d=await ler(it.id);
+  assert.deepEqual([d.falhas,d.divergencias],[12+n+(n>3?1:0),n]);
+  esperas.push(d.proximaTentativa-relogio.agora);relogio.agora=d.proximaTentativa;
+  // Uma queda de rede no meio das conferências não recomeça nem adianta a progressão.
+  if(n===3){rede=false;await assert.rejects(()=>processarIntencao(fila,opcoes),TypeError);rede=true;relogio.agora=(await ler(it.id)).proximaTentativa;assert.equal((await ler(it.id)).divergencias,3);}
+ }
+ assert.deepEqual(esperas,[2000,4000,8000,16000,32000,64000,128000,256000,512000,1024000,30*MIN,6*HORA,6*HORA]);
+ assert.equal(s.envios,1);
+ // "Repetir somente a leitura" recomeça a progressão, como já recomeçava as falhas.
+ await fila.retomar(CONTA,it.id);
+ await assert.rejects(()=>processarIntencao(fila,opcoes),{code:'LEITURA_DIVERGENTE'});
+ assert.deepEqual([(await ler(it.id)).divergencias,(await ler(it.id)).proximaTentativa-relogio.agora,s.envios],[1,2000,1]);
+});
+
 test('item estacionado por versão anterior é reaberto mesmo com o marcador da versão atual, e não estaciona de novo',async()=>{
  const {fila,editar,ler,relogio}=novaFila(),it=await enfileirarMeta(fila),s=servidor();s.recibo=RECIBO;
  await editar(it.id,i=>esperando(i,relogio.agora,{falhas:5,tentativas:5,proximaTentativa:MAX,releituraDivergenteVerificada:true,releituraRegrasVersao:VERSAO_REGRAS_CONFIRMACAO}));

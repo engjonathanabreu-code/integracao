@@ -236,6 +236,20 @@ test('pausa por versão: a contagem do limite recomeça com outro código e não
  await fila.fechar();
 });
 
+test('pausa por versão: falhas de rede anteriores não fazem a primeira pausa começar em 30 minutos',async()=>{
+ const {fila,relogio,ler}=novaFila();
+ const item=await enfileirarMeta(fila);
+ for(let n=0;n<8;n++){await passar(fila,{preparar:async()=>{throw new TypeError('fetch failed');}});relogio.agora=ler(item.id).proximaTentativa;}
+ assert.equal(ler(item.id).falhas,8);
+ const esperas=[];
+ for(let n=0;n<3;n++){
+  await passar(fila,{preparar:preparar(uuid(1)),consultarRecibo:async()=>null,enviar:async()=>{throw erroCom('column "nova" does not exist',{status:400,code:'42703'});}});
+  esperas.push((ler(item.id).proximaTentativa-relogio.agora)/60000);relogio.agora=ler(item.id).proximaTentativa;
+ }
+ assert.deepEqual(esperas,[1,2,4]);assert.deepEqual([ler(item.id).falhas,ler(item.id).falhasVersao],[11,3]);
+ await fila.fechar();
+});
+
 test('falha de versão: o pedido seguinte do mesmo registro continua esperando o anterior (ordem preservada)',async()=>{
  const {fila,relogio,ler}=novaFila();
  const primeiro=await enfileirarMeta(fila,{para:'Um'}),segundo=await enfileirarMeta(fila,{de:'Um',para:'Dois'});

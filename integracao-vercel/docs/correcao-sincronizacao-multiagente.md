@@ -30,7 +30,7 @@ sem autorização explícita. A migration/PR 97 não é tocada.
 | `validacao` | P0001 (exceto registro indisponível), 400/404/422, SQLSTATE 22*/23*, INTENCAO_SEM_OPERACOES | `bloqueado_validacao` (revisão), com mensagem de campo/regra quando conhecida. |
 | `permissao` | 403, 42501 | `bloqueado_validacao` (revisão), como hoje. |
 | `registro_indisponivel` | P0001 "Registro indisponível ou sem permissão" / registro apagado ou oculto | Novo: `bloqueado_validacao` com `erro.categoria='registro_indisponivel'`; UI oferece recriar ou descartar. |
-| `leitura` | LEITURA_DIVERGENTE | Com recibo e as imagens de comparação (PEND-04): **nunca** `MAX_SAFE_INTEGER` e nunca revisão; só a leitura é repetida, com espera `1000·2^falhas·(0,5–1)` até 30 min e depois a cada 6 h, antecipada por aviso do tempo real do mesmo grupo, foco e reconexão (piso de 5 min após a última comparação). A tela mostra "Gravado; conferindo". Sem recibo ou sem as imagens, mantém a releitura limitada anterior. A edição continua visível enquanto aguarda (ver C4). |
+| `leitura` | LEITURA_DIVERGENTE | Com recibo e as imagens de comparação (PEND-04): **nunca** `MAX_SAFE_INTEGER` e nunca revisão; só a leitura é repetida, com espera `1000·2^divergencias·(0,5–1)` até 30 min e depois a cada 6 h (`divergencias` conta só as leituras divergentes deste recibo, não `falhas`, que soma rede, sessão e versão desde a criação do item), antecipada por aviso do tempo real do mesmo grupo, foco e reconexão (piso de 5 min após a última comparação). A tela mostra "Gravado; conferindo". Sem recibo ou sem as imagens, mantém a releitura limitada anterior. A edição continua visível enquanto aguarda (ver C4). |
 | `armazenamento` | PERSISTENCIA_*, QuotaExceededError, InvalidStateError | Como hoje. |
 
 Migração de itens antigos (ao abrir a fila, idempotente): item não terminal com `proximaTentativa === MAX_SAFE_INTEGER`
@@ -208,7 +208,7 @@ Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`
   ("operator does not exist", "could not identify an equality operator") depende do dado enviado e continua
   sendo recusa (`validacao`, em revisão). Mesmo com status recebido, o item **não** vai para revisão: fica em
   `pendente_local`, `resultado_desconhecido` ou `confirmado_aguardando_leitura` (conforme já tenha payload ou
-  recibo), com `erro.categoria='versao'`, `erro.versaoCliente` e nova tentativa em 1, 2, 4, 8, 16 e depois a
+  recibo), com `erro.categoria='versao'`, `erro.versaoCliente` e nova tentativa (contada em `falhasVersao`, não em `falhas`) em 1, 2, 4, 8, 16 e depois a
   cada 30 min. `retomarTransitorias` (foco, reconexão, sessão, tick) não encurta essa espera. Ao abrir a fila
   em outra versão do aplicativo (`VERSAO_CLIENTE`), o item volta na hora; o que um cliente anterior deixou em
   `bloqueado_validacao` por esses códigos é rearmado uma única vez. Garantias 1 a 4 não mudam: mesmo pedido,
