@@ -5,7 +5,7 @@ import {transformSync} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {permissoes} from '../src/permissoes.js';
-import {lerApp} from './helpers/fonte-src.mjs';
+import {lerApp,lerSrc} from './helpers/fonte-src.mjs';
 const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const source = app.slice(app.indexOf('function AbaRegrasMunicipio('), app.indexOf('function dataEntradaEtapaMorador('));
 const code = transformSync(source, {loader:'jsx', jsx:'transform'}).code;
@@ -17,7 +17,8 @@ const deps = {React, useState:React.useState, useEffect:React.useEffect, permiss
 const Regras = new Function(...Object.keys(deps), `${code}; return AbaRegrasMunicipio;`)(...Object.values(deps));
 const props = {db:{empresa:{}, nucleos:[], ajustesMunicipio:{m1:{criterioREURB:{salarioMinimo:'1500',rendaMaxima:'4500'}}}}, municipio:{id:'m1',nome:'Município teste'}, mutar:()=>assert.fail('renderização não deve gravar'), setToast:()=>{}};
 test('atalho do núcleo abre o editor municipal existente na aba de critério', () => {
-  const nucleo = app.slice(app.indexOf('function PaginaNucleo('), app.indexOf('function PaginaNucleo(')+17000);
+  const fonteNucleo = lerSrc('PaginaNucleo.jsx');
+  const nucleo = fonteNucleo.slice(fonteNucleo.indexOf('function PaginaNucleo('), fonteNucleo.indexOf('function PaginaNucleo(')+17000);
   assert.match(nucleo, /cad\.abrir\(\{ tipo: "criterio", municipio: m \}\)[^\n]*Critério REURB-S/);
   assert.match(app, /modal\.tipo === "criterio" \? <Modal[^\n]*onFechar=\{fechar\}[^\n]*<AbaRegrasMunicipio[^\n]*municipio=\{modal\.municipio\}[^\n]*abaInicial="criterio"/);
   assert.doesNotMatch(lerApp(),/Defina no cadastro do núcleo/);

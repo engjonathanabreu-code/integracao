@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {metaParaEditar} from '../src/metas-semana.js';
-import {lerApp} from './helpers/fonte-src.mjs';
-const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {lerApp,declaracoes} from './helpers/fonte-src.mjs';
+const fonte=fs.readFileSync(new URL('../src/PaginaNucleo.jsx',import.meta.url),'utf8');
 const inicio=fonte.indexOf('function AbaMetasNucleo(');
-const aba=fonte.slice(inicio,fonte.indexOf('\nfunction ',inicio+10));
+const aba=declaracoes('PaginaNucleo.jsx','AbaMetasNucleo');
 test('Editar no detalhe da meta aberta de dentro do processo abre o formulário de edição',()=>{
  assert.ok(inicio>0);
  assert.doesNotMatch(aba,/onEditar=\{\(\) => \{\}\}/);

@@ -13,9 +13,9 @@ Object.assign(globalThis,{window,document:window.document,HTMLElement:window.HTM
 Object.defineProperty(globalThis,'navigator',{value:{userAgent:'Node isolated test'},configurable:true});
 const {createRoot}=await import('react-dom/client');
 const {Simulate}=await import('react-dom/test-utils');
-// Cada função vem do arquivo onde mora (COD-C8 tirou a AbaUnidades do App.jsx).
+// Cada função vem do arquivo onde mora (COD-C8 as tirou do App.jsx).
 const nomes=['AbaUnidades','AbaMemorialNucleo','AbaMapaNucleo'];
-const arquivoDe={AbaUnidades:'PaginaProcesso.jsx',AbaMemorialNucleo:'App.jsx',AbaMapaNucleo:'App.jsx'};
+const arquivoDe={AbaUnidades:'PaginaProcesso.jsx',AbaMemorialNucleo:'PaginaNucleo.jsx',AbaMapaNucleo:'PaginaNucleo.jsx'};
 const funcoes=nomes.map(nome=>{
   const source=readFileSync(new URL(`../src/${arquivoDe[nome]}`,import.meta.url),'utf8');
   const ast=parse(source,{sourceType:'module',plugins:['jsx']});

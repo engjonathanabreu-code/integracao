@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parse } from '@babel/parser';
 
-// Executa os handlers reais do App, extraídos da AST, sem montar React ou
+// Executa os handlers reais da página do núcleo, extraídos da AST, sem montar React ou
 // substituir regras por reimplementações. Todos os cadastros são fictícios.
-const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = readFileSync(new URL('../src/PaginaNucleo.jsx', import.meta.url), 'utf8');
 const ast = parse(fonte, { sourceType: 'module', plugins: ['jsx'] });
 const funcao = nome => ast.program.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === nome);
 const componente = funcao('AbaMemorialNucleo');

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {podeMoverClientes,destinosMover,movimentoDoCliente,planejarMovimento,aplicarMovimento,resumoMovimento} from '../src/mover-clientes.js';
 import {permissoes} from '../src/permissoes.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 const base=()=>({
  remessas:[{id:'r1',municipioId:'m',numero:1},{id:'r2',municipioId:'m',numero:2},{id:'rx',municipioId:'outro',numero:1}],
@@ -75,5 +76,5 @@ test('EDI-C12: a lista de moradores usa a seleção e grava um cliente por vez, 
  const tabela=app.slice(app.indexOf('function TabProcessos('),app.indexOf('function TabQuadro('));
  assert.match(tabela,/podeMoverClientes\(permissoes\(usuario\)\)/);
  assert.match(tabela,/e\.stopPropagation\(\)/,'marcar não abre a ficha');
- assert.equal((app.match(/<TabProcessos [^>]*usuario=\{usuario\} mutar=\{mutar\} setToast=\{setToast\}/g)||[]).length,2);
+ assert.equal((lerApp().match(/<TabProcessos [^>]*usuario=\{usuario\} mutar=\{mutar\} setToast=\{setToast\}/g)||[]).length,2);
 });
