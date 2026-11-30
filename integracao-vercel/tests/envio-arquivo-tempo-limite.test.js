@@ -52,6 +52,27 @@ test(`PEND-08: envio pendurado (${rotulo}) estoura só no tempo-limite do tamanh
  assert.deepEqual(classificarFalha(envio.erro),{status:null,codigo:'TRANSPORTE',categoria:'transitoria'});
 });
 
+test('PEND-08: devolutiva de 25 MB sobe em base64 (+33%) e não é cortada aos 10 min; o limite segue o tamanho enviado',async t=>{
+ const clock=relogio(t),envios=storagePendurado(t);
+ definirSessao(sessao());t.after(()=>definirSessao(null));
+ // Tamanho do texto data-URL de um original de 25 MB (limite de MAX_ARQUIVO).
+ const tamanho=Math.ceil(25*1024*1024/3)*4+37,bytes=new Uint8Array(tamanho),limite=60000+Math.ceil(tamanho/50);
+ assert.ok(limite>10*60*1000,'o limite do tamanho enviado passa do teto de 10 min do binário');
+ assert.equal(tempoLimiteEnvioMs(tamanho),10*60*1000,'o teto continua valendo para o binário do bucket documentos');
+ assert.equal(tempoLimiteEnvioMs(tamanho,Infinity),limite);
+ const envio=acompanhar(conteudoStorage('fixture/devolutiva',bytes));
+ await ate(()=>envios.length===1||envio.fim,'o POST do Storage não começou');
+ assert.equal(clock.limites.at(-1).ms,limite,'mesmo piso de ~400 kbit/s dos arquivos menores');
+ // Envio lento, mas vivo, a 400 kbit/s: aos 10 min ainda está subindo e não pode ser abortado.
+ clock.avancar(10*60*1000);await turno();await turno();
+ assert.equal(envio.fim,false,'envio vivo cortado aos 10 min: recomeçaria do zero para sempre');
+ clock.avancar(limite-10*60*1000-1);await turno();await turno();assert.equal(envio.fim,false);
+ // Pendurado de verdade continua virando falha transitória no fim do limite.
+ clock.avancar(1);
+ await ate(()=>envio.fim,'o envio continuou pendurado depois do tempo-limite');
+ assert.equal(envio.erro?.name,'TimeoutError');
+});
+
 test('PEND-08: o sinal da sessão também interrompe o envio pendurado; troca de conta é SESSAO_ALTERADA',async t=>{
  relogio(t);const envios=storagePendurado(t);
  definirSessao(sessao());t.after(()=>definirSessao(null));

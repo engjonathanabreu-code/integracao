@@ -810,10 +810,12 @@ export async function lerArquivoERP(chave) {
 }
 
 // Immutable objects: replacing a template creates a new object and CAS-updates its pointer.
+// PEND-08: the upload time limit follows the bytes actually sent (base64 text),
+// without the 10 min ceiling meant for the binary uploads of `documentos`.
 export async function conteudoStorage(path,bytes,{bruto=false}={}) {
   const scope=capturarSessao();scope.conferir();
   await requisicao('rpc/erp_collab_directory',{method:'POST',body:'{}'});
-  scope.conferir();const response=await fetch(`${configERP.url}/storage/v1/object/${bytes?'':'authenticated/'}integracao/${path.split('/').map(encodeURIComponent).join('/')}`,{method:bytes?'POST':'GET',headers:{apikey:configERP.chave,Authorization:`Bearer ${session.access_token}`,...(bytes?{'Content-Type':'text/plain;charset=utf-8','x-upsert':'false'}:{})},...(bytes?{body:bytes,signal:AbortSignal.any([scope.signal,AbortSignal.timeout(tempoLimiteEnvioMs(bytes.byteLength??bytes.length))])}:{})}).catch(e=>{scope.conferir();throw e;});
+  scope.conferir();const response=await fetch(`${configERP.url}/storage/v1/object/${bytes?'':'authenticated/'}integracao/${path.split('/').map(encodeURIComponent).join('/')}`,{method:bytes?'POST':'GET',headers:{apikey:configERP.chave,Authorization:`Bearer ${session.access_token}`,...(bytes?{'Content-Type':'text/plain;charset=utf-8','x-upsert':'false'}:{})},...(bytes?{body:bytes,signal:AbortSignal.any([scope.signal,AbortSignal.timeout(tempoLimiteEnvioMs(bytes.byteLength??bytes.length,Infinity))])}:{})}).catch(e=>{scope.conferir();throw e;});
   scope.conferir();if(bytes) {
     const result=await response.json().catch(()=>({}));scope.conferir();
     if(!response.ok && !['Duplicate','409'].includes(String(result.error||result.statusCode)))throw Object.assign(new Error(result.message||'Não foi possível guardar o arquivo no Supabase.'),{status:response.status,code:String(result.code||result.error||'STORAGE_UPLOAD')});
