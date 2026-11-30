@@ -4,10 +4,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {processarIntencao} from '../src/fila-intencoes.js';
-import {classificarFalha,requerRevisaoFila,revisaoDeRecusa,orientacaoPendencia} from '../src/estado-sincronizacao.js';
+import {classificarFalha,requerRevisaoFila,revisaoDeRecusa,orientacaoPendencia,atrasoFalhaVersao} from '../src/estado-sincronizacao.js';
 import {resumoDiagnostico,diagnosticoOperacao,VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 import {avisoAguardandoEnvio} from '../src/aviso-aguardando-envio.js';
 import {CONTA,uuid,novaFila,enfileirarMeta,erroCom} from './apoio-sync-fila.js';
+import {build} from 'esbuild';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 
 const MAX=Number.MAX_SAFE_INTEGER;
 const semRede=()=>{throw new Error('callback de rede não esperado neste teste');};
@@ -15,6 +21,17 @@ const opcoes=extra=>({conta:CONTA,dono:'consumidor-teste',sessaoAtual:()=>true,c
 const passar=async(fila,extra)=>{try{return await processarIntencao(fila,opcoes(extra));}catch(e){return e;}};
 const operacao=metaId=>({table:'metas',key:{id:metaId},changes:{titulo:'Depois'}});
 const preparar=metaId=>async()=>({operacoes:[operacao(metaId)],antes:{},depois:{}});
+// A lista de Pendências como a tela a desenha (mesmo componente, sem navegador).
+async function desenharPendencias(pendencias){
+ const dir=await mkdtemp(join(tmpdir(),'integracao-pend07-'));
+ try{
+  const arquivo=join(dir,'ui.cjs');
+  await build({stdin:{contents:`import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';import Pendencias from './src/PendenciasSincronizacao.jsx';
+    export const render=sync=>renderToStaticMarkup(<Pendencias sync={sync}/>);`,
+   resolveDir:fileURLToPath(new URL('../',import.meta.url)),sourcefile:'ui.jsx',loader:'jsx'},jsx:'automatic',bundle:true,platform:'node',format:'cjs',outfile:arquivo,logLevel:'silent'});
+  return createRequire(import.meta.url)(arquivo).render({pendencias,erroGlobal:''});
+ }finally{await rm(dir,{recursive:true,force:true});}
+}
 
 // Uma linha = um erro como o transporte o entrega = uma categoria.
 const CLASSIFICACAO=[
@@ -44,6 +61,12 @@ const CLASSIFICACAO=[
  ['regra de gatilho: 400 / P0001',()=>erroCom('Regra violada',{status:400,code:'P0001'}),'validacao'],
  ['valor malformado: 400 / 22P02',()=>erroCom('invalid input syntax',{status:400,code:'22P02'}),'validacao'],
  ['registro indisponível: 400 / P0001',()=>erroCom('Registro indisponível ou sem permissão: metas',{status:400,code:'P0001'}),'registro_indisponivel'],
+ ['coluna ausente: 400 / 42703',()=>erroCom('column "nova" does not exist',{status:400,code:'42703'}),'versao'],
+ ['função ausente: 404 / PGRST202',()=>erroCom('Could not find the function',{status:404,code:'PGRST202'}),'versao'],
+ ['função ausente no banco: 404 / 42883',()=>erroCom('function does not exist',{status:404,code:'42883'}),'versao'],
+ ['tabela ausente no banco: 404 / 42P01',()=>erroCom('relation does not exist',{status:404,code:'42P01'}),'versao'],
+ ['coluna ausente no cache: 400 / PGRST204',()=>erroCom('Could not find the column',{status:400,code:'PGRST204'}),'versao'],
+ ['tabela ausente no cache: 404 / PGRST205',()=>erroCom('Could not find the table',{status:404,code:'PGRST205'}),'versao'],
  ['leitura divergente após recibo: 409',()=>erroCom('diverge',{status:409,code:'LEITURA_DIVERGENTE'}),'leitura'],
  ['preparação sem operações (local)',()=>erroCom('sem operações',{code:'INTENCAO_SEM_OPERACOES'}),'validacao'],
  ['cadastro local sem vínculo (local, 422)',()=>erroCom('sem vínculo',{status:422,code:'CADASTRO_LOCAL_SEM_VINCULO'}),'validacao'],
@@ -65,6 +88,8 @@ const EFEITO_NO_ENVIO=[
  ['400 / 23514',{status:400,code:'23514'},'bloqueado_validacao','nunca',true],
  ['400 / P0001',{status:400,code:'P0001'},'bloqueado_validacao','nunca',true],
  ['403 / 42501',{status:403,code:'42501'},'bloqueado_validacao','nunca',true],
+ ['400 / 42703',{status:400,code:'42703'},'resultado_desconhecido','pausa_versao',false],
+ ['404 / PGRST202',{status:404,code:'PGRST202'},'resultado_desconhecido','pausa_versao',false],
  ['500 / 57014',{status:500,code:'57014'},'resultado_desconhecido','recuo',false],
  ['503',{status:503},'resultado_desconhecido','recuo',false],
  ['429',{status:429},'falha_transitoria','recuo',false],
@@ -96,4 +121,122 @@ test('23505 e 23503 deixam de abrir a tela de conflito: texto próprio, inclusiv
  // O conflito de edição de verdade continua com a comparação de três versões.
  assert.match(orientacaoPendencia({estado:'bloqueado_conflito',enviadoEm:1,erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'envio'}}),/Compare a base original/);
  assert.equal(revisaoDeRecusa(novo('23505')),true,'recusa comprovada continua em revisão');
+});
+
+test('falha de versão: pausa crescente de 1 a 30 minutos, nunca bloqueio nem revisão, e o mesmo pedido volta pela consulta do recibo',async()=>{
+ const {fila,relogio,ler}=novaFila();
+ const item=await enfileirarMeta(fila),falha=()=>erroCom('column "nova" does not exist',{status:400,code:'42703'});
+ const esperas=[];let envios=0,consultas=0;
+ for(let n=0;n<8;n++){
+  await passar(fila,{preparar:preparar(uuid(1)),consultarRecibo:async()=>{consultas++;return null;},enviar:async()=>{envios++;throw falha();}});
+  const atual=ler(item.id);
+  assert.equal(atual.estado,'resultado_desconhecido');assert.notEqual(atual.proximaTentativa,MAX);assert.equal(requerRevisaoFila(atual),false);
+  esperas.push((atual.proximaTentativa-relogio.agora)/60000);
+  // Foco, reconexão e o relógio de 120 s não encurtam a pausa por versão.
+  assert.equal(await fila.retomarTransitorias(CONTA),0);
+  assert.equal(await fila.reservar(CONTA,{dono:'outro'}),null,'pedido em pausa não é reservado antes do prazo');
+  relogio.agora=atual.proximaTentativa;
+ }
+ assert.deepEqual(esperas,[1,2,4,8,16,30,30,30]);
+ assert.deepEqual([1,2,3,6,7,50].map(atrasoFalhaVersao),[60000,120000,240000,1800000,1800000,1800000]);
+ assert.equal(envios,8);assert.equal(consultas,7,'todo reenvio é precedido pela consulta do recibo do mesmo pedido');
+ // A versão do sistema foi corrigida no servidor: a tentativa seguinte conclui sem ação do usuário.
+ const recibo={protocoloRecibo:1,pedido:item.id,confirmadoEm:'2026-11-30T00:00:00Z',aliases:{},resultados:[{indice:0,tipo:'registro',tabela:'metas',chave:{id:uuid(1)},removido:false,disponivel:true,versao:'1'.repeat(32),canonico:{id:uuid(1),titulo:'Depois'}}]};
+ let aceito=null;
+ const fim=await passar(fila,{consultarRecibo:async()=>null,enviar:async i=>{aceito=i.pedido;return recibo;},reler:async()=>{}});
+ assert.equal(aceito,item.id);
+ assert.equal(fim?.estado,'confirmado',fim instanceof Error?fim.message:JSON.stringify(fim));
+ await fila.fechar();
+});
+
+test('falha de versão antes do envio (leitura da preparação): o pedido continua pendente, sem payload e sem bloqueio',async()=>{
+ const {fila,relogio,ler}=novaFila();
+ const item=await enfileirarMeta(fila);
+ await passar(fila,{preparar:async()=>{throw erroCom('Could not find the function',{status:404,code:'PGRST202'});}});
+ const atual=ler(item.id);
+ assert.equal(atual.estado,'pendente_local');assert.equal(atual.payload,undefined);assert.equal(atual.enviadoEm,undefined);
+ assert.equal(atual.proximaTentativa-relogio.agora,60000);assert.equal(atual.erro.categoria,'versao');assert.equal(requerRevisaoFila(atual),false);
+ await fila.fechar();
+});
+
+test('falha de versão: o pedido seguinte do mesmo registro continua esperando o anterior (ordem preservada)',async()=>{
+ const {fila,relogio,ler}=novaFila();
+ const primeiro=await enfileirarMeta(fila,{para:'Um'}),segundo=await enfileirarMeta(fila,{de:'Um',para:'Dois'});
+ await passar(fila,{preparar:preparar(uuid(1)),enviar:async()=>{throw erroCom('column does not exist',{status:400,code:'42703'});}});
+ assert.equal(ler(primeiro.id).erro.categoria,'versao');
+ assert.equal(await fila.reservar(CONTA,{dono:'outro'}),null,'o sucessor não passa na frente do pedido em pausa');
+ assert.equal(ler(segundo.id).estado,'pendente_local');
+ relogio.agora=ler(primeiro.id).proximaTentativa;
+ assert.equal((await fila.reservar(CONTA,{dono:'outro'})).id,primeiro.id,'no fim da pausa o primeiro volta antes do sucessor');
+ await fila.fechar();
+});
+
+test('falha de versão: retoma sozinha ao abrir a fila em outra versão do sistema; na mesma versão continua em pausa',async()=>{
+ const {fila,abrir,relogio,ler,editar}=novaFila();
+ const item=await enfileirarMeta(fila);
+ await passar(fila,{preparar:preparar(uuid(1)),enviar:async()=>{throw erroCom('column does not exist',{status:400,code:'42703'});}});
+ const pausado=ler(item.id);
+ await fila.fechar();
+ const mesma=abrir();
+ assert.equal(await mesma.reservar(CONTA,{dono:'consumidor-teste'}),null,'mesma versão: a pausa continua');
+ assert.deepEqual(ler(item.id),pausado,'abrir a fila na mesma versão não muda o item');
+ await mesma.fechar();
+ // O aparelho foi atualizado: a falha foi registrada por outra versão do sistema.
+ editar(item.id,i=>{i.erro.versaoCliente='versao-anterior';});
+ const nova=abrir();
+ const reservado=await nova.reservar(CONTA,{dono:'consumidor-teste'});
+ assert.equal(reservado?.id,item.id,'versão diferente: o pedido volta a ser elegível sem ação do usuário');
+ assert.equal(reservado.pedido,item.id);assert.deepEqual(reservado.payload,pausado.payload);assert.deepEqual(reservado.original,pausado.original);
+ assert.equal(reservado.fase,'recibo','pedido já enviado consulta o recibo antes de reenviar');
+ assert.equal(reservado.erro.versaoCliente,VERSAO_CLIENTE);
+ assert.ok(relogio.agora<pausado.proximaTentativa,'retomou antes do fim da pausa');
+ await nova.fechar();
+});
+
+test('falha de versão gravada como bloqueio pelo cliente antigo é rearmada uma única vez; recusa de regra não é tocada',async()=>{
+ const {fila,abrir,relogio,ler,editar}=novaFila();
+ const antigo=await enfileirarMeta(fila,{metaId:uuid(20)}),semEnvio=await enfileirarMeta(fila,{metaId:uuid(21)}),regra=await enfileirarMeta(fila,{metaId:uuid(22)});
+ const payload=[operacao(uuid(20))];
+ editar(antigo.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload,preparado:{antes:{},depois:{}},enviadoEm:relogio.agora-1000,tentativas:1,tentativasTotais:1,falhas:1,proximaTentativa:MAX,
+  erro:{status:400,codigo:'42703',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}});});
+ editar(semEnvio.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'preparacao',falhas:1,proximaTentativa:MAX,erro:{status:404,codigo:'PGRST202',categoria:'validacao',rejeicaoConfirmada:true,fase:'preparacao'}});});
+ editar(regra.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload:[operacao(uuid(22))],preparado:{antes:{},depois:{}},enviadoEm:relogio.agora-1000,tentativas:1,tentativasTotais:1,falhas:1,proximaTentativa:MAX,
+  erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}});});
+ const regraAntes=ler(regra.id),originalAntes=ler(antigo.id).original;
+ await fila.fechar();
+ const reaberta=abrir();await reaberta.listar(CONTA);
+ const a=ler(antigo.id),s=ler(semEnvio.id);
+ assert.deepEqual([a.estado,a.proximaTentativa,a.erro.categoria,a.erro.rejeicaoConfirmada],['resultado_desconhecido',relogio.agora,'versao',false]);
+ assert.deepEqual([a.pedido,a.payload,a.original,a.tentativas],[antigo.id,payload,originalAntes,1],'identidade, payload, original e contadores preservados');
+ assert.deepEqual([s.estado,s.proximaTentativa,s.erro.categoria],['pendente_local',relogio.agora,'versao']);
+ assert.deepEqual(ler(regra.id),regraAntes,'recusa de regra (P0001) continua em revisão');
+ await reaberta.fechar();
+ // Idempotente: abrir de novo não muda nada.
+ const outra=abrir();await outra.listar(CONTA);
+ assert.deepEqual(ler(antigo.id),a);assert.deepEqual(ler(semEnvio.id),s);
+ const reservado=await outra.reservar(CONTA,{dono:'consumidor-teste'});
+ assert.equal(reservado.id,antigo.id);assert.equal(reservado.fase,'recibo','o pedido já enviado passa pela consulta do recibo');
+ await outra.fechar();
+});
+
+test('falha de versão: um aviso único, texto próprio e nenhum pedido de revisão',()=>{
+ const pausado=n=>({id:'v'+n,estado:'resultado_desconhecido',proximaTentativa:Date.now()+60000,falhas:1,erro:{status:400,codigo:'42703',categoria:'versao',rejeicaoConfirmada:false,fase:'envio'},original:{modulo:'metas',intencao:{edicoes:[]}}});
+ const aviso=avisoAguardandoEnvio([pausado(1),pausado(2),pausado(3)]);
+ assert.match(aviso,/^3 alterações guardadas neste aparelho/);
+ assert.equal(aviso.match(/versões diferentes/g)?.length,1,'um aviso para a fila inteira');
+ assert.match(aviso,/recomeça sozinho/);
+ assert.doesNotMatch(avisoAguardandoEnvio([{...pausado(1),erro:{status:503,codigo:'TRANSPORTE',categoria:'transitoria'}}]),/versões diferentes/);
+ assert.match(avisoAguardandoEnvio([pausado(1)],{online:false}),/Sem internet/);
+ assert.match(orientacaoPendencia(pausado(1)),/versões diferentes/);
+ assert.match(orientacaoPendencia(pausado(1)),/será enviada sozinha/);
+ assert.equal(requerRevisaoFila(pausado(1)),false);
+});
+
+test('falha de versão na lista de Pendências: rótulo próprio, sem botões de revisão da fila',async()=>{
+ const pausado={id:uuid(1),estado:'resultado_desconhecido',tentativas:1,falhas:1,proximaTentativa:Date.now()+60000,erro:{status:400,codigo:'42703',categoria:'versao',rejeicaoConfirmada:false,fase:'envio'},original:{modulo:'metas',intencao:{edicoes:[]}}};
+ const html=await desenharPendencias([pausado]);
+ assert.match(html,/Aguardando atualização do sistema/);assert.match(html,/será enviada sozinha depois da atualização/);
+ // O aviso único do topo é o de avisoAguardandoEnvio (teste acima); sem sessão, como aqui, vale o aviso de sessão.
+ assert.equal(html.match(/alteração guardada neste aparelho ainda não foi confirmada/g)?.length,1);
+ assert.doesNotMatch(html,/Resultado desconhecido|Retomar tentativas automáticas|Campos ou vínculos/);
 });

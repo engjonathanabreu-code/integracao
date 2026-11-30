@@ -13,6 +13,7 @@ import {validarReciboOperacoes} from './recibo-operacoes.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
+import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao} from './estado-sincronizacao.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -96,6 +97,13 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // recorded again as bloqueado_conflito, with the marker, and stays in review.
     if(podeReprepararConflito(i,tempo)){
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-07: a version failure (missing column/function) resumes by itself
+    // when this client's version changes; one parked for review by an older
+    // client is reopened once. Same request, with the receipt lookup first.
+    if(podeRetomarFalhaVersao(i,VERSAO_CLIENTE,tempo)){
+     marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
     if(i.proximaTentativa!==Number.MAX_SAFE_INTEGER||!retomavelTransitoria(i,tempo))continue;
@@ -357,6 +365,16 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   if(categoria==='sessao'){atual.erro={...falha,rejeicaoConfirmada:false,fase,informativo:true};
    // A short pause only: a path that cannot invalidate the session must not spin.
    if(!(atual.proximaTentativa>agora()+PAUSA_SESSAO_MS))atual.proximaTentativa=agora()+PAUSA_SESSAO_MS;
+   soltar(atual);return;}
+  // PEND-07 `versao`: the client and the database are at different versions. The
+  // server answered, but not about this request: it never becomes a review
+  // block. It waits (1 to 30 min) and goes back through the receipt lookup; the
+  // recorded client version lets the queue reopen it as soon as that changes.
+  if(categoria==='versao'){
+   atual.estado=atual.recibo?'confirmado_aguardando_leitura':atual.payload?'resultado_desconhecido':'pendente_local';
+   atual.fase=fase;atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
+   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();atual.repeticoesEnvio=0;atual.repeticoesDesde=null;
+   atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhas);
    soltar(atual);return;}
   const rejeicaoConfirmada=['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
   // Only statuses received from the server prove rejection. A lost response does not.

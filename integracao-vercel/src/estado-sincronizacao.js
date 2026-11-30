@@ -8,6 +8,10 @@ const redeTypeError=e=>e?.name==='TypeError'&&/fetch|network|load failed|conex/i
 // is a legacy number (TimeoutError=23, AbortError=20), never a SQLSTATE.
 const codigoTexto=e=>typeof e?.code==='string'&&e.code?e.code:undefined;
 const REGISTRO_INDISPONIVEL=/registro indispon[ií]vel/i;
+// PEND-07 `versao`: a missing column, function or table means that this client
+// and the database are at different versions. That is a failure of the system,
+// not a verdict on the request: the entry pauses and resumes by itself.
+export const CODIGOS_VERSAO_SISTEMA=Object.freeze(['42703','42883','42P01','PGRST202','PGRST204','PGRST205']);
 export function classificarFalha(e){
  const restricao=restricaoDaFalha(e),regra=regraDaFalha(e)?.regra;
  const vistos=new Set(),nomes=new Set(),mensagens=[];let status,codigo,rede=false;
@@ -22,6 +26,7 @@ export function classificarFalha(e){
   :status===403||codigo==='42501'?'permissao'
   :codigo.startsWith('PERSISTENCIA')||['QuotaExceededError','InvalidStateError'].some(n=>nomes.has(n))?'armazenamento'
   :codigo==='LEITURA_DIVERGENTE'?'leitura'
+  :CODIGOS_VERSAO_SISTEMA.includes(codigo)?'versao'
   :codigo==='P0001'&&mensagens.some(m=>REGISTRO_INDISPONIVEL.test(m))?'registro_indisponivel'
   // PEND-07: integrity violations (class 23) are decided by SQLSTATE before the
   // HTTP status. PostgREST answers 23503/23505 with 409, which is not an edit
@@ -57,6 +62,24 @@ export function retomavelTransitoria(i,agora){
 }
 // Eligible state for a resumed item: same identity, payload, receipt and phase.
 export const estadoRetomado=i=>i.estado.startsWith('bloqueado')?i.recibo?'confirmado_aguardando_leitura':i.payload?'resultado_desconhecido':'pendente_local':i.estado;
+// PEND-07: pause after a version failure, 1 min doubling up to 30 min. Focus,
+// reconnection and the periodic tick do not shorten it (retomavelTransitoria
+// ignores this category); a different client version reopens it at once.
+export const atrasoFalhaVersao=falhas=>Math.min(1800000,60000*2**Math.min(Math.max((Number(falhas)||1)-1,0),5));
+export const pausaDeVersao=i=>!!i&&!terminal(i)&&i.erro?.categoria==='versao'&&!i.estado.startsWith('bloqueado');
+// When the queue opens: (a) an entry paused by a version failure recorded under
+// another client version, or (b) the same failure parked for review by a client
+// from before this category. Id, payload, receipt, original and counters are
+// kept; a sent entry still goes through the request lookup before any resend.
+export function podeRetomarFalhaVersao(i,versaoAtual,agora){
+ if(!i||terminal(i)||i.leaseAte>agora)return false;
+ if(i.erro?.categoria==='versao')return pausaDeVersao(i)&&i.proximaTentativa>agora&&i.erro.versaoCliente!==versaoAtual;
+ return i.estado==='bloqueado_validacao'&&!i.recibo&&CODIGOS_VERSAO_SISTEMA.includes(i.erro?.codigo);
+}
+export function marcarRetomadaVersao(i,versaoAtual,agora){
+ i.estado=estadoRetomado(i);i.proximaTentativa=agora;i.atualizadoEm=agora;
+ i.erro={...i.erro,categoria:'versao',rejeicaoConfirmada:false,versaoCliente:versaoAtual};return i;
+}
 // C5: why a non-terminal item is waiting on another one. Follows replacements,
 // explicit dependencies and earlier entries of the same unit down to the root.
 export function motivoEspera(item,items=[]){
@@ -151,6 +174,7 @@ export const podeReprepararConflito=(i,agora)=>conflitoPreEnvio(i)&&!(i.leaseAte
 export function marcarConflitoRepreparado(i){i.estado='pendente_local';i.fase='preparacao';i.proximaTentativa=0;i.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;return i;}
 export const podeRetomarLeituraAutomaticamente=(i,agora)=>podeRetomarReleitura(i,agora)||podeRetomarReleituraDivergentePorVersao(i,agora);
 export function orientacaoPendencia(i){
+ if(pausaDeVersao(i))return 'O servidor e este aparelho estão em versões diferentes do sistema (uma coluna ou função ainda não existe de um dos lados). Esta alteração não foi recusada: continua guardada neste aparelho e será enviada sozinha depois da atualização. Nenhuma ação é necessária.';
  if(i.erro?.repetida)return 'O servidor devolveu o mesmo erro interno várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e não foi confirmada. Tente retomar mais tarde; se o erro persistir, informe o suporte antes de descartar.';
  if(i.erro?.codigo==='CLIENTE_SEM_VINCULO_CANONICO')return 'Este cadastro não tem vínculo confirmado no servidor. A alteração não foi enviada nesta tentativa e continua neste aparelho. Confira o cadastro com a equipe autorizada antes de retomar; não crie outra ficha.';
  if(i.erro?.codigo==='CADASTRO_LOCAL_SEM_VINCULO')return 'Este registro foi criado só neste aparelho e ainda não tem identidade no banco compartilhado. Nada foi enviado; o original continua preservado para revisão.';

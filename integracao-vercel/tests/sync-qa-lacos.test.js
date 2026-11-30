@@ -26,7 +26,9 @@ test('QA 3: o mesmo 500 determinístico na gravação pede revisão após repeti
  const {fila,relogio,ler}=novaFila();
  const item=await enfileirarMeta(fila);let envios=0,consultas=0;
  const extra={preparar:async()=>({operacoes:[{table:'metas',key:{id:'x'},changes:{titulo:'Depois'}}]}),
-  consultarRecibo:async()=>{consultas++;return null;},enviar:async()=>{envios++;throw erroCom('coluna inexistente',{status:500,code:'42703'});}};
+  consultarRecibo:async()=>{consultas++;return null;},enviar:async()=>{envios++;throw erroCom('recursão infinita em política',{status:500,code:'42P17'});}};
+ // PEND-07: coluna ou função ausente (42703, PGRST202) deixou de ser exemplo de erro
+ // determinístico: é falha de versão do sistema, com pausa e retomada próprias.
  for(let n=0;n<12;n++){await passar(fila,extra);relogio.agora+=600_000;}
  const fim=await ler(item.id);
  assert.equal(envios,5,'para de reenviar após cinco respostas idênticas ao longo de mais de 10 min');
