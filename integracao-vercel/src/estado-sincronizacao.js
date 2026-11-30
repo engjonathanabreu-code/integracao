@@ -43,6 +43,9 @@ export function classificarFalha(e){
 // 58, internal XX) may be treated as deterministic once it repeats unchanged for
 // long enough. A 500 without SQLSTATE (gateway, auth, empty body) never is.
 export const erroServidorDeterministico=(status,codigo)=>status===500&&/^[0-9A-Z]{5}$/.test(String(codigo||''))&&!/^(08|25|40|53|55|57|58|XX)/.test(String(codigo));
+// PEND-07: a database timeout answered by the server (statement 57014, lock
+// 55P03). Transient, but the same one repeated on the write gets a ceiling.
+export const tempoLimiteBanco=(status,codigo)=>Number.isFinite(status)&&['57014','55P03'].includes(String(codigo||''));
 // C1 backoff, based on consecutive failures (also before any send).
 export const atrasoRetentativa=(falhas,retryAfterMs=0,aleatorio=Math.random)=>
  Math.max(Number(retryAfterMs)||0,Math.min(300000,1000*2**Math.min(Math.max(falhas||0,0),9))*(.5+aleatorio()*.5));
@@ -62,7 +65,9 @@ export function retomavelTransitoria(i,agora){
  const categoria=i?.erro?.categoria;
  return !!i&&!terminal(i)&&!(i.leaseAte>agora)&&['transitoria','sessao'].includes(categoria)&&
   !['persistencia_falhou','legado_revisao'].includes(i.estado)&&!revisaoDeRecusa(i)&&
-  (categoria==='sessao'||i.erro.rejeicaoConfirmada!==true);
+  (categoria==='sessao'||i.erro.rejeicaoConfirmada!==true)&&
+  // PEND-07: past the timeout ceiling no signal brings the retry forward.
+  !i.erro.tempoLimiteRepetido;
 }
 // Eligible state for a resumed item: same identity, payload, receipt and phase.
 export const estadoRetomado=i=>i.estado.startsWith('bloqueado')?i.recibo?'confirmado_aguardando_leitura':i.payload?'resultado_desconhecido':'pendente_local':i.estado;
@@ -180,6 +185,7 @@ export const podeRetomarLeituraAutomaticamente=(i,agora)=>podeRetomarReleitura(i
 export function orientacaoPendencia(i){
  if(pausaDeVersao(i))return 'O servidor e este aparelho estão em versões diferentes do sistema (uma coluna ou função ainda não existe de um dos lados). Esta alteração não foi recusada: continua guardada neste aparelho e será enviada sozinha depois da atualização. Nenhuma ação é necessária.';
  if(legadoRecusadoSemErro(i))return 'Este rascunho antigo foi recusado pelo servidor antes da atualização do sistema, e o motivo da recusa não foi guardado. Ele não será reenviado sozinho: revise esta alteração para enviá-la de novo ou descarte-a. O original continua preservado.';
+ if(i.erro?.tempoLimiteRepetido)return 'O banco demorou além do limite várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e ainda não foi confirmada. O sistema tenta de novo sozinho, cerca de uma vez por hora, e o caso aparece no diagnóstico do suporte. Nenhuma revisão é necessária.';
  if(i.erro?.repetida)return 'O servidor devolveu o mesmo erro interno várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e não foi confirmada. Tente retomar mais tarde; se o erro persistir, informe o suporte antes de descartar.';
  if(i.erro?.codigo==='CLIENTE_SEM_VINCULO_CANONICO')return 'Este cadastro não tem vínculo confirmado no servidor. A alteração não foi enviada nesta tentativa e continua neste aparelho. Confira o cadastro com a equipe autorizada antes de retomar; não crie outra ficha.';
  if(i.erro?.codigo==='CADASTRO_LOCAL_SEM_VINCULO')return 'Este registro foi criado só neste aparelho e ainda não tem identidade no banco compartilhado. Nada foi enviado; o original continua preservado para revisão.';

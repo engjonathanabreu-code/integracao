@@ -13,9 +13,10 @@ const codigos=new Set(['SESSAO_EXPIRADA','SESSAO_AUSENTE','TRANSPORTE','LEITURA_
 const APELIDOS=Object.freeze({CLIENTE_SEM_VINCULO_CANONICO:'SVINC',INTENCAO_SEM_OPERACOES:'SEMOP',CADASTRO_LOCAL_SEM_VINCULO:'LOCSV',
  MUNICIPIO_NAO_ENCONTRADO:'MUNNE',EDICAO_LOCAL_INVALIDA:'EDINV',RECIBO_INCONCLUSIVO:'RECIN',RECIBO_INVALIDO:'RECIV',
  CAMPO_COPIA_LEITURA_INCONCLUSIVA:'CAMLI',CAMPO_COPIA_COM_DEPENDENTES:'CAMDP',REVISAO_NECESSARIA:'REVNE',
- CLIENTE_INDISPONIVEL:'CLIND',CARGA_ALTERADA:'CARAL',STORAGE_READ:'STORD',STORAGE_UPLOAD:'STOUP',LEGADO_RECUSADO:'LEGAD'});
+ CLIENTE_INDISPONIVEL:'CLIND',CARGA_ALTERADA:'CARAL',STORAGE_READ:'STORD',STORAGE_UPLOAD:'STOUP',LEGADO_RECUSADO:'LEGAD',TEMPO_LIMITE_REPETIDO:'TLREP'});
 // An old draft imported as rejected has no stored error: it is not SEM_ERRO.
-const codigoBruto=i=>String(i.erro?.codigo||(legadoRecusadoSemErro(i)?'LEGADO_RECUSADO':'SEM_ERRO'));
+// A database timeout past its ceiling is reported apart from an isolated 57014.
+const codigoBruto=i=>i.erro?.tempoLimiteRepetido?'TEMPO_LIMITE_REPETIDO':String(i.erro?.codigo||(legadoRecusadoSemErro(i)?'LEGADO_RECUSADO':'SEM_ERRO'));
 const codigoPublico=bruto=>Object.hasOwn(APELIDOS,bruto)?APELIDOS[bruto]:/^PGRST\d{3}$/.test(bruto)?'PG'+bruto.slice(5):
  bruto==='SEM_ERRO'||codigos.has(bruto)||/^[0-9A-Z]{5}$/.test(bruto)?bruto:'OUTRO';
 export function resumoDiagnostico(itens){

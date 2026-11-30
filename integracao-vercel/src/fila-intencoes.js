@@ -13,7 +13,9 @@ import {validarReciboOperacoes} from './recibo-operacoes.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
-import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao} from './estado-sincronizacao.js';
+import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco} from './estado-sincronizacao.js';
+// PEND-07: retry interval once the same database timeout reached its ceiling.
+const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -391,7 +393,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();
   // The server answered the write itself with the same 5xx error repeatedly: a
   // deterministic failure (not a timeout/overload) needs review, not endless resends.
-  const mesma=categoria==='transitoria'&&fase==='envio'&&erroServidorDeterministico(status,codigo);
+  const mesma=categoria==='transitoria'&&fase==='envio'&&(erroServidorDeterministico(status,codigo)||tempoLimiteBanco(status,codigo));
   const continua=mesma&&anterior?.fase==='envio'&&anterior.status===status&&anterior.codigo===codigo&&atual.repeticoesEnvio>0;
   atual.repeticoesEnvio=continua?atual.repeticoesEnvio+1:mesma?1:0;
   if(!continua)atual.repeticoesDesde=mesma?agora():null;
@@ -405,6 +407,10 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   if(['permissao','validacao','registro_indisponivel'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
   // Review without a proven refusal: the same request can still be resumed by
   // the user (with the receipt lookup first); automatic resumption skips it.
+  // PEND-07 exception, checked first: a database timeout repeated that long is
+  // not a matter for the user. Ceiling of one attempt per hour, reported to the
+  // diagnostics (TLREP), and no review.
+  if(tempoLimiteBanco(status,codigo)&&atual.repeticoesEnvio>=LIMITE_ERRO_SERVIDOR_REPETIDO&&agora()-atual.repeticoesDesde>=JANELA_ERRO_SERVIDOR_REPETIDO_MS&&!atual.recibo){atual.erro={...atual.erro,tempoLimiteRepetido:true};atual.proximaTentativa=agora()+ESPERA_TEMPO_LIMITE_REPETIDO_MS;soltar(atual);return;}
   if(atual.repeticoesEnvio>=LIMITE_ERRO_SERVIDOR_REPETIDO&&agora()-atual.repeticoesDesde>=JANELA_ERRO_SERVIDOR_REPETIDO_MS&&!atual.recibo){atual.estado='bloqueado_validacao';atual.erro={...atual.erro,categoria:'validacao',rejeicaoConfirmada:false,repetida:true};atual.proximaTentativa=Number.MAX_SAFE_INTEGER;}
   soltar(atual);
  });

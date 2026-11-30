@@ -241,6 +241,69 @@ test('falha de versão na lista de Pendências: rótulo próprio, sem botões de
  assert.doesNotMatch(html,/Resultado desconhecido|Retomar tentativas automáticas|Campos ou vínculos/);
 });
 
+test('tempo-limite do banco repetido no envio: teto de reenvios, relato próprio e nenhuma revisão do usuário',async()=>{
+ const {fila,relogio,ler}=novaFila({aleatorio:()=>1});
+ const item=await enfileirarMeta(fila),inicio=relogio.agora;
+ let envios=0;
+ const ciclo=()=>passar(fila,{preparar:preparar(uuid(1)),consultarRecibo:async()=>null,enviar:async()=>{envios++;throw erroCom('canceling statement due to statement timeout',{status:500,code:'57014'});}});
+ // Até o teto: recuo normal (2 s dobrando até 5 min).
+ for(let n=0;n<40&&!ler(item.id)?.erro?.tempoLimiteRepetido;n++){
+  if(n)relogio.agora=ler(item.id).proximaTentativa;
+  await ciclo();
+  const atual=ler(item.id);
+  assert.equal(atual.estado,'resultado_desconhecido');assert.equal(requerRevisaoFila(atual),false);assert.notEqual(atual.proximaTentativa,MAX);
+ }
+ const noTeto=ler(item.id);
+ assert.equal(noTeto.erro.tempoLimiteRepetido,true,'o teto não foi atingido em 40 envios');
+ assert.ok(envios>=5&&envios<=12,`envios até o teto: ${envios}`);
+ assert.ok(relogio.agora-inicio>=600000,'o teto exige pelo menos 10 minutos de repetição');
+ assert.equal(noTeto.proximaTentativa-relogio.agora,3600000,'depois do teto: uma tentativa por hora');
+ assert.deepEqual([noTeto.erro.categoria,noTeto.erro.codigo,noTeto.erro.rejeicaoConfirmada],['transitoria','57014',false]);
+ // Foco, reconexão e o relógio de 120 s não encurtam a espera depois do teto.
+ relogio.agora+=120000;
+ assert.equal(await fila.retomarTransitorias(CONTA),0);
+ assert.equal(ler(item.id).proximaTentativa,noTeto.proximaTentativa);
+ assert.equal(await fila.reservar(CONTA,{dono:'outro'}),null);
+ // Seis horas depois do teto: seis envios (antes, um a cada 5 minutos ou menos, sem fim).
+ const antes=envios;
+ for(let n=0;n<6;n++){relogio.agora=ler(item.id).proximaTentativa;await ciclo();}
+ assert.equal(envios-antes,6);
+ const depois=ler(item.id);
+ assert.equal(depois.estado,'resultado_desconhecido');assert.equal(requerRevisaoFila(depois),false);assert.equal(depois.proximaTentativa-relogio.agora,3600000);
+ // Relato ao diagnóstico com código próprio; texto sem pedir revisão.
+ assert.deepEqual(resumoDiagnostico([depois]),[{estado:'resultado_desconhecido',modulo:'metas',codigo:'TLREP',quantidade:1}]);
+ assert.equal(diagnosticoOperacao(depois,relogio.agora,[depois]).codigo,'TLREP');
+ assert.match(orientacaoPendencia(depois),/demorou além do limite/);assert.match(orientacaoPendencia(depois),/Nenhuma revisão é necessária/);
+ // A retomada explícita do usuário continua disponível e zera o teto.
+ const retomado=await fila.retomar(CONTA,item.id);
+ assert.deepEqual([retomado.proximaTentativa,retomado.repeticoesEnvio,retomado.estado],[0,0,'resultado_desconhecido']);
+ await fila.fechar();
+});
+
+test('tempo-limite do banco isolado (menos de 5 repetições ou menos de 10 minutos) segue o recuo normal, e outro erro zera a contagem',async()=>{
+ const {fila,relogio,ler}=novaFila({aleatorio:()=>1});
+ const item=await enfileirarMeta(fila);
+ const ciclo=props=>passar(fila,{preparar:preparar(uuid(1)),consultarRecibo:async()=>null,enviar:async()=>{throw erroCom('falha',props);}});
+ for(let n=0;n<4;n++){await ciclo({status:500,code:'57014'});relogio.agora=ler(item.id).proximaTentativa;}
+ assert.equal(ler(item.id).repeticoesEnvio,4);assert.equal(ler(item.id).erro.tempoLimiteRepetido,undefined);
+ await ciclo({status:503});
+ assert.equal(ler(item.id).repeticoesEnvio,0,'um erro diferente interrompe a sequência');
+ // Trava do banco (55P03) entra na mesma regra de teto.
+ for(let n=0;n<40&&!ler(item.id).erro.tempoLimiteRepetido;n++){relogio.agora=ler(item.id).proximaTentativa;await ciclo({status:500,code:'55P03'});}
+ assert.equal(ler(item.id).erro.tempoLimiteRepetido,true);assert.equal(requerRevisaoFila(ler(item.id)),false);
+ await fila.fechar();
+});
+
+test('tempo-limite repetido na lista de Pendências: não é mostrado como conexão instável e mantém a retomada manual',async()=>{
+ const noTeto={id:uuid(1),estado:'resultado_desconhecido',tentativas:10,falhas:10,proximaTentativa:Date.now()+3600000,payload:[operacao(uuid(1))],enviadoEm:1,erro:{status:500,codigo:'57014',categoria:'transitoria',rejeicaoConfirmada:false,fase:'envio',tempoLimiteRepetido:true},original:{modulo:'metas',intencao:{edicoes:[]}}};
+ const html=await desenharPendencias([noTeto]);
+ assert.match(html,/Banco demorando — nova tentativa em cerca de 1 hora/);assert.match(html,/demorou além do limite/);assert.match(html,/Revisar esta alteração/);
+ assert.doesNotMatch(html,/conexão com o servidor está instável|Retomar tentativas automáticas/);
+ // Falha transitória comum com muitas tentativas continua como "atrasado".
+ const atrasado={...noTeto,erro:{status:503,codigo:'TRANSPORTE',categoria:'transitoria',rejeicaoConfirmada:false,fase:'envio'},proximaTentativa:Date.now()+60000};
+ assert.match(await desenharPendencias([atrasado]),/atrasado \(tentando novamente automaticamente\)/);
+});
+
 // Um apelido por linha: código local guardado no item → código de 5 caracteres
 // aceito pelo validador do servidor (^[0-9A-Z]{5}$). Antes, todos viravam OUTRO.
 const APELIDOS=[
