@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {podeMoverMunicipio,destinosMunicipio,erroMovimentoMunicipio,moverClienteDeMunicipio,revisaoMunicipioPendente,marcarRevisaoMunicipio,criarApiMoverMunicipio,ERRO_FUNCAO_AUSENTE_MUNICIPIO} from '../src/mover-municipio.js';
+import {podeMoverMunicipio,destinosMunicipio,erroMovimentoMunicipio,moverClienteDeMunicipio,revisaoMunicipioPendente,marcarRevisaoMunicipio,criarApiMoverMunicipio,ERRO_FUNCAO_AUSENTE_MUNICIPIO,ERRO_SEM_VINCULO_MUNICIPIO} from '../src/mover-municipio.js';
 import {declaracoes} from './helpers/fonte-src.mjs';
 
 const diretor={id:'erp_d',nome:'Diretora',setor:'diretoria',ativo:true};
@@ -73,17 +73,18 @@ test('EDI-C9: revisão de Financeiro, CRM e Documental some quando as três est�
  assert.equal(revisaoMunicipioPendente(db.processos[1]),null);
 });
 
+const UUID_CLIENTE='10000000-0000-4000-8000-000000000301';
 test('EDI-C9: o app chama a função do banco e explica quando ela ainda não foi aplicada',async()=>{
  const chamadas=[];
  const api=criarApiMoverMunicipio(async(path,opcoes)=>{chamadas.push([path,JSON.parse(opcoes.body)]);return {codigo:'ITA02_004',codigo_anterior:'GUA01_001',remessa_id:'r2'};});
  assert.equal((await api({cliente:{id:'local',financeiroRef:'fin',codigo:'GUA01_001'},remessaId:'r2',motivo:'  motivo informado  '})).codigo,'ITA02_004');
  assert.deepEqual(chamadas,[['rpc/integracao_mover_cliente_municipio',{p_cliente:'fin',p_remessa:'r2',p_motivo:'motivo informado',p_codigo_atual:'GUA01_001'}]]);
  const ausente=criarApiMoverMunicipio(async()=>{throw Object.assign(new Error('Could not find the function public.integracao_mover_cliente_municipio'),{code:'PGRST202',status:404});});
- await assert.rejects(ausente({cliente:{id:'x',codigo:'A'},remessaId:'r2',motivo:'motivo informado'}),e=>e.message===ERRO_FUNCAO_AUSENTE_MUNICIPIO);
+ await assert.rejects(ausente({cliente:{id:UUID_CLIENTE,codigo:'A'},remessaId:'r2',motivo:'motivo informado'}),e=>e.message===ERRO_FUNCAO_AUSENTE_MUNICIPIO);
  const recusa=criarApiMoverMunicipio(async()=>{throw Object.assign(new Error('Somente a Diretoria pode mover cliente para outro município.'),{code:'42501',status:403});});
- await assert.rejects(recusa({cliente:{id:'x',codigo:'A'},remessaId:'r2',motivo:'motivo informado'}),/Somente a Diretoria/);
+ await assert.rejects(recusa({cliente:{id:UUID_CLIENTE,codigo:'A'},remessaId:'r2',motivo:'motivo informado'}),/Somente a Diretoria/);
  const vazia=criarApiMoverMunicipio(async()=>null);
- await assert.rejects(vazia({cliente:{id:'x',codigo:'A'},remessaId:'r2',motivo:'motivo informado'}),/não confirmou/);
+ await assert.rejects(vazia({cliente:{id:UUID_CLIENTE,codigo:'A'},remessaId:'r2',motivo:'motivo informado'}),/não confirmou/);
 });
 
 test('EDI-C9: a ficha mostra a ação só para a Diretoria e o aviso de revisão',async()=>{
@@ -94,4 +95,24 @@ test('EDI-C9: a ficha mostra a ação só para a Diretoria e o aviso de revisão
  assert.match(ficha,/<AvisoRevisaoMunicipio p=\{p\}/);
  assert.match(ficha,/recarregar\?\.\(\{ force: true, fichas: \[p\.id\] \}\)/);
  assert.match(ficha,/AMBIENTE\.DEMO \? mutar : mutar\.confirmado\)\(\(d\) => \{ const q = d\.processos\.find\(\(x\) => x\.id === p\.id\); if \(!q\) throw new Error\("Este cadastro está indisponível\. Reabra a ficha\."\); marcarRevisaoMunicipio/);
+});
+
+test('EDI-C9: ficha sem vínculo no Financeiro não chama o banco e explica o motivo',async()=>{
+ const db=base(),cliente=db.processos[0];
+ const semVinculo={...cliente,id:'p_local'};
+ // A tela (fora da demonstração) bloqueia com a mensagem; a demonstração continua movendo a ficha local.
+ assert.equal(erroMovimentoMunicipio({usuario:diretor,cliente:semVinculo,remessa:db.remessas[1],motivo:'cadastro no município errado',exigirVinculo:true}),ERRO_SEM_VINCULO_MUNICIPIO);
+ assert.equal(erroMovimentoMunicipio({usuario:diretor,cliente:semVinculo,remessa:db.remessas[1],motivo:'cadastro no município errado'}),'');
+ assert.equal(erroMovimentoMunicipio({usuario:diretor,cliente:{...cliente,id:'p_local',financeiroRef:UUID_CLIENTE},remessa:db.remessas[1],motivo:'cadastro no município errado',exigirVinculo:true}),'');
+ assert.equal(erroMovimentoMunicipio({usuario:diretor,cliente:{...cliente,id:UUID_CLIENTE},remessa:db.remessas[1],motivo:'cadastro no município errado',exigirVinculo:true}),'');
+ const chamadas=[];
+ const api=criarApiMoverMunicipio(async(...a)=>{chamadas.push(a);return {codigo:'X',remessa_id:'r2'};});
+ await assert.rejects(api({cliente:semVinculo,remessaId:'r2',motivo:'motivo informado'}),e=>e.message===ERRO_SEM_VINCULO_MUNICIPIO);
+ assert.equal(chamadas.length,0,'nada enviado ao banco');
+ // Se o banco ainda recusar o identificador (22P02), a mensagem técnica não chega à tela.
+ const invalido=criarApiMoverMunicipio(async()=>{throw Object.assign(new Error('invalid input syntax for type uuid: "p_local"'),{code:'22P02',status:400});});
+ await assert.rejects(invalido({cliente:{id:'p_local',financeiroRef:'nao-uuid',codigo:'A'},remessaId:'r2',motivo:'motivo informado'}),e=>e.message===ERRO_SEM_VINCULO_MUNICIPIO&&e.code==='22P02');
+ const modal=await readFile(new URL('../src/MoverMunicipio.jsx',import.meta.url),'utf8');
+ assert.match(modal,/erroMovimentoMunicipio\(\{ usuario, cliente: p, remessa, motivo, rascunhoAberto, exigirVinculo: !demo \}\)/);
+ assert.match(modal,/invalido === ERRO_SEM_VINCULO_MUNICIPIO && <p role="alert"[^>]*>\{ERRO_SEM_VINCULO_MUNICIPIO\}<\/p>/);
 });

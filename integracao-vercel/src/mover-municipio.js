@@ -9,6 +9,12 @@ import {requisicao} from './dados-compartilhados.js';
 export const MOTIVO_MINIMO_MUNICIPIO = 10;
 export const AREAS_REVISAO_MUNICIPIO = [['financeiro', 'Financeiro'], ['crm', 'CRM'], ['documental', 'Documental']];
 export const ERRO_FUNCAO_AUSENTE_MUNICIPIO = 'Mover cliente para outro município ainda depende da atualização do banco, que não foi aplicada. Nada foi alterado.';
+export const ERRO_SEM_VINCULO_MUNICIPIO = 'Vincule o cadastro ao Financeiro antes de mover de município. Nada foi alterado.';
+
+// A função do banco move o cliente do Financeiro (uuid). Ficha só do Integração (id
+// textual, sem financeiroRef) não tem o que mover lá.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const idFinanceiroMunicipio = cliente => cliente?.financeiroRef || (UUID.test(String(cliente?.id ?? '')) ? cliente.id : '');
 
 // Perfil ativo da Diretoria (Administrador, Diretor Técnico, Diretor de Projetos), a mesma regra do arquivamento.
 export const podeMoverMunicipio = usuario => podeArquivar(usuario);
@@ -27,9 +33,10 @@ export function destinosMunicipio(db, cliente) {
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-export function erroMovimentoMunicipio({ usuario, cliente, remessa, motivo, rascunhoAberto = false }) {
+export function erroMovimentoMunicipio({ usuario, cliente, remessa, motivo, rascunhoAberto = false, exigirVinculo = false }) {
   if (!podeMoverMunicipio(usuario)) return 'Somente a Diretoria pode mover cliente para outro município.';
   if (!cliente || cliente._resumo) return 'Abra o município e carregue a ficha antes de mover o cliente.';
+  if (exigirVinculo && !idFinanceiroMunicipio(cliente)) return ERRO_SEM_VINCULO_MUNICIPIO;
   if (rascunhoAberto) return 'Salve ou descarte as alterações da ficha antes de mover o cliente.';
   if (!remessa) return 'Escolha a remessa de destino.';
   if (remessa.municipioId === cliente.municipioId) return 'A remessa escolhida é do mesmo município. Para trocar de remessa no mesmo município, use o campo Remessa da ficha.';
@@ -77,16 +84,19 @@ export function marcarRevisaoMunicipio(cliente, area, usuario, data = new Date()
   return cliente;
 }
 
+const uuidInvalido = e => e?.code === '22P02' || /22P02|invalid input syntax for type uuid/i.test(String(e?.message || ''));
 const funcaoAusente = e => e?.code === 'PGRST202' || /PGRST202|could not find the function|function .*does not exist/i.test(String(e?.message || ''));
 
 export function criarApiMoverMunicipio(transportar = requisicao) {
   return async ({ cliente, remessaId, motivo }) => {
-    const id = cliente?.financeiroRef || cliente?.id;
+    const id = idFinanceiroMunicipio(cliente);
+    if (!id) throw new Error(ERRO_SEM_VINCULO_MUNICIPIO);
     let resposta;
     try {
       resposta = await transportar('rpc/integracao_mover_cliente_municipio', { method: 'POST', body: JSON.stringify({ p_cliente: id, p_remessa: remessaId, p_motivo: String(motivo ?? '').trim(), p_codigo_atual: cliente?.codigo ?? null }) });
     } catch (e) {
       if (funcaoAusente(e)) throw Object.assign(new Error(ERRO_FUNCAO_AUSENTE_MUNICIPIO), { code: 'PGRST202', cause: e });
+      if (uuidInvalido(e)) throw Object.assign(new Error(ERRO_SEM_VINCULO_MUNICIPIO), { code: '22P02', cause: e });
       throw e;
     }
     const valor = Array.isArray(resposta) && resposta.length === 1 ? resposta[0] : resposta;
