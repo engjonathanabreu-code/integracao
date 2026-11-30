@@ -249,20 +249,32 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   }
   scope.conferir();return result;
 }
+// SYNC-C10: pages use OFFSET, so a row added or removed between two pages
+// shifts the next one (a repeated or skipped row). The whole load is repeated
+// when a repetition appears or a count differs from page 0's total.
+const TENTATIVAS_CARGA_MUNICIPIO=3;
 export async function lerMoradoresMunicipio(municipio) {
   const scope=capturarSessao();
   // BD-C2: clients also come in pages of 500. Until the database has the new
   // parameter (PGRST202) the load falls back to every client on page 0.
   let paginado=true;
   const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
-  let carga;
-  try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202')throw e;paginado=false;carga=await pagina(0);}
-  scope.conferir();
-  const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
-  for(let inicio=500;inicio<Math.max(carga.total||0,totalClientes??0);inicio+=500){const next=await pagina(inicio);scope.conferir();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
-  if(totalClientes!==null)carga.clientes=[...new Map(carga.clientes.map(c=>[c.id,c])).values()];
-  if(totalClientes!==null&&carga.clientes.length!==totalClientes)throw Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
-  return carga;
+  const alterada=()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
+  const semRepeticao=(lista,chave)=>new Set(lista.map(chave)).size===lista.length;
+  for(let tentativa=1;;tentativa++){
+    let carga;
+    try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202'||!paginado)throw e;paginado=false;carga=await pagina(0);}
+    scope.conferir();
+    const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
+    const fim=Math.max(carga.total||0,totalClientes??0);
+    for(let inicio=500;inicio<fim;inicio+=500){const next=await pagina(inicio);scope.conferir();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
+    // A single page is one statement snapshot: rows and totals always agree.
+    const completa=(totalClientes===null||carga.clientes.length===totalClientes)&&(fim<=500||
+      semRepeticao(carga.clientes,c=>c.id)&&semRepeticao(carga.complementos,e=>e.registro_id)&&
+      (!Number.isSafeInteger(carga.total)||carga.complementos.length===carga.total));
+    if(completa)return carga;
+    if(tentativa>=TENTATIVAS_CARGA_MUNICIPIO)throw alterada();
+  }
 }
 export async function lerResumoMoradores(db) {
   const scope=capturarSessao();scope.conferir();
@@ -435,6 +447,40 @@ export function documentoAoTrocarTipoPessoa(antes,depois) {
   const documento=String((pj(depois)?depois?.requerente?.cnpj:depois?.requerente?.cpf)??'').trim();
   return documento||undefined;
 }
+const perfilDoResponsavel=(id,before,after,state)=>{
+  const direto=rawUser(id);
+  if((state.base.profiles||[]).some(p=>p.id===direto))return direto;
+  const refs=new Set([...(before.usuarios||[]),...(after.usuarios||[]),...(state.base.integracao_complementos||[]).filter(e=>e.colecao==='usuarios'&&e.registro_id===id&&(!e.referencia_id||e.referencia_id===e.dados?.erpRef)).map(e=>({...e.dados,id:e.registro_id}))].filter(u=>u.id===id&&uuid(u.erpRef)).map(u=>u.erpRef));
+  return refs.size===1?[...refs][0]:direto;
+};
+// SYNC-M12: the same rule as RESPONSAVEL_INDISPONIVEL below. Only a newly
+// assigned responsável without an active ERP profile is listed; existing
+// assignments are never touched.
+export function responsaveisIndisponiveis(before,after,state){
+  const lista=[];
+  if(!state?.base||!before)return lista;
+  for(const m of after?.metas||[]){
+    if(ideiaPlanejamento(m)||!uuid(m.id))continue;
+    const anterior=(before.metas||[]).find(x=>x.id===m.id);
+    const prev=ideiaPlanejamento(anterior) && !(state.base.metas||[]).some(x=>x.id===m.id) ? null : anterior;
+    const anteriores=new Set((prev?.responsaveis||[]).map(id=>perfilDoResponsavel(id,before,after,state)));
+    for(const responsavel of m.responsaveis||[]){
+      const u=perfilDoResponsavel(responsavel,before,after,state),perfil=(state.base.profiles||[]).find(p=>p.id===u);
+      if(anteriores.has(u)||perfil?.ativo===true)continue;
+      const usuario=[...(after.usuarios||[]),...(before.usuarios||[])].find(x=>x.id===responsavel);
+      lista.push({metaId:m.id,meta:m.titulo||'',responsavel,nome:perfil?.nome||usuario?.nome||''});
+    }
+  }
+  return lista;
+}
+// Removes only those responsáveis; the rest of the edit is kept as it is.
+export function semResponsaveisIndisponiveis(before,after,state){
+  const removidos=responsaveisIndisponiveis(before,after,state);
+  if(!removidos.length)return {dados:after,removidos};
+  const dados=copy(after);
+  for(const m of dados.metas){const fora=new Set(removidos.filter(x=>x.metaId===m.id).map(x=>x.responsavel));if(fora.size)m.responsaveis=m.responsaveis.filter(r=>!fora.has(r));}
+  return {dados,removidos};
+}
 export function alteracoesCompartilhadas(before,after,state,actor) {
   const ops=[];
   for (const b of state.bindings) {
@@ -489,12 +535,7 @@ export function alteracoesCompartilhadas(before,after,state,actor) {
   const insert=(table,id,changes)=>ops.push({table,key:{id},insert:true,changes});
   const newItems=(a,b)=>(b||[]).filter(x=>!(a||[]).some(y=>y.id===x.id));
   const who=actor.erpRef||rawUser(actor.id), name=actor.nome;
-  const perfilResponsavel=id=>{
-    const direto=rawUser(id);
-    if((state.base.profiles||[]).some(p=>p.id===direto))return direto;
-    const refs=new Set([...(before.usuarios||[]),...(after.usuarios||[]),...(state.base.integracao_complementos||[]).filter(e=>e.colecao==='usuarios'&&e.registro_id===id&&(!e.referencia_id||e.referencia_id===e.dados?.erpRef)).map(e=>({...e.dados,id:e.registro_id}))].filter(u=>u.id===id&&uuid(u.erpRef)).map(u=>u.erpRef));
-    return refs.size===1?[...refs][0]:direto;
-  };
+  const perfilResponsavel=id=>perfilDoResponsavel(id,before,after,state);
   const link=e=> e ? {entidade_tipo:e.tipo==='nucleo'?'processo':e.tipo,entidade_id:after.nucleos.find(n=>n.id===e.id)?.externo?.kanbanId||e.id} : {};
   const requireUuid=id=> {if(!uuid(id)) throw erroLocal('Este cadastro local precisa ser vinculado antes de ser gravado no banco compartilhado. Os dados locais foram preservados.','CADASTRO_LOCAL_SEM_VINCULO');return id;};
   // Um município sintético (só do kanban) vira o registro real do financeiro quando ele existe com o mesmo nome e UF.

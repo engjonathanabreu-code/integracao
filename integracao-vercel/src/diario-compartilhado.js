@@ -2,7 +2,7 @@ import {vinculoConfirmadoParaRetomada,limitarOperacoesRetomada} from './retomada
 import {conflitoReconciliavelPreferencias,escopoPreferencias,provarPreferenciasNoServidor} from './reconciliacao-preferencias.js';
 import {conferirRetomadaCrm,elegivelRetomadaCrm} from './retomada-remota-validacao.js';
 import {motivoEspera} from './estado-sincronizacao.js';
-import {validarVinculoMoradoresDoEnvio} from './dados-compartilhados.js';
+import {validarVinculoMoradoresDoEnvio,responsaveisIndisponiveis,semResponsaveisIndisponiveis} from './dados-compartilhados.js';
 import {provarMetasNoServidor,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {ajustarComparacaoFinanceira} from './contrato-financeiro.js';
 import {revisaoDeRecusa,classificarFalha,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
@@ -18,6 +18,8 @@ import {arquivosDaIntencao,arquivoEmConflito,conflitoArquivoReconciliavel} from 
 import {arquivoPresenteIdentico,confirmarArquivos} from './arquivos-compartilhados.js';
 import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
+// SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
+const podeEnviarSemResponsaveis=i=>i?.erro?.codigo==='RESPONSAVEL_INDISPONIVEL'&&!i.recibo&&revisaoDeRecusa(i);
 const uuidHash=h=>`${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
 export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetarProvaMetas=r=>r,planejarMetas,confirmarEstado=()=>{},enviar,consultarRecibo,confirmar,aceitarLeitura=async()=>{},atualizou,notificar=()=>{},estadoSessao,conferirArquivo=arquivoPresenteIdentico,concluirArquivos=confirmarArquivos,fila=abrirFilaIntencoes()}){
  const canal=typeof BroadcastChannel==='function'?new BroadcastChannel('integracao-diario-v2:'+conta):null;
@@ -246,7 +248,10 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   // to recognize current values after a receipt. Never rewrite a sent request.
   const r=aplicarIntencao(remoto.db,edicoes,{preservarDerivadas:preservarDerivadasFixadas(item)});
   const leitura=await revisarLeitura(item,remoto);conferir();
-  revisao={id,item,remoto:remoto.db,edicoes,conflitos:r.conflitos,leitura,snapshot:snapshotLeitura(item,remoto,edicoes)};return {...revisao,dados:r.dados};
+  revisao={id,item,remoto:remoto.db,edicoes,conflitos:r.conflitos,leitura,snapshot:snapshotLeitura(item,remoto,edicoes)};
+  // SYNC-M12: who blocks this edit, so the review can offer to send without them.
+  const indisponiveis=podeEnviarSemResponsaveis(item)&&!r.conflitos.length?responsaveisIndisponiveis(remoto.db,r.dados,remoto):[];
+  return {...revisao,dados:r.dados,responsaveisIndisponiveis:indisponiveis};
  }
  async function retomarRecusaCrm({pedido,revisao:revisaoSolicitada,validar,verificar}){
   await capturas;await corrente;conferir();verificar();await atualizar();verificar();
@@ -286,9 +291,10 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   await aceitarLeitura(atual,remoto);conferir();
   if(revisao===mostrada)revisao=null;sinalizar();await atualizar();
  }
- async function resolver(id,escolhas){
+ async function resolver(id,escolhas,{semResponsaveis=false}={}){
   if(!revisao||revisao.id!==id)throw Error('Abra a prévia da pendência antes de confirmar.');
   const mostrada=revisao;
+  if(semResponsaveis&&!podeEnviarSemResponsaveis(mostrada.item))throw Object.assign(Error('Esta pendência não foi recusada por responsável inativo. Abra novamente a prévia.'),{code:'REVISAO_NECESSARIA'});
   // Background processing may have finished while this preview remained open.
   // A blocked decision still requires its original checks, never an implicit
   // acceptance of another tab's resolution.
@@ -317,7 +323,14 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    // Unknown writes and receipts are never replaced with a new request.
    await fila.retomar(conta,id);if(revisao===mostrada)revisao=null;await atualizar();return;
   }
-  let edicoes=extrairIntencao(remoto.db,r.dados);
+  let dados=r.dados;
+  if(semResponsaveis){
+   // A new request without the inactive assignments; the original stays archived.
+   const ajuste=semResponsaveisIndisponiveis(remoto.db,r.dados,remoto);
+   if(!ajuste.removidos.length)throw Object.assign(Error('O responsável voltou a ficar ativo. Abra novamente a prévia e confirme a retomada.'),{code:'REVISAO_NECESSARIA'});
+   dados=ajuste.dados;
+  }
+  let edicoes=extrairIntencao(remoto.db,dados);
   const arquivos=arquivosDaIntencao(mostrada.item,items);
   if(mostrada.item.erro?.codigo==='PT409'&&Object.keys(arquivos).length){
    // "Keep my version" after a refused file conflict: the replacement is based
@@ -332,7 +345,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   }
   // Explicitly accepting the server still leaves an auditable no-op replacement.
   if(!edicoes.length&&!Object.keys(arquivos).length){await fila.aceitarRemoto(conta,id);revisao=null;await atualizar();return;}
-  await adicionar(remoto.db,r.dados,arquivos,{substituirId:id});revisao=null;await atualizar();
+  await adicionar(remoto.db,dados,arquivos,{substituirId:id});revisao=null;await atualizar();
  }
  async function descartar(id){
   if(!revisao||revisao.id!==id||!revisaoDeRecusa(revisao.item))throw Error('Abra a prévia de uma tentativa recusada antes de descartá-la.');

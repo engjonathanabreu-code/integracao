@@ -15,8 +15,8 @@ test('initial load never requests complete resident tables or municipal RPC',asy
 });
 test('municipal paging always includes selected municipality and detail mode',async()=>{
  const prev=global.fetch,requests=[];definirSessao({access_token:'fixture',expires_in:3600});
- global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);return Response.json({clientes:p.inicio?[]:[{id:'one'}],complementos:[{registro_id:String(p.inicio)}],total:p.inicio?null:501});};
- try{const r=await lerMoradoresMunicipio(id(2));assert.equal(r.clientes.length,1);assert.equal(r.complementos.length,2);assert.deepEqual(requests,[{municipio:id(2),resumo:false,inicio:0,clientes_paginados:true},{municipio:id(2),resumo:false,inicio:500,clientes_paginados:true}]);}finally{global.fetch=prev;definirSessao(null);}
+ global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);return Response.json({clientes:p.inicio?[]:[{id:'one'}],complementos:Array.from({length:p.inicio?1:500},(_,i)=>({registro_id:String(p.inicio+i)})),total:p.inicio?null:501,total_clientes:p.inicio?null:1});};
+ try{const r=await lerMoradoresMunicipio(id(2));assert.equal(r.clientes.length,1);assert.equal(r.complementos.length,501);assert.deepEqual(requests,[{municipio:id(2),resumo:false,inicio:0,clientes_paginados:true},{municipio:id(2),resumo:false,inicio:500,clientes_paginados:true}]);}finally{global.fetch=prev;definirSessao(null);}
 });
 test('BD-C2: municipal load reads clients in pages and falls back while the database lacks the parameter',async()=>{
  const prev=global.fetch;definirSessao({access_token:'fixture',expires_in:3600});
@@ -30,6 +30,23 @@ test('BD-C2: municipal load reads clients in pages and falls back while the data
   // Shifted pages (a client removed while reading) never become a silent partial list.
   global.fetch=async(url,options)=>{const p=JSON.parse(options.body);const lista=p.inicio?clientes.slice(1):clientes;return Response.json({clientes:lista.slice(p.inicio,p.inicio+500),complementos:[],total:p.inicio?null:0,total_clientes:p.inicio?null:1203});};
   await assert.rejects(lerMoradoresMunicipio(id(2)),e=>e.code==='CARGA_ALTERADA');
+  // SYNC-C10: a resident removed between pages is no longer skipped silently;
+  // the load is read again and the second, stable read is returned.
+  requests=[];let leituras=0;
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);if(!p.inicio)leituras++;const lista=leituras===1&&p.inicio?complementos.slice(1):complementos;return Response.json({clientes:clientes.slice(p.inicio,p.inicio+500),complementos:lista.slice(p.inicio,p.inicio+500),total:p.inicio?null:700,total_clientes:p.inicio?null:1203});};
+  r=await lerMoradoresMunicipio(id(2));
+  assert.deepEqual(r.complementos,complementos);assert.deepEqual(r.clientes,clientes);
+  assert.deepEqual(requests.map(p=>p.inicio),[0,500,1000,0,500,1000]);
+  // A resident added between pages repeats a row: also read again.
+  requests=[];leituras=0;
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);if(!p.inicio)leituras++;const lista=leituras===1&&p.inicio?[{registro_id:'novo'},...complementos]:complementos;return Response.json({clientes:clientes.slice(p.inicio,p.inicio+500),complementos:lista.slice(p.inicio,p.inicio+500),total:p.inicio?null:700,total_clientes:p.inicio?null:1203});};
+  r=await lerMoradoresMunicipio(id(2));
+  assert.deepEqual(r.complementos,complementos);assert.equal(requests.length,6);
+  // Still changing after every attempt: never a silent partial list.
+  requests=[];
+  global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);const lista=p.inicio?complementos.slice(1):complementos;return Response.json({clientes:clientes.slice(p.inicio,p.inicio+500),complementos:lista.slice(p.inicio,p.inicio+500),total:p.inicio?null:700,total_clientes:p.inicio?null:1203});};
+  await assert.rejects(lerMoradoresMunicipio(id(2)),e=>e.code==='CARGA_ALTERADA');
+  assert.equal(requests.filter(p=>!p.inicio).length,3);
   // Database without the new parameter: one PGRST202, then the previous contract.
   requests=[];
   global.fetch=async(url,options)=>{const p=JSON.parse(options.body);requests.push(p);if(p.clientes_paginados)return Response.json({code:'PGRST202',message:'Could not find the function'},{status:404});return Response.json({clientes:p.inicio?[]:clientes,complementos:complementos.slice(p.inicio,p.inicio+500),total:p.inicio?null:700});};

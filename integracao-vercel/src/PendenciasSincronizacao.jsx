@@ -59,6 +59,18 @@ function DetalhesValidacao({item}){
   {dados.referencias.length>0&&<> · {dados.referencias.length===1?'Referência no pedido':'Referências candidatas'}: {dados.referencias.join(', ')}</>}
  </p>;
 }
+// SYNC-M12: a responsável deactivated after the edit no longer parks the item
+// for good; the review offers the same edit without that assignment.
+export function textoSemResponsaveis(lista){
+ const nomes=[...new Set(lista.map(x=>x.nome||'responsável sem perfil'))],um=nomes.length===1;
+ return {botao:`Enviar sem ${um?nomes[0]:'esses responsáveis'}`,
+  aviso:`${um?nomes[0]:nomes.join(', ')} não ${um?'tem':'têm'} perfil ativo no cadastro atual. Você pode enviar o restante desta alteração sem ${um?'essa atribuição':'essas atribuições'}; o pedido original fica arquivado no histórico local.`,
+  confirmar:`Enviar esta alteração sem ${um?nomes[0]:nomes.join(', ')} como responsável? O restante segue como foi editado e o original fica arquivado no histórico local.`};
+}
+function EnviarSemResponsaveis({lista,ocupado,enviar}){
+ const t=textoSemResponsaveis(lista);
+ return <><p>{t.aviso}</p><button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(t.confirmar))enviar();}}>{t.botao}</button></>;
+}
 const valor=v=>v===undefined?'Não disponível nesta leitura':v===null?'Ausente':typeof v==='object'?JSON.stringify(v,null,2):String(v);
 export default function PendenciasSincronizacao({sync}){
  const [ocupado,setOcupado]=useState(false);
@@ -99,7 +111,8 @@ export default function PendenciasSincronizacao({sync}){
      {p.leitura.arquivos.map(a=><details key={a.id}><summary>Arquivo: {a.chave}</summary><p>Metadados enviados: {valor(a.esperado)}</p><p>Metadados atuais: {valor(a.atual)}</p></details>)}
      <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.resolverPendencia({}))}>Repetir somente a leitura</button>
      <button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm('Reconhecer os valores e arquivos atuais desta prévia sem reenviar a alteração? O pedido e o conteúdo original continuarão arquivados neste aparelho.'))executar(sync.reconhecerPendencia);}}>Reconhecer valores atuais sem reenviar</button>
-    </section>:p.conflitos.length&&!(p.item.estado.startsWith('bloqueado')&&!revisaoDeRecusa(p.item)&&!p.item.recibo)?<RevisaoConcorrencia key={p.id} conflitos={p.conflitos} dados={p.dados} resolver={escolhas=>executar(()=>sync.resolverPendencia(escolhas))}/>:<><details><summary>Ver alterações preservadas</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:300,overflow:'auto'}}>{JSON.stringify(p.edicoes,null,2)}</pre></details><button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.resolverPendencia({}))}>Confirmar retomada deste item</button></>}
+    </section>:p.conflitos.length&&!(p.item.estado.startsWith('bloqueado')&&!revisaoDeRecusa(p.item)&&!p.item.recibo)?<RevisaoConcorrencia key={p.id} conflitos={p.conflitos} dados={p.dados} resolver={escolhas=>executar(()=>sync.resolverPendencia(escolhas))}/>:<><details><summary>Ver alterações preservadas</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:300,overflow:'auto'}}>{JSON.stringify(p.edicoes,null,2)}</pre></details><button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.resolverPendencia({}))}>Confirmar retomada deste item</button>
+     {p.responsaveisIndisponiveis?.length>0&&<EnviarSemResponsaveis lista={p.responsaveisIndisponiveis} ocupado={ocupado} enviar={()=>executar(()=>sync.resolverPendencia({},{semResponsaveis:true}))}/>}</>}
     {revisaoDeRecusa(p.item)&&!p.item.recibo&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm('Descartar somente esta alteração recusada e manter os valores compartilhados? O original ficará arquivado no histórico local.'))executar(sync.descartarPendencia);}}>Descartar esta alteração sem aplicar</button>}
    </>}
    <button className="btn btn-sm" disabled={ocupado} onClick={sync.fecharPrevia}>Fechar prévia</button>
