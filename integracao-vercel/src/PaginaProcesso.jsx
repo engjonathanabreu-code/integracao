@@ -54,7 +54,7 @@ function PainelEtapa({ db, p, ctx, usuario, mutar, setToast, setModal, onAbrirAb
   const log = { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined };
   if (!ativo(p)) {
     return (
-      <Secao titulo={`Morador ${p.situacao.toLowerCase()}`}>
+      <Secao titulo={`Cliente ${p.situacao.toLowerCase()}`}>
         <p style={{ margin: "0 0 8px" }}>{p.motivoSituacao || "Sem motivo registrado."}</p>
         <p className="ajuda" style={{ margin: "0 0 12px" }}>Não conta para as etapas do núcleo. Os dados continuam guardados.</p>
         {perm.situacao && <button className="btn" onClick={() => setModal({ tipo: "situacao" })}><Undo2 size={16} />Alterar situação</button>}
@@ -196,7 +196,7 @@ function AbaObservacoesProcesso({ p, usuario, mutar, setToast, cancelado, pedido
     mutar((d) => { const q = d.processos.find((x) => x.id === p.id); q.observacoes = (q.observacoes || []).filter((y) => y.id !== o.id); return d; }, "Observação removida", { ...log, detalhe: `${p.codigo}: ${o.texto.slice(0, 60)}` });
   };
   return (
-    <Secao titulo={`Observações da equipe${lista.length ? ` (${lista.length})` : ""}`} nota="Anotações sobre este morador, visíveis para toda a equipe. As permanentes vieram do Integrado ou de etapas concluídas e não podem ser apagadas.">
+    <Secao titulo={`Observações da equipe${lista.length ? ` (${lista.length})` : ""}`} nota="Anotações sobre este cliente, visíveis para toda a equipe. As permanentes vieram do Integrado ou de etapas concluídas e não podem ser apagadas.">
       {pode && (
         <div className="flex gap-2" style={{ marginBottom: 12 }}>
           <textarea className="inp" rows={2} value={texto} placeholder="Escreva uma observação" onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) registrar(); }} aria-label="Nova observação" />
@@ -283,7 +283,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     return () => clearTimeout(espera);
   }, [rascunho, autoSalvar, confirmandoCadastro]);
 
-  if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Morador não encontrado.</p></div>;
+  if (!p || !rascunho) return <div className="contem"><Migalhas itens={caminho(db, {})} ir={ir} /><p>Cliente não encontrado.</p></div>;
   const r = remessaDe(db, p.remessaId);
   const ctx = contexto(db, p);
   const cancelado = !ativo(p);
@@ -347,13 +347,13 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     const avisar = salvandoAuto.current ? recusarAuto : setToast;
     if (invalidos.length) { setErroCadastro(avisoCadastro.mensagem); if (aba !== "cadastro" && !observacaoPendente) setAba("cadastro"); setTimeout(() => irAoPrimeiroErro(document), 0); return; }
     const remessaNova = remessaDe(db, rascunho.remessaId);
-    if (!remessaNova || remessaNova.municipioId !== p.municipioId) { avisar("Escolha uma remessa do município do morador."); return; }
+    if (!remessaNova || remessaNova.municipioId !== p.municipioId) { avisar("Escolha uma remessa do município do cliente."); return; }
     const nucleoSel = rascunho.nucleoId ? nucleoDe(db, rascunho.nucleoId) : null;
     if (nucleoSel && nucleoSel.remessaId && nucleoSel.remessaId !== rascunho.remessaId) { avisar(`O ${nucleoSel.codigo} pertence a ${nomeRemessa(db, remessaDe(db, nucleoSel.remessaId))}. Escolha outro núcleo.`); return; }
     const vincular = nucleoSel && !nucleoSel.remessaId;
     let alteracaoCodigo;
     try {
-      if (rascunho.codigo !== baseFormulario.current.codigo && (cancelado || !(perm.editarClientes || perm.cadastro))) throw new Error("Você não tem permissão para editar o código do morador.");
+      if (rascunho.codigo !== baseFormulario.current.codigo && (cancelado || !(perm.editarClientes || perm.cadastro))) throw new Error("Você não tem permissão para editar o código do cliente.");
       alteracaoCodigo = resolverCodigoMorador({ atual: { ...p, codigo: baseFormulario.current.codigo }, rascunho, processos: (db._baseArquivo || db).processos });
     } catch (e) { avisar(e.message); return; }
     if (alteracaoCodigo && conferindoCodigo.current) return;
@@ -378,14 +378,14 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
     }
     const novoCodigo = alteracaoCodigo?.codigo;
     const novoNumero = alteracaoCodigo?.numeroCliente;
-    const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
+    const nomes = Array.from(new Set(alterados.map((k) => (k === "codigo" ? "Código do cliente" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])))));
     const viaIA = alterados.filter((k) => iaPaths.includes(k)).length;
     // IA-C4: cada campo sugerido pela IA vai ao histórico com o valor anterior, o sugerido e o aceito.
     const camposIA = resumoSugestoesIA(iaSugestoes.current, (path) => getPath(rascunho, path));
     const extrasDetalhe = `${vincular ? `. ${nucleoSel.codigo} colocado em ${nomeRemessa(db, remessaNova)}` : ""}${novoCodigo ? `. Código alterado para ${novoCodigo}` : ""}`;
     const escolhas = escolhasCadastro.current;
     // Histórico com valor anterior e novo (CPF só como "alterado"); campo em conflito resolvido com o valor atual não é desta edição.
-    const alteracoes = alteracoesFicha(planoSalvo, planoAtual, alterados, (k) => (k === "codigo" ? "Código do morador" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])), Object.entries(escolhas).filter(([, v]) => v === "remoto").map(([k]) => caminhoPlano(rascunho, JSON.parse(k))));
+    const alteracoes = alteracoesFicha(planoSalvo, planoAtual, alterados, (k) => (k === "codigo" ? "Código do cliente" : rotuloCaminho(k, [...defs, ...CONFRONTANTES])), Object.entries(escolhas).filter(([, v]) => v === "remoto").map(([k]) => caminhoPlano(rascunho, JSON.parse(k))));
     rascunhoEnviado.current = rascunho; setEsperaAuto("");
     tentativaCadastro.current = criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
       const q = d.processos.find((x) => x.id === p.id);
@@ -459,7 +459,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       <Migalhas itens={caminho(db, { municipioId: p.municipioId, remessaId: p.remessaId, nucleoId: p.nucleoId || null, semNucleo: p.nucleoId ? null : p.remessaId, final: p.codigo })} ir={irComCuidado} />
       <div className="cabeca">
         <div>
-          <h1>{p.codigo} {p.requerente?.nome || "Novo morador"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
+          <h1>{p.codigo} {p.requerente?.nome || "Novo cliente"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
           <p>{nomeRemessa(db, r)}, {n ? nomeNucleo(n) : "sem núcleo"}{p.conjuge?.nome ? `, com ${p.conjuge.nome}` : ""}{unidadesDe(p).length > 1 ? `. ${unidadesDe(p).length} unidades: ${codigosUnidades(p).join(", ")}` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -568,7 +568,7 @@ function AbaCampo({ db, p, usuario, ir }) {
     <div className="flex flex-col gap-3">
       <Secao titulo="Levantamento de campo" nota={p.campo?.data ? `Registrado em ${dataHoraBR(p.campo.data)} por ${p.campo.por}.` : "Nenhuma visita registrada ainda."}
         acao={p.nucleoId && <button className={`btn btn-sm${perm.campo ? " btn-primario" : ""}`} onClick={() => ir({ pag: "campo", nucleoId: p.nucleoId, processoId: p.id })}><Camera size={14} />{perm.campo ? "Preencher no Top. Campo" : "Ver no Top. Campo"}</button>}>
-        {!p.nucleoId && <p className="ajuda" style={{ margin: 0 }}>Defina o núcleo do morador para usar o Top. Campo.</p>}
+        {!p.nucleoId && <p className="ajuda" style={{ margin: 0 }}>Defina o núcleo do cliente para usar o Top. Campo.</p>}
         {fotos.length > 0 && <div className="grade-fotos" style={{ marginBottom: 12 }}>{fotos.map((f) => <div key={f.id}><span className="rot">{f.tipo === "fachada" ? "Fachada" : f.legenda || "Foto"}</span><Miniatura foto={f} /></div>)}</div>}
         {Array.from(new Set(checklist.map((i) => i.grupo || "Geral"))).map((g) => (
           <div key={g} style={{ marginBottom: 10 }}>

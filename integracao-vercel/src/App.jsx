@@ -411,7 +411,7 @@ function bloqueioPeloNucleo(p, nucleo) {
   if (p.etapa >= TOTAL) return null;
   const g = ETAPAS[p.etapa].grupo;
   if (g === 0) return null;
-  if (!nucleo) return "Defina o núcleo do morador para seguir além do Documental.";
+  if (!nucleo) return "Defina o núcleo do cliente para seguir além do Documental.";
   if (nucleo.etapa < g) return `Aguardando o ${nucleo.codigo} concluir a etapa ${NUCLEO_ETAPAS[nucleo.etapa]?.nome || ""} do núcleo.`;
   return null;
 }
@@ -490,7 +490,7 @@ function alertasDados(p, ctx) {
   const ri = parseNum(r.renda), rf = parseNum(social.rendaFamiliar);
   if (ri !== null && rf !== null && ri > rf) a.push("Renda individual maior que a renda familiar");
   if (ctx.duplicado) a.push(`Possível duplicidade com ${ctx.duplicado.codigo} (mesmo ${ctx.duplicado.motivo})`);
-  if (!p.nucleoId) a.push("Morador sem núcleo definido");
+  if (!p.nucleoId) a.push("Cliente sem núcleo definido");
   return a;
 }
 

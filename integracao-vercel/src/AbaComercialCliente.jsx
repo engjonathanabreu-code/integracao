@@ -62,7 +62,7 @@ function textoCompromissos(c, remessaPrazos) {
 
 // Declarações sugeridas conforme a situação de cada morador
 function documentosSugeridos(db, p) {
-  const sugestoes = { contrato: "Base do serviço com o morador", procuracao: "Para a Integral representar o morador na prefeitura e no cartório", requerimento: "Pedido formal de regularização" };
+  const sugestoes = { contrato: "Base do serviço com o cliente", procuracao: "Para a Integral representar o cliente na prefeitura e no cartório", requerimento: "Pedido formal de regularização" };
   if (["Casado(a)", "União estável", "Separado(a)", "Divorciado(a)", "Viúvo(a)"].includes(p.social?.estadoCivil || p.requerente?.estadoCivil)) sugestoes.dec_estado_civil = "O estado civil declarado precisa de comprovação";
   if (p.social?.modalidade === "REURB-S" || !preenchido(p.social?.rendaFamiliar)) sugestoes.dec_renda = "Necessária para enquadrar em REURB-S";
   if (!p.docs?.some((d) => d.tipo === "comp_residencia" && d.status === "validado")) sugestoes.dec_endereco = "Sem comprovante de residência validado";
@@ -176,13 +176,13 @@ function SecaoDistrato({ db, p, usuario, pode, mutar, setToast, onGerar }) {
   const gerado = (p.documentosGerados || []).filter((g) => g.tipo === "distrato").slice(-1)[0];
   if (!abrir) {
     return (
-      <Secao titulo="Distrato" nota="Use quando o morador quiser sair ou quando a Integral precisar encerrar o contrato. O sistema gera o distrato pelo modelo de Configurações." acao={pode && ativo(p) ? <button className="btn btn-sm" onClick={() => setAbrir(true)}><FileText size={13} />Registrar distrato</button> : null}>
+      <Secao titulo="Distrato" nota="Use quando o cliente quiser sair ou quando a Integral precisar encerrar o contrato. O sistema gera o distrato pelo modelo de Configurações." acao={pode && ativo(p) ? <button className="btn btn-sm" onClick={() => setAbrir(true)}><FileText size={13} />Registrar distrato</button> : null}>
         <p className="ajuda" style={{ margin: 0 }}>Nenhum distrato registrado para {p.codigo}.</p>
       </Secao>
     );
   }
   return (
-    <Secao titulo="Distrato" nota="Data de assinatura do contrato, motivo, tipo de acerto e comarca entram no documento. Depois de assinado, altere a situação do morador para Cancelado com o mesmo motivo."
+    <Secao titulo="Distrato" nota="Data de assinatura do contrato, motivo, tipo de acerto e comarca entram no documento. Depois de assinado, altere a situação do cliente para Cancelado com o mesmo motivo."
       acao={registrado ? <Tag tipo="bloq">Registrado em {dataBR(p.distrato.registradoEm)} por {p.distrato.por}</Tag> : <Tag tipo="pend">Em preenchimento</Tag>}>
       <div data-edicao-pendente={sujo} className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
         <div><label className="rot" htmlFor="dt-data-contrato">Data de assinatura do contrato</label><input id="dt-data-contrato" type="date" className="inp" value={f.dataContrato} disabled={!pode} onChange={(e) => set("dataContrato", e.target.value)} /></div>
@@ -217,7 +217,7 @@ function SecaoDistrato({ db, p, usuario, pode, mutar, setToast, onGerar }) {
 
 // Termo de compromisso: fica na etapa Projeto do morador. Marca os compromissos de infraestrutura e gera o termo pelo modelo, sem depender de IA.
 function TermoCompromisso({ db, p, usuario, podeEditar, mutar, setToast }) {
-  const bloqueio = p.etapa < 4 ? "Disponível quando o morador chegar à etapa Projeto." : !p.qualificacaoRequerente?.quali_compromisso?.trim() ? "Preencha a qualificação de compromisso no cadastro do morador." : "";
+  const bloqueio = p.etapa < 4 ? "Disponível quando o cliente chegar à etapa Projeto." : !p.qualificacaoRequerente?.quali_compromisso?.trim() ? "Preencha a qualificação de compromisso no cadastro do cliente." : "";
   const [f, setF] = useState(() => ({ ...compromissoVazio(), ...(p.compromisso || {}) }));
   const [previa, setPrevia] = useState(null);
   const [gerandoArquivo,setGerandoArquivo]=useState(false);
@@ -330,8 +330,8 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
   const gerados = p.documentosGerados || [];
   return (
     <div className="flex flex-col gap-3">
-      <FormaDeVenda titulo={condicaoVendaRegistrada(p) ? "Forma de pagamento deste morador" : "Forma de pagamento"} pode={pode && !!condicaoVendaRegistrada(p)} bloqueada={envioForma.bloqueada}
-        nota={condicaoVendaRegistrada(p) ? "Esta condição vale só para este morador. O contrato é gerado com ela." : condicaoVendaRegistrada(n) ? `Seguindo a regra do núcleo ${n.codigo}. O contrato sai com esta condição.` : "Nenhuma condição definida no núcleo. Defina no núcleo ou crie uma só para este morador."}
+      <FormaDeVenda titulo={condicaoVendaRegistrada(p) ? "Forma de pagamento deste cliente" : "Forma de pagamento"} pode={pode && !!condicaoVendaRegistrada(p)} bloqueada={envioForma.bloqueada}
+        nota={condicaoVendaRegistrada(p) ? "Esta condição vale só para este cliente. O contrato é gerado com ela." : condicaoVendaRegistrada(n) ? `Seguindo a regra do núcleo ${n.codigo}. O contrato sai com esta condição.` : "Nenhuma condição definida no núcleo. Defina no núcleo ou crie uma só para este cliente."}
         valor={condicoes} onSalvar={(f) => {
           envioForma.executar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
             "Forma de pagamento do morador alterada", { processoId: p.id, nucleoId: p.nucleoId || undefined, remessaId: p.remessaId, municipioId: p.municipioId, detalhe: `${p.codigo}: ${resumoCondicoes(f)}` },
@@ -341,7 +341,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
           <EstadoConfirmacaoEdicao envio={envioForma} />
           <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 10 }}>
             {condicaoVendaRegistrada(p) ? <Tag tipo="ok">Condição própria</Tag> : <Tag>Regra do núcleo</Tag>}
-            {pode && !condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => { const restricao = erroRestricoesCondicoes(condicoes || condicoesVazias()); if (restricao) { setToast(`${restricao} Corrija a forma de pagamento do núcleo antes de copiá-la.`); return; } mutar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, condicoes || condicoesVazias(), { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; }, "Forma de pagamento própria criada", { processoId: p.id, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}: passou a ter condição própria` }); setToast("Agora dá para alterar só para este morador."); }}><Pencil size={13} />Alterar só para este morador</button>}
+            {pode && !condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => { const restricao = erroRestricoesCondicoes(condicoes || condicoesVazias()); if (restricao) { setToast(`${restricao} Corrija a forma de pagamento do núcleo antes de copiá-la.`); return; } mutar((d) => { const q = d.processos.find((x) => x.id === p.id); gravarCondicaoVenda(q, condicoes || condicoesVazias(), { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; }, "Forma de pagamento própria criada", { processoId: p.id, nucleoId: p.nucleoId || undefined, detalhe: `${p.codigo}: passou a ter condição própria` }); setToast("Agora dá para alterar só para este cliente."); }}><Pencil size={13} />Alterar só para este cliente</button>}
             {pode && condicaoVendaRegistrada(p) && <button className="btn btn-sm" onClick={() => setConfirmarProprio(true)}><Undo2 size={13} />{p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada" : "Voltar à regra do núcleo"}</button>}
             {n && <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => ir({ pag: "nucleo", id: n.id, aba: "comercial" })}>Ver a regra do núcleo</button>}
           </div>
@@ -414,11 +414,11 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
           {previa.doc.id === "procuracao" && previa.procuradores?.length > 0 && <div style={{ marginBottom: 10 }}><Tag tipo="neutra">Representantes: {previa.procuradores.join(", ")}</Tag></div>}
           {previa.declarante && <div style={{ marginBottom: 10 }}><Tag tipo="neutra">Declarante: {previa.declarante}</Tag></div>}
           {lacunasDoDocumento(previa.html).tracos > 0 && <div style={{ marginBottom: 10 }}><Tag tipo="pend"><AlertTriangle size={12} />{lacunasDoDocumento(previa.html).tracos} campo(s) em branco no texto</Tag></div>}
-          {previa.doc.id === "contrato" && <div style={{ marginBottom: 10 }}><Tag tipo="neutra">{resumoCondicoes(condicoes)}</Tag> <span className="ajuda" style={{ margin: 0 }}>{condicaoVendaRegistrada(p) ? "condição própria deste morador" : `regra do núcleo ${n?.codigo || ""}`}</span></div>}
+          {previa.doc.id === "contrato" && <div style={{ marginBottom: 10 }}><Tag tipo="neutra">{resumoCondicoes(condicoes)}</Tag> <span className="ajuda" style={{ margin: 0 }}>{condicaoVendaRegistrada(p) ? "condição própria deste cliente" : `regra do núcleo ${n?.codigo || ""}`}</span></div>}
           <PreviaDocumento html={previa.html} titulo={previa.doc.nome} timbrado={timbrado} />
         </Modal>
       )}
-      {confirmarProprio && <ModalConfirmar titulo={p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada?" : "Voltar à regra do núcleo?"} texto={p.planoEntradaParcelada && p.comercial ? "O contrato volta a usar a condição anterior do morador. Não altera os dados do Financeiro." : `A condição própria deste morador será apagada e ele volta a seguir ${n ? `a regra do ${n.codigo}` : "a regra do núcleo"}. O contrato muda junto.`} rotuloBotao={p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada" : "Voltar à regra"} onFechar={() => setConfirmarProprio(false)} onConfirmar={() => {
+      {confirmarProprio && <ModalConfirmar titulo={p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada?" : "Voltar à regra do núcleo?"} texto={p.planoEntradaParcelada && p.comercial ? "O contrato volta a usar a condição anterior do cliente. Não altera os dados do Financeiro." : `A condição própria deste cliente será apagada e ele volta a seguir ${n ? `a regra do ${n.codigo}` : "a regra do núcleo"}. O contrato muda junto.`} rotuloBotao={p.planoEntradaParcelada && p.comercial ? "Remover entrada parcelada" : "Voltar à regra"} onFechar={() => setConfirmarProprio(false)} onConfirmar={() => {
         mutar((d) => { const q = d.processos.find((x) => x.id === p.id); if(q.planoEntradaParcelada)q.planoEntradaParcelada=null;else q.comercial=null; return d; }, "Morador voltou à forma de pagamento do núcleo", { processoId: p.id, nucleoId: p.nucleoId || undefined, detalhe: p.codigo });
         setConfirmarProprio(false); setToast(p.planoEntradaParcelada && p.comercial ? "Voltou à condição anterior, sem mudar o Financeiro." : "Voltou a seguir a regra do núcleo.");
       }} />}

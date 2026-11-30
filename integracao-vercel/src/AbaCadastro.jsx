@@ -262,7 +262,7 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
     [SECAO_CONFRONTANTES.id]: <FormConfrontantes valores={confrontantesDe(pd)} pode={pode("imovel")} onChange={(lado, valor) => form.set(`extras.${CONFRONTANTES.find((c) => c.lado === lado).id}`, valor)}><ExtrasSecao defs={defs} secaoId={SECAO_CONFRONTANTES.id} form={form} dis={disImovel} /></FormConfrontantes>,
     requerente: (
       <Secao titulo="Requerente" nota={ehPJ(req) ? "Pessoa jurídica: o contrato e a procuração saem em nome da empresa, assinados pelo representante legal." : ""}>
-        <BlocoPessoa form={form} base="requerente" papel="requerente" dis={disCad} perm={perm} permitirPJ representantes={representantes.slice(1)} campoCodigoMorador={<Campo form={form} rot="Código do morador" path="codigo" dis={disCad} fmt={normalizarCodigoMorador} erro={rascunho.codigo !== p.codigo ? erroCodigoMorador(rascunho.codigo, (db._baseArquivo || db).processos, p) : ""} ajuda="A alteração será aplicada ao salvar o cadastro." />} />
+        <BlocoPessoa form={form} base="requerente" papel="requerente" dis={disCad} perm={perm} permitirPJ representantes={representantes.slice(1)} campoCodigoMorador={<Campo form={form} rot="Código do cliente" path="codigo" dis={disCad} fmt={normalizarCodigoMorador} erro={rascunho.codigo !== p.codigo ? erroCodigoMorador(rascunho.codigo, (db._baseArquivo || db).processos, p) : ""} ajuda="A alteração será aplicada ao salvar o cadastro." />} />
         <ExtrasSecao defs={defs} secaoId="requerente" form={form} dis={disCad} />
       </Secao>
     ),
@@ -351,7 +351,7 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
             <select id="remessaId" className="inp" value={rascunho.remessaId} disabled={!pode("cadastro")} onChange={(e) => { const v = e.target.value; setRascunho((r0) => { const c = clone(r0); c.remessaId = v; const nuc = db.nucleos.find((x) => x.id === c.nucleoId); if (nuc && nuc.remessaId && nuc.remessaId !== v) c.nucleoId = ""; return c; }); }}>
               {remessasMun.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
             </select>
-            <div className="ajuda">Todo morador precisa de uma remessa.</div>
+            <div className="ajuda">Todo cliente precisa de uma remessa.</div>
           </div>
           <Campo form={form} rot="Núcleo" path="nucleoId" opcoes={db.nucleos.filter((n) => n.municipioId === p.municipioId && (n.remessaId === rascunho.remessaId || !n.remessaId)).map((n) => ({ v: n.id, t: `${nomeNucleo(n)}${n.remessaId ? "" : " (sem remessa)"}` }))} vazio="Sem núcleo" span={2} dis={disImovel} ajuda={nucleoDraft && !nucleoDraft.remessaId ? `Ao salvar, o ${nucleoDraft.codigo} será colocado nesta remessa.` : ""} />
           <Campo form={form} rot="Área declarada no documento (m²)" path="imovel.area" im="decimal" dis={disImovel} ajuda="A área medida e o memorial de cada unidade ficam na aba Unidade." />
