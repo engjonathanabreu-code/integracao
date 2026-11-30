@@ -100,6 +100,7 @@ import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
 import {acessoCRM, ETAPAS_CRM} from './crm-regras.js';
 import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
+import { anexoMetaPendente } from './anexos-metas-fila.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
 import {faixaDaPagina, textoDaFaixa} from './paginacao.js';
@@ -11487,7 +11488,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       const anexo = { id: uid("ar"), nome: arq.name, tipo: arq.type || "application/octet-stream", tamanho: arq.size, chave: `${PREFIXO_ARQ_META}${uid("k")}`, por: usuario.nome, data: new Date().toISOString() };
       await armazenamento.set(anexo.chave, `data:${anexo.tipo};base64,${base64}`);
       alterar((q) => { q.arquivos = [...(q.arquivos || []), anexo]; }, "Arquivo enviado", `${arq.name}, ${(arq.size / 1024).toFixed(0)} KB`);
-      setToast(AMBIENTE.DEMO ? "Arquivo anexado na demonstração." : "Anexo preparado neste aparelho. Acompanhe a confirmação do envio.");
+      setToast(AMBIENTE.DEMO ? "Arquivo anexado na demonstração." : "Anexo preparado neste aparelho. Ele aparece como Enviando até subir; comentários e checklist não esperam por ele.");
     } catch (e) { setErroArquivo(`Não foi possível enviar: ${e.message}.`); }
     finally { setEnviando(false); if (entradaArquivo.current) entradaArquivo.current.value = ""; }
   };
@@ -11592,6 +11593,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
         <div key={a.id} className="flex flex-wrap items-center gap-2" style={{ padding: "8px 0", borderTop: "1px solid var(--line2)" }}>
           <Paperclip size={15} style={{ color: "var(--muted)", flex: "none" }} />
           <span style={{ flex: 1, minWidth: 140 }}><strong style={{ fontWeight: 650 }}>{a.nome}</strong><span className="ajuda" style={{ display: "block", margin: 0 }}>{(a.tamanho / 1024).toFixed(0)} KB, enviado por {a.por} em {dataBR(a.data)}</span></span>
+          {!AMBIENTE.DEMO && anexoMetaPendente(a) && <span title="O arquivo ainda está subindo deste aparelho. Comentários e checklist desta meta não esperam por ele."><Tag tipo="pend"><Loader2 size={12} className="girando" />Enviando</Tag></span>}
           <VerArquivoMeta arquivo={a} />
           <button className="btn btn-sm" onClick={() => baixarAnexo(a)}><Download size={13} />Baixar</button>
           {colabora && <button className="btn-icone" onClick={() => setRemocao({ ...confirmacaoRemocaoMeta("anexo", a.nome), onConfirmar: () => removerAnexo(a) })} aria-label={`Remover ${a.nome}`}><Trash2 size={14} /></button>}

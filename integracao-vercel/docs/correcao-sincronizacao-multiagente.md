@@ -156,3 +156,14 @@ remove a restauração do pacote em outro aparelho.
   fichas abertas citadas (`lerFichaCliente`) e não marca os municípios como desatualizados. Qualquer outra tabela
   do módulo na mesma transação, falha ao identificar, criação/remoção de cliente ou cliente antigo sem a coluna:
   releitura do grupo como antes. A releitura de confirmação da fila não muda.
+
+## Adendo — pente fino, onda 4 de sincronização (01/12/2026)
+
+- **Unidades da fila, anexo de meta (SYNC-M3):** a intenção que só acrescenta anexos ainda não enviados a uma meta
+  existente (e o registro "Arquivo enviado" no histórico) deixa a unidade `["metas",id]` e passa a ter unidade e
+  recursos próprios, `anexo-meta:[metaId,anexoId]` (`src/anexos-metas-fila.js`). Ela continua depois das gravações
+  de dados da meta já enfileiradas (`original.apos`, dependências capturadas na mesma transação do enfileiramento),
+  mas comentários, checklist e as demais gravações seguintes da meta não esperam por ela. Uma gravação que muda o
+  anexo (remoção) ou o cita fora da lista de anexos recebe o mesmo recurso e espera por ele. Criação de meta com
+  anexo e o formulário que mistura dados e anexos continuam na unidade da meta, como antes. Garantias 1–5, a
+  ordem entre gravações de dados da mesma meta e a releitura de confirmação não mudam.
