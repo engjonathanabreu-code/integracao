@@ -11,8 +11,12 @@ export default async function handler(req,res) {
   if(conversa[0].identidade_confirmada)return res.status(200).json({acao:'consultar_andamento',conversation_id:id});
   const nome=String(req.body.nome||'').slice(0,150),cidade=String(req.body.cidade||'').slice(0,100),documento=String(req.body.documento||'').replace(/\D/g,'');
   if(!documento&&nome.trim().length<5)return res.status(200).json({acao:'solicitar_dados',pergunta:'Qual é seu nome completo e em qual município está o imóvel?'});
+  // IA-C11: com documento, o banco filtra pelos dígitos (função preparada em operacoes/pente-fino-onda3).
+  // Sem a função ou com falha nela, segue a leitura paginada de antes.
+  let clientes=null;
+  if(documento){try{const achados=await bancoCRM('rpc/integracao_identificar_cliente_documento',{p_documento:documento});if(Array.isArray(achados))clientes=achados;}catch{}}
   // Paginação obrigatória: a base possui mais de 10 mil moradores. Somente campos de identidade.
-  const clientes=[];for(let offset=0;;offset+=500){const page=await bancoCRM(`fin_receb_clientes?select=id,nome,codigo,cpf_cnpj,municipio_id&order=id&limit=500&offset=${offset}`);clientes.push(...page);if(page.length<500)break;}
+  if(!clientes){clientes=[];for(let offset=0;;offset+=500){const page=await bancoCRM(`fin_receb_clientes?select=id,nome,codigo,cpf_cnpj,municipio_id&order=id&limit=500&offset=${offset}`);clientes.push(...page);if(page.length<500)break;}}
   const municipios=await bancoCRM('fin_receb_municipios?select=id,nome&limit=1000');
   const nomes=new Map(municipios.map(m=>[m.id,m.nome]));
   const candidatos=candidatosIdentidade(clientes.map(c=>({...c,municipio:nomes.get(c.municipio_id)})),{nome,cidade,documento});
