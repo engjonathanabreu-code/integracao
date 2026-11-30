@@ -185,7 +185,7 @@ test('UI-C9: a barra de salvar reserva a área segura inferior do aparelho (iPho
  assert.match(css,/\.rb \.barra-salvar\{position:fixed;[^}]*bottom:0;[^}]*padding-bottom:env\(safe-area-inset-bottom,0px\)\}/);
  assert.match(css,/\.rb div\.contem\{padding-bottom:calc\(110px \+ env\(safe-area-inset-bottom,0px\)\)\}/,'o fim da página não fica escondido sob a barra');
  assert.doesNotMatch(css,/\.barra-salvar>div\{[^}]*safe-area/,'a área segura é reservada uma vez só (sem somar no formulário de campo)');
- // A ficha usa essa barra; o botão Salvar alterações mantém a cor de destaque (#187D73 sob texto branco, 4,98:1).
+ // A ficha usa essa barra; a cor do botão Salvar alterações é conferida em ui-c9-botao-barra-salvar.test.js.
  const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
  assert.match(ficha,/<div className="barra-salvar">/);
 });

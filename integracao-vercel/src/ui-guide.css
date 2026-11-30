@@ -10,6 +10,7 @@
   --sombra:0 4px 12px #18353208;--shadow-modal:0 20px 60px #18353226;
   --focus-ring:#158577;--focus-soft:#15857722;--disabled-bg:#E7EBE7;--disabled-text:#66716C;
   --nav-bg:#103F3B;--nav-text:#F2FAF7;--nav-active:#FFFFFF1F;
+  --acao-barra:#77D2BF;--on-acao-barra:#102F29;
   font-family:NunitoMarca,system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.5;
   color:var(--text);background:var(--bg);color-scheme:light;
 }
@@ -24,6 +25,7 @@
   --sombra:0 4px 12px #0000001F;--shadow-modal:0 20px 60px #00000066;
   --focus-ring:#9AE2D3;--focus-soft:#77D2BF26;--disabled-bg:#283936;--disabled-text:#9BAEA6;
   --nav-bg:#0D2523;--nav-text:#E5F3ED;--nav-active:#77D2BF24;color-scheme:dark;
+  --acao-barra:#115E59;--on-acao-barra:#FFFFFF;
 }
 body:has(.rb[data-ui-guide]){background:#F1F8F4}
 body:has(.rb.escuro[data-ui-guide]){background:#101B1B}
@@ -37,6 +39,8 @@ body:has(.rb.escuro[data-ui-guide]){background:#101B1B}
 .rb[data-ui-guide] .btn:hover:not(:disabled){background:var(--hover);border-color:var(--primary);color:var(--primary)}
 .rb[data-ui-guide] .btn.btn-primario{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
 .rb[data-ui-guide] .btn.btn-primario:hover:not(:disabled){background:var(--primary-2);border-color:var(--primary-2);color:var(--on-primary)}
+/* Ação principal sobre a barra de salvar, que tem o fundo invertido (--text): a cor clara/escura da outra paleta destaca o botão. */
+.rb[data-ui-guide] .barra-salvar .btn.btn-primario.btn-barra-acao:not(:disabled){background:var(--acao-barra);border-color:var(--acao-barra);color:var(--on-acao-barra)}
 .rb[data-ui-guide] .btn.btn-perigo{color:var(--danger);border-color:var(--danger);background:var(--card)}
 .rb[data-ui-guide] .btn.btn-perigo:hover:not(:disabled){background:var(--danger-bg);color:var(--danger)}
 .rb[data-ui-guide] :is(.btn,.btn-icone,.login-botao):disabled{opacity:1;background:var(--disabled-bg);color:var(--disabled-text);border-color:var(--line);box-shadow:none;cursor:not-allowed}
