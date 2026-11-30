@@ -13225,9 +13225,10 @@ export default function App() {
     const eventos = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
     const iv = setInterval(async () => {
-      const edicao = estadoEdicaoAtual();
-      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao });
-      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs, edicao)); }
+      const edicao = estadoEdicaoAtual(), rascunho = !!document.querySelector('[data-estado-edicao="rascunho"]');
+      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao, rascunho });
+      if (fase === "adiado") { ultimoUso.current = Date.now(); if (avisoOciosoVisivel.current) { avisoOciosoVisivel.current = false; setAvisoOcioso(""); } }
+      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs)); }
       if (fase === "encerrar") {
         clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso("");
         if(!AMBIENTE.DEMO && temSessao()){try{await registrarAcesso("logout","inatividade");}catch{ /* A ausência do evento permanece explícita no relatório. */ }}
