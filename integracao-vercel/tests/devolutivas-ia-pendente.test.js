@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE } from '../src/devolutivas-ia-validacao.js';
+import { marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, conferirEtapa1Devolutiva } from '../src/devolutivas-ia-validacao.js';
 
 // A IA é sempre simulada: nenhum teste chama a IA nem a rede.
 const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
@@ -20,7 +20,7 @@ test('IA-M2: leitura da marca tolera metas antigas e dados tortos', () => {
 });
 
 // Executa o salvar real do modal de Análise de Devolutivas com dependências mínimas.
-function modalAnalise({ ia, meta = null, etapa1 = null, arquivos = [], texto = '' }) {
+function modalAnalise({ ia, meta = null, etapa1 = null, arquivos = [], texto = '', conferido = false, edicaoItem = null }) {
   const inicio = fonte.indexOf('  const salvar = async () => {\n    if (!podeSalvar) return;');
   const corpo = fonte.slice(inicio, fonte.indexOf('\n  return (', inicio));
   const guardados = new Map(), envios = [], estado = { erro: '', etapa1 };
@@ -36,6 +36,7 @@ function modalAnalise({ ia, meta = null, etapa1 = null, arquivos = [], texto = '
     envio: { executar: async (fn, acao, dados, mensagem, aoConfirmar) => { envios.push({ acao, mensagem }); fn(db); aoConfirmar?.(); } },
     registrarHistoricoMeta: (_d, m, acao, textoHistorico) => { (m.historico ||= []).push({ acao, texto: textoHistorico }); },
     resumoEtapa2: () => ({ pronto: false, pendentes: 0, contagem: {} }), onFechar() { estado.fechou = true; },
+    conferido, edicaoItem, etapa1ConferidaDevolutiva, conferirEtapa1Devolutiva,
   };
   const salvar = new Function(...Object.keys(d), `${corpo}; return salvar;`)(...Object.values(d));
   return { salvar, db, guardados, envios, estado };
@@ -84,7 +85,12 @@ test('IA-M2: com a IA respondendo, salva com o relatório e sem marca de pendent
   const meta = { id: 'mt1', titulo: 'Devolutiva fictícia', arquivos: [], devolutiva: { analiseIA: marcarAnalisePendenteDevolutiva(null, new Error('antes')) } };
   const t = modalAnalise({ ia: async () => ({ resumo: 'Resumo fictício', itens: [{ categoria: 'areas', descricao: 'Exigência', statusEsperado: '' }], naoIdentificado: [] }), meta, arquivos: [pdf()] });
   await t.salvar();
-  const q = t.db.metas[0];
+  // IA-M4: a lista da IA aparece para conferência e nada é gravado antes dela.
+  assert.equal(t.envios.length, 0); assert.match(t.estado.erro, /Confira, corrija se preciso e marque a conferência/);
+  assert.equal(t.estado.etapa1.resumo, 'Resumo fictício');
+  const c = modalAnalise({ ia: async () => { throw new Error('não deve reanalisar'); }, meta, arquivos: [pdf()], etapa1: t.estado.etapa1, conferido: true });
+  await c.salvar();
+  const q = c.db.metas[0]; t.envios.push(...c.envios);
   assert.equal(analisePendenteDevolutiva(q.devolutiva), null);
   assert.equal(q.devolutiva.analiseIA.etapa1.resumo, 'Resumo fictício');
   assert.equal(t.envios[0].mensagem, 'Relatório da IA atualizado.');
@@ -109,4 +115,31 @@ test('IA-M2: formulário da meta isola a falha da IA do erro de arquivos e usa o
   assert.match(trecho, /"Meta criada", \{ id: idOperacaoMeta\.current/);
   assert.match(fonte, /Gravação confirmada\."\)\) \+ avisoAnalisePendente\.current\);/);
   assert.match(fonte, /\{analisePendenteDevolutiva\(m\.devolutiva\) && <p className="msg-erro" role="status"/);
+});
+
+const exigencias = (extra = {}) => ({ geradoEm: 'g', resumo: 'Resumo fictício', itens: [{ id: 'iv1', categoria: 'areas', descricao: 'Exigência fictícia', statusEsperado: '' }], naoIdentificado: [], ...extra });
+const metaExistente = () => ({ id: 'mt1', titulo: 'Devolutiva fictícia', arquivos: [], devolutiva: { analiseIA: { etapa1: null, etapa2: null } } });
+test('IA-M4: exigências da IA não são gravadas sem a conferência da equipe', async () => {
+  const sem = modalAnalise({ ia: async () => { throw new Error('não chama'); }, meta: metaExistente(), etapa1: exigencias() });
+  await sem.salvar();
+  assert.equal(sem.envios.length, 0); assert.match(sem.estado.erro, /marque a conferência antes de salvar/);
+  const editando = modalAnalise({ ia: async () => null, meta: metaExistente(), etapa1: exigencias(), conferido: true, edicaoItem: { id: 'iv1' } });
+  await editando.salvar();
+  assert.equal(editando.envios.length, 0); assert.match(editando.estado.erro, /Conclua ou cancele a correção/);
+  const vazia = modalAnalise({ ia: async () => null, meta: metaExistente(), etapa1: exigencias({ itens: [{ id: 'iv1', categoria: 'areas', descricao: '  ' }] }), conferido: true });
+  await vazia.salvar();
+  assert.equal(vazia.envios.length, 0); assert.match(vazia.estado.erro, /Preencha a descrição de todas as exigências/);
+});
+test('IA-M4: com a conferência, grava quem conferiu e quando, com os itens corrigidos', async () => {
+  const t = modalAnalise({ ia: async () => null, meta: metaExistente(), etapa1: exigencias({ itens: [{ id: 'iv1', categoria: 'inventada', descricao: ' Corrigida pela equipe ', statusEsperado: ' ok ' }], editadoPelaEquipe: true }), conferido: true });
+  await t.salvar();
+  assert.equal(t.envios.length, 1);
+  const e1 = t.db.metas[0].devolutiva.analiseIA.etapa1;
+  assert.equal(etapa1ConferidaDevolutiva(e1), true); assert.equal(e1.conferencia.por, 'Técnica fictícia'); assert.equal(e1.conferencia.porId, 'u1');
+  assert.deepEqual(e1.itens, [{ id: 'iv1', categoria: 'outro', descricao: 'Corrigida pela equipe', statusEsperado: 'ok' }]);
+  assert.equal(e1.editadoPelaEquipe, true);
+  // Exigências já conferidas antes não pedem nova marcação.
+  const ja = modalAnalise({ ia: async () => null, meta: metaExistente(), etapa1: { ...e1 } });
+  await ja.salvar();
+  assert.equal(ja.envios.length, 1); assert.deepEqual(ja.db.metas[0].devolutiva.analiseIA.etapa1.conferencia, e1.conferencia);
 });

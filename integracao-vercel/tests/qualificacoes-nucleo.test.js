@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { preenchido, ehPJ, temConjuge, normalizar, cpfValido, cnpjValido, so, COM_CONJUGE } from '../src/requisitos-moradores.js';
 import { cpfDispensado } from '../src/pessoa-menor.js';
+import { flexionarGenero } from '../src/genero.js';
 import { carregarTodasQualificacoes, prepararQualificacoesCopia, resolverQualificacaoCadastro, textoLimpoQualificacao } from '../src/qualificacoes-nucleo.js';
 
 test('consolidado reutiliza gerador real com PF, PJ e cônjuge não beneficiário', () => {
   const src = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const ctx = { preenchido, ehPJ, temConjuge, normalizar, cpfValido, cnpjValido, so, COM_CONJUGE, cpfDispensado, fmtCPF: x => x, fmtCNPJ: x => x, fmtCEP: x => x, codigosUnidades: () => ['TESTE_0001'] };
+  const ctx = { flexionarGenero, preenchido, ehPJ, temConjuge, normalizar, cpfValido, cnpjValido, so, COM_CONJUGE, cpfDispensado, fmtCPF: x => x, fmtCNPJ: x => x, fmtCEP: x => x, codigosUnidades: () => ['TESTE_0001'] };
   vm.createContext(ctx);
   vm.runInContext(src.slice(src.indexOf('function gerarQualificacao('), src.indexOf('const MODOS_QUALIFICACAO')) + ';this.gerar=gerarQualificacao;', ctx);
   const pessoa = nome => ({ nome, cpf: '52998224725', estadoCivil: 'Casado(a)', nacionalidade: 'Brasileira', profissao: 'Analista', rg: '123', mae: 'Mãe fictícia', regimeBens: 'Comunhão parcial de bens' });

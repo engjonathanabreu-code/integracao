@@ -6,7 +6,7 @@ import {COLUNAS_FINANCEIRAS} from '../src/contrato-financeiro.js';
 import {id} from './fixture.js';
 
 const ler=caminho=>fs.readFileSync(new URL(caminho,import.meta.url),'utf8');
-const migration=ler('../supabase/migrations/20261125190100_clientes_valores_contrato_restritos.sql');
+const migration=ler('../supabase/migrations/20261129222857_clientes_valores_contrato_restritos.sql');
 const reversao=ler('../supabase/operacoes/clientes-valores-contrato-restritos-reversao.sql');
 const autorizados=['Administrador','Diretor Técnico','Diretor de Projetos','Comercial','Atendimentos','Financeiro'];
 const demais=['Topografia','Projetos','Pós-protocolo','Jurídico','Marketing','Administrativo','Consulta'];
@@ -30,7 +30,7 @@ const mudancas=[['valor_global','valor_global+1'],['valor_entrada','valor_entrad
 
 test('EDI-C3: a migration cobre as colunas financeiras usadas pela ficha',()=>{
  for(const coluna of [...Object.values(COLUNAS_FINANCEIRAS),'primeiro_vencimento'])assert.ok(migration.includes(`'${coluna}'`),coluna);
- assert.match(migration,/PREPARADA, NÃO APLICADA/);assert.match(migration,/before update on public\.fin_receb_clientes/);
+ assert.match(migration,/APLICADA em 29\/11\/2026/);assert.match(migration,/before update on public\.fin_receb_clientes/);
 });
 
 test('EDI-C3: só Diretoria, Comercial e Financeiro alteram valores do contrato; o cadastro segue livre',async()=>{

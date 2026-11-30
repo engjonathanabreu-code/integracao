@@ -76,10 +76,10 @@ test('contrato mostra 15.000 como quinze mil e deixa em branco o que não dá pa
  assert.match(JSON.stringify(num),/1\.500,50/);
 });
 test('distrato recusa valor ambíguo em multa, devolução e parcela',()=>{
- const multa={tipo:'multa',motivo:'Encerramento solicitado',valorMulta:'1.500',vencimentoMulta:'2026-10-10',formaMulta:'PIX'};
+ const multa={tipo:'multa',dataContrato:'2026-09-01',motivo:'Encerramento solicitado',valorMulta:'1.500',vencimentoMulta:'2026-10-10',formaMulta:'PIX'};
  assert.equal(validarDistrato(multa,numeroDinheiro),'');
  assert.match(validarDistrato({...multa,valorMulta:'1.5'},numeroDinheiro),/^Valor da multa: formato não reconhecido/);
- const dev={tipo:'devolucao',motivo:'Encerramento solicitado',valorDevolucao:'2.000',parcelas:'2',valorParcela:'1.000,00'};
+ const dev={tipo:'devolucao',dataContrato:'2026-09-01',motivo:'Encerramento solicitado',valorDevolucao:'2.000',parcelas:'2',valorParcela:'1.000,00'};
  assert.equal(validarDistrato(dev,numeroDinheiro),'');
  assert.match(validarDistrato({...dev,valorDevolucao:'2000.00'},numeroDinheiro),/^Valor a devolver: formato não reconhecido/);
  assert.match(validarDistrato({...dev,valorParcela:'1000.00'},numeroDinheiro),/^Valor da parcela: formato não reconhecido/);

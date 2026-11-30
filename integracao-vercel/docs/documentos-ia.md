@@ -13,6 +13,17 @@ campo, devolutivas e agentes continuam no contrato e modelo global anteriores.
 - Uma alteração na Vercel só vale para o deployment que incorporar o código e
   essa configuração. Não há chave de API ou escolha livre de modelo no browser.
 
+## Permissão e limite diário (IA-M6)
+
+- `/api/ia` confere no servidor a sessão e o perfil ativo. A análise de documento
+  do cliente (e `documentos_config`) exige também perfil fora de Consulta, a
+  mesma regra que libera a análise na tela.
+- `IA_LIMITE_DIARIO` (padrão 300): chamadas pagas à IA por usuário e por dia
+  civil de São Paulo. A contagem depende da função `integracao_ia_consumir_cota`,
+  preparada em `supabase/operacoes/pente-fino-onda2/` e ainda não aplicada.
+  Sem a função, ou com o banco indisponível, a análise segue sem limite e o
+  servidor registra o aviso `[ia_cota]` no log.
+
 O endpoint autenticado `documentos_config` informa somente modelos e versão.
 Cada análise compara essa configuração novamente; mudança durante o fluxo
 retorna conflito explícito, sem usar uma combinação antiga de modelos.

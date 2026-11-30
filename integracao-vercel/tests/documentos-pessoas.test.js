@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {destinoDocumento, pessoasDocumentais, linhaDocumentalAtual} from '../src/documentos-pessoas.js';
+import {destinoDocumento, pessoasDocumentais, linhaDocumentalAtual, pessoasParaIA} from '../src/documentos-pessoas.js';
+import fs from 'node:fs';
 import {docOk} from '../src/requisitos-moradores.js';
 const cadastro = () => ({requerente:{nome:'Pessoa Principal',cpf:'52998224725'},conjuge:{},ocupantes:[{id:'o1',pessoa:{nome:'Pessoa Ocupante',cpf:'11144477735'}},{id:'o2',pessoa:{nome:'Homônimo'}},{id:'o3',pessoa:{nome:'Homônimo'}}],corequerentes:[]});
 test('documento de ocupante não é atribuído ao requerente',()=>{
@@ -24,4 +25,19 @@ test('reordenação preserva pessoa pelo id e verificação de ocupante não sup
  assert.equal(pessoasDocumentais(c).length,4);
  assert.equal(docOk({docs:[{tipo:'identidade',status:'validado',pessoaId:'ocupantes:o1'}]},'identidade'),false);
  assert.equal(docOk({docs:[{tipo:'identidade',status:'validado'}]},'identidade'),true);
+});
+
+test('IA-C6: sem pessoa escolhida, só papel e nome vão para a IA; com escolha, só a pessoa escolhida',()=>{
+ const c=cadastro();
+ c.requerente.nascimento='1970-01-01'; c.ocupantes[0].pessoa.nascimento='1980-02-02';
+ const todos=pessoasParaIA(c);
+ assert.equal(todos.length,pessoasDocumentais(c).length);
+ for(const p of todos)assert.deepEqual(Object.keys(p).sort(),['id','nome','papel']);
+ assert.ok(!JSON.stringify(todos).includes('52998224725')&&!JSON.stringify(todos).includes('1970-01-01'));
+ assert.deepEqual(pessoasParaIA(c,'ocupantes:o1'),[{id:'ocupantes:o1',papel:'ocupante',nome:'Pessoa Ocupante',cpf:'11144477735',nascimento:'1980-02-02'}]);
+ assert.deepEqual(pessoasParaIA(c,'ocupantes:ausente'),[]);
+ const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ assert.match(fonte,/pessoas: pessoasParaIA\(rascunho, pessoaEscolhida\),/);
+ assert.match(fonte,/cpf: \(!pessoaEscolhida \|\| pessoaEscolhida === "requerente"\) && cpfValido\(rascunho\.requerente\.cpf\)/);
+ assert.match(fonte,/membros: pessoaEscolhida \? "" :/);
 });

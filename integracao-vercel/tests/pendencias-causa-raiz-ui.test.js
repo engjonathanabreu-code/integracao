@@ -27,6 +27,11 @@ test('pendências: causa raiz, atraso automático, registro indisponível e sess
   assert.match(html,/aria-label="Aguardando metas “Regularizar núcleo”"/);
   assert.match(html,/Pendências de sincronização \(3\)/);
   assert.doesNotMatch(html,/<details open/,'o painel não abre sozinho');
+  // SYNC-C4: uma ação única, no item que segura o grupo.
+  assert.equal(html.match(/>Revisar esta alteração</g)?.length,1,'dependentes não têm ação própria');
+  assert.match(html,/2 alterações seguintes aguardam este item\. Revise só este item para liberar todas; elas continuam guardadas neste aparelho\./);
+  const automatico=render({pendencias:[{...travado,estado:'pendente_local',erro:null},meio]});
+  assert.match(automatico,/1 alteração seguinte aguarda este item e será enviada automaticamente depois dele\./);
 
   const atrasado={id:'t',estado:'falha_transitoria',tentativas:9,falhas:8,proximaTentativa:Date.now()+60000,erro:{codigo:'TRANSPORTE',categoria:'transitoria'},original:meta('m4','Rede')};
   const html2=render({pendencias:[atrasado]});

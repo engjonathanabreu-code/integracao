@@ -35,3 +35,15 @@ export function criarPlanoPlanejamento(db,args,usuario){
   criarIdeiaPlanejamento(db,{...args,id},usuario);const m=db.metas.find(m=>m.id===id);m.planejamento.tipo='plano';m.status='Plano';return db;
 }
 export const converterPlanoPlanejamento=converterIdeiaPlanejamento;
+// Só um plano (ainda não convertido em meta) pode ser excluído do planejamento.
+export function excluirPlanoPlanejamento(db,id,usuario){
+  exigirGestao(usuario);if(!ideiaPlanejamento(db.metas.find(m=>m.id===id)))return db;
+  db.metas=db.metas.filter(m=>m.id!==id);return db;
+}
+// Quadro do planejamento: metas encerradas ficam fora por padrão. Marcar a opção ou
+// escolher Concluído/Cancelado no filtro de status as traz de volta. Só visual.
+const ENCERRADAS_PLANEJAMENTO=['Concluído','Cancelado'];
+export const encerradaPlanejamento=m=>!ideiaPlanejamento(m)&&ENCERRADAS_PLANEJAMENTO.includes(m?.status);
+export const mostrarNoPlanejamento=(m,{mostrarEncerradas=false,status=''}={})=>mostrarEncerradas||ENCERRADAS_PLANEJAMENTO.includes(status)||!encerradaPlanejamento(m);
+// Prazo vencido: meta em aberto com prazo (dia civil AAAA-MM-DD) antes de hoje.
+export const prazoVencidoPlanejamento=(m,hoje)=>!ideiaPlanejamento(m)&&!encerradaPlanejamento(m)&&!!m?.prazo&&String(m.prazo).slice(0,10)<hoje;

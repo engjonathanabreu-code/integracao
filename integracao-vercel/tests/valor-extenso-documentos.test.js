@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {moedaExtenso,reaisPorExtenso,dadosContrato} from '../src/contrato-dados.js';
+import {moedaExtenso,reaisPorExtenso,dadosContrato,textoPagamentoCondicoes} from '../src/contrato-dados.js';
 import {parseNum} from '../src/requisitos-moradores.js';
 import {numeroDinheiro} from '../src/leitor-dinheiro.js';
 import {textoAcertoDistrato} from '../src/distrato.js';
@@ -10,7 +10,7 @@ import {ENTRADA_PARCELADA,descreverEntradaParcelada} from '../src/condicoes-vend
 
 // Trecho real do App.jsx: o extenso usado no contrato à vista e no distrato.
 const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ctx={parseNum,numeroDinheiro,reaisPorExtenso,ENTRADA_PARCELADA,descreverEntradaParcelada,textoAcertoDistrato,dataBR:v=>v.split('-').reverse().join('/')};
+const ctx={parseNum,numeroDinheiro,reaisPorExtenso,textoPagamentoCondicoes,ENTRADA_PARCELADA,descreverEntradaParcelada,textoAcertoDistrato,dataBR:v=>v.split('-').reverse().join('/')};
 vm.createContext(ctx);
 const trecho=ini=>fonte.slice(fonte.indexOf(ini),fonte.indexOf('\n}',fonte.indexOf(ini))+2);
 vm.runInContext(fonte.slice(fonte.indexOf('const reais = (v'),fonte.indexOf('function resumoCondicoes('))+trecho('function textoPagamento(')+trecho('function textoDevolucao(')
@@ -49,4 +49,27 @@ test('valor acima do alcance do extenso mantém o número, sem parênteses vazio
  assert.equal(reaisPorExtenso('1.000.000.000,00'),'');
  assert.equal(ctx.extenso('1.000.000.000,00'),'1000000000,00 reais');
  assert.doesNotMatch(moedaExtenso('1.000.000.000,00'),/\(\)/);
+});
+
+test('COD-C5: prévia da forma de pagamento e cláusula do contrato saem do mesmo gerador',()=>{
+ const formas=[
+  {modalidade:'À vista',valorTotal:'6.000,00',primeiroVencimento:'2026-12-10'},
+  {modalidade:'Entrada e parcelas',valorTotal:'3.500,00',entrada:'500,00',parcelas:'20',valorParcela:'150,00',diaVencimento:'15',primeiroVencimento:'2027-01-15',reajuste:'Sem reajuste'},
+  {modalidade:'Parcelado sem entrada',valorTotal:'6.000,00',parcelas:'12',valorParcela:'500,00',diaVencimento:'10',reajuste:'Sem reajuste'},
+  {modalidade:'Isento (REURB-S)'},{modalidade:'Custeado pela prefeitura'},
+ ];
+ for(const c of formas){
+  const tela=ctx.pagamento(c),contrato=dadosContrato({condicoes:c,pagamento:tela,dataExtenso:'x',nome:'A',cpf:'1'});
+  assert.equal(tela,textoPagamentoCondicoes(c),c.modalidade);
+  // Integração onda 2: no contrato gratuito cada cláusula tem texto próprio (DOC-C6);
+  // nas modalidades pagas a cláusula repete a prévia.
+  if(!/^(Isento|Custeado)/.test(c.modalidade))assert.equal(contrato.pagamentoContrato,tela,c.modalidade);
+ }
+ const parcelas=ctx.pagamento(formas[1]);
+ assert.match(parcelas,/^Em um pagamento inicial no valor de R\$\s500,00 \(quinhentos reais\), a ser pago no ato da assinatura deste contrato, mais 20 \(vinte\) parcelas de R\$\s150,00 \(cento e cinquenta reais\) com vencimento no dia 15 \(quinze\) de cada mês, com primeiro vencimento em 15\/01\/2027\.$/);
+ // O aviso de reajuste continua só na tela e no campo {{pagamento}}; no contrato ele tem cláusula própria.
+ const comReajuste={...formas[2],reajuste:'IPCA anual'};
+ assert.equal(ctx.pagamento(comReajuste),textoPagamentoCondicoes(comReajuste)+' As parcelas são corrigidas pelo IPCA, uma vez por ano.');
+ assert.equal(dadosContrato({condicoes:comReajuste}).pagamentoContrato,textoPagamentoCondicoes(comReajuste));
+ const isento=dadosContrato({condicoes:formas[3]});assert.match(isento.precoContrato,/sem custo para a CONTRATANTE, enquadrada na modalidade REURB-S/);assert.equal(isento.pagamentoContrato,'Nenhum pagamento é devido pela CONTRATANTE em razão deste contrato.');
 });

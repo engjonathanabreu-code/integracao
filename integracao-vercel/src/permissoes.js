@@ -70,6 +70,8 @@ export function permissoes(u) {
   };
 }
 
+// Setor de cada tipo de perfil do ERP no modo compartilhado; o servidor usa o mesmo mapa para conferir permissões.
+export const SETOR_POR_TIPO_PERFIL = { Administrador:'diretoria', 'Diretor Técnico':'diretoria', 'Diretor de Projetos':'diretoria', Financeiro:'financeiro', Comercial:'comercial', Atendimentos:'comercial', Topografia:'topografia', Projetos:'projeto', 'Pós-protocolo':'posprotocolo', 'Jurídico':'juridico' };
 // O cadastro canônico do ERP pode identificar Financeiro pelo tipo ou pelo setor.
 export function setorDoPerfilERP(perfil, mapa) {
   const original = mapa[perfil.tipo] || 'consulta';

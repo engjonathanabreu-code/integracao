@@ -74,8 +74,9 @@ test('salvar novo morador grava uma vez, registra a operação e abre a ficha', 
   assert.equal(c.estado.processos.length, 3); assert.equal(c.estado.processos[2].codigo, 'ITA01_003');
   assert.equal(c.registros[0].acao, 'Morador cadastrado'); assert.equal(c.registros[0].log.id, 'op1'); assert.equal(c.registros[0].log.processoId, 'n1');
   assert.match(c.registros[0].log.detalhe, /^ITA01_003 em Remessa 01, sem núcleo/);
-  assert.deepEqual(JSON.parse(JSON.stringify(c.rotas)), [{ pag: 'processo', id: 'n1' }]); assert.equal(c.fechou(), 1);
-  assert.match(c.avisos[0], /^ITA01_003 cadastrado\./);
+  assert.deepEqual(JSON.parse(JSON.stringify(c.rotas)), [{ pag: 'processo', id: 'n1', continuar: true }]); assert.equal(c.fechou(), 1);
+  assert.match(c.avisos[0], /^ITA01_003 guardado neste aparelho; enviando ao servidor\. Continue preenchendo: a ficha é salva sozinha\./);
+  assert.doesNotMatch(c.avisos[0], /cadastrad/, 'sem confirmação do servidor não diz cadastrado');
   c.salvar(np, { idOperacao: 'op1' });
   assert.equal(c.estado.processos.length, 3, 'a repetição não cria um segundo morador');
 });
@@ -86,7 +87,7 @@ test('código ocupado depois que o formulário abriu: grava com o próximo livre
   const gravado = c.estado.processos.at(-1);
   assert.equal(gravado.codigo, 'ITA01_004'); assert.equal(gravado.numeroCliente, 4);
   assert.match(c.registros[0].log.detalhe, /^ITA01_004 /);
-  assert.match(c.avisos[0], /^O código ITA01_003 já estava em uso; o morador recebeu ITA01_004\. ITA01_004 cadastrado/);
+  assert.match(c.avisos[0], /^O código ITA01_003 já estava em uso; o morador recebeu ITA01_004\. ITA01_004 guardado neste aparelho/);
 });
 test('dois cadastros na mesma remessa de envio: a gravação confere o estado mais recente', () => {
   // A tela ainda não mostra o primeiro cadastro, mas ele já está na fila quando o segundo grava.

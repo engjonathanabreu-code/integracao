@@ -29,8 +29,8 @@ test('Clientes: políticas permissivas legadas ficam intactas, Consulta não edi
       ('00000000-0000-0000-0000-000000000005','Comercial',null,false);
   `);
   const as=async(n)=>{await pg.exec('reset role; set role authenticated; set request.jwt.claim.sub = \'00000000-0000-0000-0000-00000000000'+n+'\';');};
-  await pg.exec(await sql('migrations/20261125190000_clientes_edicao_sem_perfil_consulta.sql'));
-  await pg.exec(await sql('migrations/20261125190100_clientes_valores_contrato_restritos.sql'));
+  await pg.exec(await sql('migrations/20261129222832_clientes_edicao_sem_perfil_consulta.sql'));
+  await pg.exec(await sql('migrations/20261129222857_clientes_valores_contrato_restritos.sql'));
   const atualizar=()=>pg.query("update fin_receb_clientes set nome='editado' where id=1 returning id");
   await as(1);assert.equal((await pg.query('select * from fin_receb_clientes')).rows.length,1);assert.equal((await atualizar()).rows.length,0);
   await pg.query("insert into fin_receb_clientes (id,nome) values (2,'criação legada')");

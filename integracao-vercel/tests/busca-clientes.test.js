@@ -54,3 +54,25 @@ test('directory uses session, narrow projections and paging; orphan detail uses 
   assert(campos.includes('cpf_cnpj') && campos.includes('valor_global'), 'preserva os campos requeridos pela ficha');
  } finally {global.fetch=original;definirSessao(null);}
 });
+test('VIZ-C8: resultados por relevância: código exato, depois começo do nome, depois o resto',async()=>{
+ const {relevanciaCliente}=await import('../src/busca-clientes.js');
+ const base=[
+  {id:'1',codigo:'ANA02_010',requerente:{nome:'Bruno Ana Souza'}},
+  {id:'2',codigo:'XYZ01_001',requerente:{nome:'Mariana Lopes'}},
+  {id:'3',codigo:'ANA',requerente:{nome:'Zé do Código'}},
+  {id:'4',codigo:'QQQ01_004',requerente:{nome:'Ana Paula'}},
+  {id:'5',codigo:'QQQ01_005',requerente:{nome:'Ana'}},
+  {id:'6',codigo:'QQQ01_006',requerente:{nome:'Carlos'},conjuge:{nome:'Ana Maria'}},
+ ];
+ const antes=structuredClone(base);
+ assert.deepEqual(filtrarClientes(base,'ana',null,{incluirConjuge:true}).map(p=>p.id),['3','5','4','1','6','2']);
+ assert.deepEqual(base,antes);
+ assert.equal(relevanciaCliente(base[2],'ana'),0);
+ assert.equal(relevanciaCliente(base[4],'ana'),1);
+ assert.equal(relevanciaCliente(base[3],'ana'),2);
+ assert.equal(relevanciaCliente(base[0],'ana'),3);
+ assert.equal(relevanciaCliente({codigo:'X',requerente:{nome:'Bruno Ana'}},'ana'),4);
+ assert.equal(relevanciaCliente(base[1],'ana'),5);
+ const codigo=[{id:'a',codigo:'ILH01_0010',requerente:{nome:'Alberto'}},{id:'b',codigo:'ILH01_001',requerente:{nome:'Zuleica'}}];
+ assert.deepEqual(filtrarClientes(codigo,'ILH01_001').map(p=>p.id),['b','a']);
+});

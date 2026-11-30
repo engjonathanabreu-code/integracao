@@ -50,7 +50,7 @@ const ORIGEM=process.env.TEST_ORIGIN||'http://127.0.0.1:5178';
    return {folgaSobRodape:Math.round(janela.bottom-r.bottom),campos:campos.length,lado,rodapeTopo:r.top,rodapeBase:r.bottom,botoes:botoes.map(b=>({nome:b.nome,visivel:b.r.top>=0&&b.r.bottom<=innerHeight&&b.r.left>=0&&b.r.right<=innerWidth,altura:b.r.height})),rolagemHorizontal:document.documentElement.scrollWidth>innerWidth,rolavel:el.querySelector('.modal').scrollHeight>el.querySelector('.modal').clientHeight};});
   console.log('formulario-390',JSON.stringify(medidas));
   assert.ok(medidas.campos>=4);assert.equal(medidas.lado,false,'nenhum campo ao lado de outro');assert.ok(medidas.rolavel,'o formulário é mais alto que a tela, então o rodapé precisa ser fixo');
-  assert.deepEqual(medidas.botoes.map(b=>b.nome),['Voltar','Salvar']);assert.ok(medidas.botoes.every(b=>b.visivel),'ações visíveis sem rolar');assert.ok(medidas.rodapeBase<=844);assert.ok(Math.abs(medidas.folgaSobRodape)<=1,'o rodapé encosta na base da janela, sem faixa de conteúdo por baixo');assert.equal(medidas.rolagemHorizontal,false);
+  assert.deepEqual(medidas.botoes.map(b=>b.nome),['Cancelar','Salvar']);assert.ok(medidas.botoes.every(b=>b.visivel),'ações visíveis sem rolar');assert.ok(medidas.rodapeBase<=844);assert.ok(Math.abs(medidas.folgaSobRodape)<=1,'o rodapé encosta na base da janela, sem faixa de conteúdo por baixo');assert.equal(medidas.rolagemHorizontal,false);
   await page.screenshot({path:'pente-fino-3-formulario-meta-390.png'});assert.deepEqual(erros,[]);await page.close();}
 
  // 4, 5 e 6: ficha do cliente (descartar), contrato bloqueado e valor "15.000".
@@ -63,11 +63,11 @@ const ORIGEM=process.env.TEST_ORIGIN||'http://127.0.0.1:5178';
   await entrar(page);await page.getByRole('button',{name:/Buscar cliente PF/}).click();await page.getByRole('combobox',{name:'Buscar cliente por nome, cônjuge ou código'}).fill('Morador');await page.getByRole('option',{name:/Morador Teste/}).click();await page.getByRole('heading',{name:/Morador Teste/}).waitFor();
   // 4: "Descartar" pergunta antes de desfazer a edição.
   await page.getByRole('tab',{name:/Cadastro/}).click();const profissao=page.getByLabel('Profissão',{exact:true}).first();await profissao.fill('Profissão fictícia');
-  await page.getByText('1 alteração não salva no cadastro',{exact:true}).waitFor();await page.getByRole('button',{name:'Descartar',exact:true}).click();
+  await page.getByText('1 alteração não salva em Requerente. Um único Salvar grava todas as seções.',{exact:true}).waitFor();await page.getByRole('button',{name:'Descartar',exact:true}).click();
   const descarte=page.getByRole('dialog',{name:'Descartar as alterações da ficha?',exact:true});await descarte.waitFor();assert.match(await descarte.innerText(),/1 alteração não salva será perdida/);assert.equal(await profissao.inputValue(),'Profissão fictícia');
   await page.screenshot({path:'pente-fino-4-descartar-confirma.png'});
   await descarte.getByRole('button',{name:'Voltar',exact:true}).click();assert.equal(await profissao.inputValue(),'Profissão fictícia','Voltar mantém a edição');
-  await page.getByRole('button',{name:'Descartar',exact:true}).click();await descarte.getByRole('button',{name:'Descartar 1 alteração',exact:true}).click();await page.getByText('1 alteração não salva no cadastro',{exact:true}).waitFor({state:'detached'});assert.equal(await profissao.inputValue(),'');
+  await page.getByRole('button',{name:'Descartar',exact:true}).click();await descarte.getByRole('button',{name:'Descartar 1 alteração',exact:true}).click();await page.getByText('1 alteração não salva em Requerente. Um único Salvar grava todas as seções.',{exact:true}).waitFor({state:'detached'});assert.equal(await profissao.inputValue(),'');
   // 5: contrato com cadastro incompleto lista o que falta e não oferece "Ver e baixar".
   await page.getByRole('tab',{name:/Comercial/}).click();const contrato=page.locator('.card').filter({has:page.locator('strong',{hasText:'Contrato de prestação de serviços'})}).last();await contrato.waitFor();
   const faltas=await contrato.innerText();console.log('contrato-bloqueado',JSON.stringify(faltas));

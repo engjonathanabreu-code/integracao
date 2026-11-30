@@ -31,6 +31,13 @@ export function marcarPlausibilidade(linhas, hoje) {
   return (linhas || []).map(l => { const implausivel = problemaSugestao(l.path, l.sugerido, hoje); return implausivel ? { ...l, implausivel } : l; });
 }
 
+// IA-C5: documento ilegível ou lido com confiança abaixo deste limite não vem com nada pré-marcado.
+// É o mesmo limite em que a tela deixa de mostrar a confiança em verde.
+export const CONFIANCA_MINIMA_PRE_MARCAR = 0.8;
+export function podePreMarcarSugestoes(resultado) {
+  return resultado?.legivel !== false && Number.isFinite(resultado?.confianca) && resultado.confianca >= CONFIANCA_MINIMA_PRE_MARCAR;
+}
+
 // Seleção campo a campo: sugestão implausível nunca vem marcada nem pode ser aplicada.
 export function selecaoInicialSugestoes(linhas, permitido = () => true) {
   return Object.fromEntries((linhas || []).map(l => [l.path, !l.diverge && !l.implausivel && !!permitido(l)]));

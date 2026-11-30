@@ -73,7 +73,7 @@ test('EDI-C1: migration preparada bloqueia o setor de consulta no banco, mantém
   const edita=async()=>(await db.query("update fin_receb_clientes set nome=nome||'.' where id=$1 returning id",[id(4)])).rows.length===1;
   const le=async()=>(await db.query('select id from fin_receb_clientes')).rows.length===1;
   for(const [tipo] of perfis){await como(tipo);assert.equal(await edita(),true,'antes: '+tipo);}
-  await db.exec('reset role');await db.exec(ler('../supabase/migrations/20261125190000_clientes_edicao_sem_perfil_consulta.sql'));
+  await db.exec('reset role');await db.exec(ler('../supabase/migrations/20261129222832_clientes_edicao_sem_perfil_consulta.sql'));
   for(const [tipo,,depois] of perfis){
    await como(tipo);
    assert.equal(await edita(),depois,'depois: '+tipo);

@@ -21,6 +21,7 @@ class Transacao{
   const tx=this;
   const api={
    get:k=>tx._pedido(()=>structuredClone(loja.dados.get(chaveDireta(loja.keyPath,k)))),
+   getAll:()=>tx._pedido(()=>[...loja.dados.values()].map(r=>structuredClone(r))),
    put:v=>tx._pedido(()=>{tx._escrita();loja.dados.set(chave(loja.keyPath,v),structuredClone(v));return JSON.parse(chave(loja.keyPath,v));}),
    add:v=>tx._pedido(()=>{tx._escrita();const k=chave(loja.keyPath,v);if(loja.dados.has(k))throw new DOMException('Chave existente','ConstraintError');loja.dados.set(k,structuredClone(v));return JSON.parse(k);}),
    index:nomeIndice=>{

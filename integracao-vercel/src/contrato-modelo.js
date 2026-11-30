@@ -9,7 +9,7 @@ export const MODELO_CONTRATO = `{{titulo:CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE
 {{p:<strong>CLÁUSULA PRIMEIRA - OBJETO</strong>}}
 {{p:1. Constitui objeto do presente contrato, a regularização fundiária da área indicada pela CONTRATANTE, compreendendo os seguintes serviços: Assessoramento e Consultoria Técnica em Regularização Fundiária - REURB; Elaboração de Cadastro Sócio Econômico para fins de REURB; Levantamento Planialtimétrico Georreferenciado para fins de REURB; Elaboração de Projeto de Regularização Fundiária; Elaboração de Projeto Urbanístico para fins de REURB; Elaboração de Estudo Técnico Ambiental para fins de REURB; Estudo Técnico de Risco para fins de REURB; Estudo de Desconformidades Urbanísticas, Ambientais, de Risco e Jurídicas para fins de REURB; Protocolo e acompanhamento da análise do processo de REURB na prefeitura municipal; Protocolo e acompanhamento do processo de REURB no Cartório de Registro de Imóveis.}}
 {{p:1.1. Não constitui objeto do presente contrato a elaboração de projetos de adequação de infraestrutura, representação judicial (caso haja necessidade); também não estão inclusas as despesas cartorárias, expedições de matrículas, taxas, emolumentos ou registros (caso seja exigido). Sendo que elas, quando exigidas ou necessárias, deverão ser arcadas pela CONTRATANTE.}}
-{{p:1.2. A unidade imobiliária a ser regularizada, código de processo {{codigo}}, possui área de {{area}} m² e está localizada na {{enderecoImovelContrato}}.}}
+{{p:1.2. {{unidadesContrato}}}}
 {{p:<strong>CLÁUSULA SEGUNDA - DAS OBRIGAÇÕES DA CONTRATADA</strong>}}
 {{p:2. São obrigações da CONTRATADA:}}
 {{p:2.1. A CONTRATADA se obriga ao cumprimento e execução integral dos serviços objeto deste contrato, garantindo a entrega dos serviços, ficando às suas expensas e responsabilidade, a logística e guarda de eventuais equipamentos utilizados.}}
@@ -26,10 +26,7 @@ export const MODELO_CONTRATO = `{{titulo:CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE
 {{p:<strong>CLÁUSULA QUINTA - FATURAMENTO E PAGAMENTO</strong>}}
 {{p:5. {{faturamentoContrato}}}}
 {{p:5.1. {{pagamentoContrato}}{{observacoes_pagamento}}}}
-{{p:5.2. O pagamento referente à prestação de serviços contratados por este contrato começará a ser efetuado após a assinatura de contratos.}}
-{{p:5.3. Fica desde já estabelecido que, o atraso no pagamento do boleto nas condições aqui convencionados, a CONTRATANTE estará automaticamente em mora, arcando com juros de 1% (um por cento) ao mês referente ao boleto mais multa de 5% (cinco por cento) sobre a parcela em atraso.}}
-{{p:5.4. Após a conclusão e entrega dos serviços pela CONTRATADA, dar-se-á como resolvido o objeto do contrato.}}
-{{p:5.5. Em caso de atraso consecutivo no pagamento de 4 (quatro) boletos, o presente contrato poderá ser rescindido automaticamente pela CONTRATADA com direito a cobrança de multa de 20% (vinte por cento) do valor integral do contrato estipulado na cláusula terceira, e poderá ser a CONTRATANTE executada judicialmente.}}
+{{cobrancaContrato}}
 {{p:<strong>CLÁUSULA SEXTA - ALTERAÇÃO DE CONTRATANTE</strong>}}
 {{p:6. A alteração de CONTRATANTE será admitida até o momento de protocolo na Prefeitura mediante ao pagamento de 30,00% (trinta por cento) do valor global do presente contrato, equivalente a {{valorAlteracaoContrato}}.}}
 {{p:<strong>CLÁUSULA SÉTIMA - RESCISÃO</strong>}}
@@ -50,6 +47,6 @@ export const MODELO_CONTRATO = `{{titulo:CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE
 {{p:8.3.1. Ademais, em virtude da falta de manifestação em relação aos fatos e às informações apresentadas, qualquer necessidade de alteração no projeto decorrente será de total responsabilidade da parte CONTRATANTE.}}
 {{p:8.3.2. A parte CONTRATANTE terá o prazo de 5 (cinco) dias corridos, contados do recebimento dos materiais técnicos (plantas, memoriais descritivos e demais documentos), para manifestar-se quanto à sua conferência e eventuais correções. Findo esse prazo sem manifestação expressa, será presumida a concordância integral da parte CONTRATANTE com os materiais apresentados, correndo por sua conta e risco qualquer necessidade posterior de ajustes ou modificações.}}
 {{p:<strong>CLÁUSULA NONA - CONSIDERAÇÕES FINAIS</strong>}}
-{{p:9. Fica eleito o foro da Comarca da cidade de {{municipio}}, com expressa renúncia de outro qualquer, por mais privilegiado que seja, para dirimir quaisquer dúvidas oriundas do presente instrumento, ficando a parte vencida sujeita ao pagamento de custas judiciais e honorários advocatícios que forem arbitrados.}}
+{{p:9. Fica eleito o foro da {{foroContrato}}, com expressa renúncia de outro qualquer, por mais privilegiado que seja, para dirimir quaisquer dúvidas oriundas do presente instrumento, ficando a parte vencida sujeita ao pagamento de custas judiciais e honorários advocatícios que forem arbitrados.}}
 {{p:E, por estarem justas e CONTRATADAS, firmam o presente instrumento, juntamente com duas testemunhas abaixo, aplicando-se a este contrato os dispositivos da legislação vigente.}}
 {{assinatura_contrato}}`;

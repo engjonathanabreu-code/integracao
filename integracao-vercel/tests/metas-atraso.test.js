@@ -42,7 +42,7 @@ test('tela de Metas usa a regra de atraso: texto no cartão e ordem na seção d
   const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   const cartao = fonte.slice(fonte.indexOf('function CartaoMeta('), fonte.indexOf('function PaginaMetas('));
   assert.match(cartao, /textoAtraso\(m\.prazo, diaCivilEvento\(new Date\(\)\)\)/);
-  assert.match(fonte, /<MetasAgrupadas metas=\{atrasadas\} ordenar=\{ordenarMetasAtrasadas\}/);
+  assert.match(fonte, /<MetasAgrupadas metas=\{atrasadasAnteriores\.filter\(noIndicador\)\} ordenar=\{ordenarMetasAtrasadas\}/);
   const grade = readFileSync(new URL('../src/MetasAgrupadas.jsx', import.meta.url), 'utf8');
   assert.match(grade, /ordenar = ordenarMetasContinuas/);
 });

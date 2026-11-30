@@ -25,3 +25,11 @@ export function linhaDocumentalAtual(linha, cadastro) {
   const pessoa = pessoasDocumentais(cadastro).find(x => x.id === linha.pessoaId);
   return pessoa ? {...linha, path:`${pessoa.path}.${linha.campoPessoa}`} : null;
 }
+// IA-C6: o que vai para o fornecedor de IA sobre as pessoas do cadastro, no mínimo necessário.
+// Com uma pessoa escolhida, só ela vai (nome, CPF e nascimento, para conferir o vínculo).
+// Sem escolha, vão só papel e nome de cada pessoa: o destino é decidido aqui, pelo CPF ou nome lido.
+export function pessoasParaIA(cadastro, escolhido = '') {
+  const pessoas = pessoasDocumentais(cadastro);
+  if (escolhido) return pessoas.filter(x => x.id === escolhido).map(x => ({id:x.id, papel:x.papel, nome:x.pessoa.nome, cpf:x.pessoa.cpf || '', nascimento:x.pessoa.nascimento || ''}));
+  return pessoas.map(x => ({id:x.id, papel:x.papel, nome:x.pessoa.nome}));
+}
