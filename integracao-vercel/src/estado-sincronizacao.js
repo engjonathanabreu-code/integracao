@@ -23,7 +23,10 @@ export function classificarFalha(e){
   :codigo.startsWith('PERSISTENCIA')||['QuotaExceededError','InvalidStateError'].some(n=>nomes.has(n))?'armazenamento'
   :codigo==='LEITURA_DIVERGENTE'?'leitura'
   :codigo==='P0001'&&mensagens.some(m=>REGISTRO_INDISPONIVEL.test(m))?'registro_indisponivel'
-  :['P0001','23514','23P01','INTENCAO_SEM_OPERACOES'].includes(codigo)?'validacao'
+  // PEND-07: integrity violations (class 23) are decided by SQLSTATE before the
+  // HTTP status. PostgREST answers 23503/23505 with 409, which is not an edit
+  // conflict: there are no fields to choose between.
+  :['P0001','INTENCAO_SEM_OPERACOES'].includes(codigo)||/^23/.test(codigo)?'validacao'
   :status===409||codigo==='PT409'?'conflito'
   :rede&&!Number.isFinite(status)?'transitoria'
   :[400,404,422].includes(status)||/^(22|23)/.test(codigo)?'validacao':'transitoria';
@@ -155,6 +158,9 @@ export function orientacaoPendencia(i){
  if(i.erro?.codigo==='INTENCAO_SEM_OPERACOES')return 'A preparação não produziu operações de gravação verificáveis. Não há confirmação do servidor para esta alteração; o original permanece preservado para revisão.';
  if(!i.recibo&&i.erro?.categoria==='registro_indisponivel')return 'O registro foi apagado ou não está disponível para esta conta. Recrie o registro ou descarte esta alteração; o original continua preservado.';
  if(!i.recibo&&orientacaoRegra(i.erro?.regra))return orientacaoRegra(i.erro.regra)+' O original continua preservado; corrija e confirme somente nesta alteração.';
+ // PEND-07: by code, so entries stored as "conflito" by older clients get the same text.
+ if(!i.recibo&&i.estado.startsWith('bloqueado')&&i.erro?.codigo==='23505')return 'O banco recusou esta gravação porque já existe outro registro com o mesmo valor único (por exemplo, o mesmo código). Não é um conflito de edição: revise o cadastro e troque o valor repetido. O original continua preservado.';
+ if(!i.recibo&&i.estado.startsWith('bloqueado')&&i.erro?.codigo==='23503')return 'O banco recusou esta gravação porque ela cita um registro que não existe mais ou não está disponível (por exemplo, um responsável ou vínculo removido). Revise os vínculos desta alteração. O original continua preservado.';
  if(!i.recibo&&['23514','23P01','P0001'].includes(i.erro?.codigo)&&!orientacaoRestricao(i.erro?.restricao))return 'Este pedido exige revisão. A recusa '+i.erro.codigo+' não identifica a regra ou o campo exato. O original continua preservado.';
  if(falhaPreparacaoSemEnvio(i))return 'O sistema falhou antes de enviar esta alteração. O rascunho continua preservado neste aparelho.';
  if(i.estado==='legado_revisao')return 'O rascunho antigo precisa de análise. Baixe o original preservado; ele não será reenviado automaticamente.';
