@@ -55,3 +55,21 @@ test('BD-C3: relatório lista os repetidos sem dados pessoais e a trava só entr
   await pg.exec(await ler('relatorio_codigos_repetidos-reversao.sql'));
  }finally{await pg.close();}
 });
+
+test('BD-C3: relatório e trava tratam igual o cliente sem município (fora dos dois)',async()=>{
+ const pg=new PGlite();
+ try{
+  await pg.exec(`
+   create table public.fin_receb_municipios(id uuid primary key,nome text);
+   create table public.fin_receb_remessas(id uuid primary key,nome text);
+   create table public.fin_receb_clientes(id uuid primary key,municipio_id uuid,remessa_id uuid,codigo text,nome text not null,cpf_cnpj text,ativo bool not null default true,created_at timestamptz not null default now());
+   create table public.integracao_moradores(colecao text,registro_id text,referencia_id uuid,dados jsonb not null default '{}',primary key(colecao,registro_id));
+   insert into public.fin_receb_municipios values('${munA}','Município A');
+   insert into public.fin_receb_clientes(id,municipio_id,codigo,nome) values
+    ('${id(1)}',null,'X_001','Sem município 1'),('${id(2)}',null,'x_001 ','Sem município 2'),('${id(3)}','${munA}','X_001','Com município');`);
+  assert.deepEqual(linhasDe(await pg.exec(await ler('20261201190100_relatorio_codigos_repetidos.sql'))),[],'relatório vazio');
+  // Com o relatório vazio, a trava entra (antes recusava com "1 código(s) repetido(s)" sem o operador achar o caso).
+  await pg.exec(await ler('20261201190200_codigo_cliente_unico_municipio.sql'));
+  assert.equal((await pg.query(`select count(*)::int n from pg_indexes where indexname='fin_receb_clientes_codigo_municipio_unico'`)).rows[0].n,1);
+ }finally{await pg.close();}
+});

@@ -9,6 +9,8 @@
 -- trava 20261201190200_codigo_cliente_unico_municipio.sql vai comparar: sem espaços
 -- nas pontas e sem diferença de maiúsculas (upper(btrim(codigo))). Código vazio ou
 -- nulo não entra. Em 30/11/2026 eram 100 grupos assim (98 com o código idêntico).
+-- Cliente sem município (municipio_id nulo) também não entra, nem na trava: o índice
+-- único não compara nulos, então esses casos não impedem a trava.
 --
 -- Sem nome e sem CPF/CNPJ: só id do cliente, código, município, remessa, situação,
 -- data de criação e a ficha do Integração ligada a ele (se houver). Cada grupo traz
@@ -26,6 +28,7 @@ with normalizados as (
          upper(btrim(c.codigo)) as codigo_normalizado
     from public.fin_receb_clientes c
    where nullif(btrim(c.codigo), '') is not null
+     and c.municipio_id is not null
 ), grupos as (
   select municipio_id, codigo_normalizado, count(*) as clientes_no_grupo,
          dense_rank() over (order by municipio_id, codigo_normalizado) as grupo

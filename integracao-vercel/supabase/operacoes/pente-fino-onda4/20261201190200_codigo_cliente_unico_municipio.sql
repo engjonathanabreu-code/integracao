@@ -17,7 +17,8 @@
 -- ficha confere o código no servidor antes de gravar.
 --
 -- Mesma comparação do gatilho: sem espaços nas pontas e sem diferença de maiúsculas.
--- Código nulo ou vazio fica de fora. Recusa ao gravar: erro 23505, que o app já trata
+-- Código nulo ou vazio fica de fora, e cliente sem município também (o índice não
+-- compara nulos; o relatório usa o mesmo critério). Recusa ao gravar: erro 23505, que o app já trata
 -- como rejeição definitiva (não repete o envio).
 --
 -- CREATE INDEX comum (não CONCURRENTLY) para caber na transação com a conferência:
@@ -34,7 +35,7 @@ declare grupos integer;
 begin
   select count(*) into grupos from (
     select 1 from public.fin_receb_clientes
-     where nullif(btrim(codigo), '') is not null
+     where nullif(btrim(codigo), '') is not null and municipio_id is not null
      group by municipio_id, upper(btrim(codigo))
     having count(*) > 1) x;
   if grupos > 0 then
