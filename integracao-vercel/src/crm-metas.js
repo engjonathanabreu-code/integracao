@@ -15,3 +15,10 @@ export function periodoVenda(tipo,inicio) {
  else {const meses={mensal:1,trimestral:3,semestral:6,anual:12}[tipo];if(!meses)return inicio;d.setUTCMonth(d.getUTCMonth()+meses,1);d.setUTCDate(0);}
  return d.toISOString().slice(0,10);
 }
+// Período fixo (mensal, trimestral...) acompanha o calendário: termina no último dia do
+// mês. Quem começa no meio do mês tem um período mais curto; a tela avisa sem mudar o cálculo.
+export function avisoPeriodoVenda(tipo,inicio,fim) {
+ if(!['mensal','trimestral','semestral','anual'].includes(tipo)||!/^\d{4}-\d{2}-\d{2}$/.test(inicio||'')||inicio.endsWith('-01'))return '';
+ const dias=Math.round(dia(fim)-dia(inicio))+1;if(!Number.isFinite(dias)||dias<1)return '';
+ return `O período ${tipo} segue o calendário e termina em ${fim.split('-').reverse().join('/')}: esta meta terá ${dias} dia${dias>1?'s':''}. Para contar a partir do início, escolha Personalizado e ajuste o Prazo final.`;
+}

@@ -20,7 +20,7 @@ const assert=require('node:assert/strict');
    await page.screenshot({path:`/tmp/busca-clientes-${mobile?'mobile':'desktop'}.png`});
    await input.fill('comerc');await page.getByRole('option',{name:/João Comércio.*PJ/}).click();
    await page.getByRole('heading',{name:/João Comércio Ltda/}).waitFor();
-   await home();input=await abrirBusca();await input.fill('avu_003');await page.getByRole('option',{name:/João Avulso/}).waitFor();await input.press('ArrowDown');await input.press('Enter');
+   await home();input=await abrirBusca();await input.fill('avu_003');await page.getByRole('option',{name:/João Avulso/}).waitFor();assert.equal(await page.getByRole('option',{name:/João Avulso/}).getAttribute('aria-selected'),'true');await input.press('Enter');
    await page.getByRole('heading',{name:/João Avulso/}).waitFor().catch(async e=>{console.log(await page.locator('body').innerText());throw e;});
    await page.getByRole('button',{name:'Atualizar dados',exact:true}).click();
    await page.waitForFunction(()=>!document.body.innerText.includes('Pendências de sincronização (')&&!document.body.innerText.includes('Guardando alterações'));

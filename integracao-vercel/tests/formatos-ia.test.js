@@ -36,8 +36,8 @@ test('IA-M7: o exemplo do pedido segue o esquema e passa pelo validador da meta'
   const conf = exemplo('async function analisarRespostaDevolutivaIA(');
   confere(FORMATOS_IA.devolutiva_conferencia, conf);
   assert.equal(validarConferenciaDevolutiva(conf, [{ id: 'iv_exemplo1' }, { id: 'iv_exemplo2' }]).pronto, false);
-  assert.match(fonte, /chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\], 4000, "devolutiva_teor"\)/);
-  assert.match(fonte, /chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000, "devolutiva_conferencia"\)/);
+  assert.match(fonte, /chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\], 4000, "devolutiva_teor", meta\)/);
+  assert.match(fonte, /chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000, "devolutiva_conferencia", meta\)/);
   assert.match(fonte, /\.\.\.\(formato \? \{ formato \} : \{\}\)/);
 });
 const concluida = () => ({ status: 'completed', model: 'gpt-6-astra', output: [{ type: 'message', content: [{ type: 'output_text', text: '{"resumo":"","itens":[],"naoIdentificado":[]}' }] }] });

@@ -21,7 +21,7 @@ Feito em React com Vite. Roda na Vercel, com uma função de servidor para a IA.
    | Nome | Para que serve | Obrigatória |
    |---|---|---|
    | `OPENAI_API_KEY` | Análise de documentos pela IA | sim |
-   | `OPENAI_MODEL` | Modelo da IA (padrão: gpt-6-astra) | não |
+   | `OPENAI_MODEL` | Modelo da IA (padrão: gpt-6-astra, definido só em `MODELO_PADRAO_IA` de `server/openai.js`) | não |
    | `VITE_ERP_SUPABASE_URL` | Endereço do Supabase do ERP | não |
    | `VITE_ERP_SUPABASE_KEY` | Chave publicável do ERP | não |
    | `VITE_DEMO` | `1` liga os dados de exemplo, para treinamento | não |

@@ -1,7 +1,7 @@
 import {useEffect, useId, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {Search} from 'lucide-react';
 import {lerIndiceClientes, obterIndiceClientes, observarIndiceClientes, versaoIndiceClientes, sessaoIndiceClientes} from './dados-compartilhados.js';
-import {filtrarClientes, reunirClientes, termoBuscaSuficiente, limitarResultados, MINIMO_BUSCA_CLIENTES, LOTE_BUSCA_CLIENTES} from './busca-clientes.js';
+import {filtrarClientes, reunirClientes, termoBuscaSuficiente, limitarResultados, indiceAtivoBusca, MINIMO_BUSCA_CLIENTES, LOTE_BUSCA_CLIENTES} from './busca-clientes.js';
 
 // Same input used by the previous municipality step and both client searches.
 export function CampoBusca(props) {
@@ -45,7 +45,7 @@ export function BuscaClientes({db, municipioId, abrirCliente, demo=false, autoFo
   const suficiente = termoBuscaSuficiente(busca);
   const encontrados = useMemo(() => suficiente ? filtrarClientes(clientes, busca, municipioId, {incluirConjuge}) : [], [clientes, busca, municipioId, incluirConjuge, suficiente]);
   const {visiveis: resultados, total, restantes} = useMemo(() => limitarResultados(encontrados, limite), [encontrados, limite]);
-  const ativo = resultados.findIndex(p => p.id === clienteAtivo);
+  const ativo = indiceAtivoBusca(resultados, clienteAtivo);
   const visivel = aberto && !!busca.trim();
   useEffect(() => { lista.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'}); }, [ativo]);
   const escolher = async p => {

@@ -33,11 +33,13 @@ export function comEdicaoDevolutiva(meta,campos,anexos=[]) {
  const mudancas=Object.fromEntries(['origem','chegada','prazo','textoOriginal'].filter(k=>Object.hasOwn(campos,k)).map(k=>[k,campos[k]]));
  return {...meta,devolutiva:{...meta.devolutiva,...mudancas},arquivos:[...existentes,...anexos]};
 }
+// COD-M11: mesma regra de tipo para os anexos da devolutiva em todas as telas.
+export const arquivoDevolutivaAceito=(a,extensoes)=>extensoes.some(ext=>String(a?.name||'').toLowerCase().endsWith(ext))&&
+ !(a.type&&a.type!=='application/octet-stream'&&a.type!=='application/pdf'&&!a.type.startsWith('image/'));
 export function validarLoteDevolutiva(arquivos,existentes,extensoes,limiteBytes) {
  if(arquivos.length+existentes>5)return 'Cada devolutiva permite até 5 arquivos.';
  if(arquivos.some(a=>!Number.isFinite(a.size)||a.size<=0||a.size>limiteBytes))return 'Cada arquivo deve ter conteúdo e pode ter até 25 MB.';
- if(arquivos.some(a=>!extensoes.some(ext=>a.name.toLowerCase().endsWith(ext))||
-  (a.type&&a.type!=='application/octet-stream'&&a.type!=='application/pdf'&&!a.type.startsWith('image/'))))return 'Selecione PDF ou imagem.';
+ if(arquivos.some(a=>!arquivoDevolutivaAceito(a,extensoes)))return 'Selecione PDF ou imagem.';
  return '';
 }
 // Chaves locais mudam ao sincronizar. IDs permanecem; nomes únicos atendem relatórios antigos.

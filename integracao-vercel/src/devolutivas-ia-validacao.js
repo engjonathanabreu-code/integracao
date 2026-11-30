@@ -126,3 +126,22 @@ export function conferirEtapa1Devolutiva(etapa1, usuario, agora = new Date().toI
   });
   return { ...etapa1, itens, conferencia: { em: agora, por: String(usuario?.nome || ''), porId: String(usuario?.id || '') } };
 }
+
+// IA-M11: cada etapa da análise guarda qual modelo respondeu, a versão das instruções e quem pediu.
+// Altere a versão da etapa sempre que mudar o texto das instruções em App.jsx.
+export const VERSAO_INSTRUCOES_DEVOLUTIVA = { teor: 'devolutiva-teor-v1', conferencia: 'devolutiva-conferencia-v1' };
+const MODELO_IA = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/;
+export function origemAnaliseDevolutiva(etapa, resultado, usuario, agora = new Date().toISOString()) {
+  if (!Object.hasOwn(VERSAO_INSTRUCOES_DEVOLUTIVA, etapa)) throw new Error('Etapa de análise desconhecida.');
+  const modelo = typeof resultado?.modeloIA === 'string' && MODELO_IA.test(resultado.modeloIA) ? resultado.modeloIA : '';
+  return { geradoEm: agora, por: String(usuario?.nome || ''), porId: String(usuario?.id || ''), modeloIA: modelo, versaoInstrucoes: VERSAO_INSTRUCOES_DEVOLUTIVA[etapa] };
+}
+// Frase do relatório; análises antigas, sem esses campos, mostram só o que tiverem.
+export function textoOrigemAnaliseDevolutiva(registro) {
+  if (!objeto(registro)) return '';
+  const partes = [];
+  if (registro.por) partes.push(`pedida por ${registro.por}`);
+  if (registro.modeloIA) partes.push(`modelo ${registro.modeloIA}`);
+  if (registro.versaoInstrucoes) partes.push(`instruções ${registro.versaoInstrucoes}`);
+  return partes.length ? `Análise da IA ${partes.join(', ')}.` : '';
+}

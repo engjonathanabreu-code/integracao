@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { corSetor, ordenarMetasContinuas, secoesPorSetor } from './metas-organizacao.js';
 
-export default function MetasAgrupadas({ metas, renderMeta, db, ordenar = ordenarMetasContinuas }) {
+export default function MetasAgrupadas({ metas, renderMeta, db, ordenar = ordenarMetasContinuas, reinicio = '' }) {
   const grade = useRef(null);
   const [colunas, setColunas] = useState(1);
   const [pagina, setPagina] = useState(0);
   const ordenadas = useMemo(() => ordenar(metas), [metas, ordenar]);
-  const identidade = ordenadas.map(m => m.id).join('|');
-  useEffect(() => { setPagina(0); }, [identidade, colunas]);
+  // VIZ-M11: volta à página 1 só quando a pessoa muda o filtro (reinicio) ou a
+  // largura da grade; meta que chega, sai ou muda de lugar mantém a página.
+  useEffect(() => { setPagina(0); }, [reinicio, colunas]);
   useEffect(() => {
     const elemento = grade.current;
     const medir = () => setColunas(Math.max(1, getComputedStyle(elemento).gridTemplateColumns.split(' ').length));

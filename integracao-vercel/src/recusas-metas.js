@@ -28,6 +28,20 @@ export function recusasDaMeta(meta, usuarios = []) {
 export const totalRecusasMeta = meta => recusasDaMeta(meta).length;
 export const totalRecusasUsuario = (metas, usuarioId, usuarios = []) => (metas || []).reduce((total,m) => total + recusasDaMeta(m,usuarios).filter(e => e.solicitanteId === usuarioId).length, 0);
 
+// VIZ-M10: the Metas screen asks this for every person on every keystroke.
+// Count everyone in one pass and keep the result while the same metas and
+// usuarios arrays are on screen (a new load or a write brings new arrays).
+const recusasGuardadas = new WeakMap(), SEM_USUARIOS = [];
+export function recusasPorUsuario(metas, usuarios = SEM_USUARIOS) {
+  if (!Array.isArray(metas)) return new Map();
+  const guardado = recusasGuardadas.get(metas);
+  if (guardado && guardado.usuarios === usuarios) return guardado.mapa;
+  const mapa = new Map();
+  for (const m of metas) for (const e of recusasDaMeta(m, usuarios)) mapa.set(e.solicitanteId, (mapa.get(e.solicitanteId) || 0) + 1);
+  recusasGuardadas.set(metas, {usuarios, mapa});
+  return mapa;
+}
+
 // One rule for the Concluir button and for the request itself: a responsible
 // person (by id or ERP reference, as responsavelMeta) who does not approve goals.
 export const aprovaConclusaoMetas = u => acaoPermitida(u, 'metas', 'aprovar', u?.setor === 'diretoria');

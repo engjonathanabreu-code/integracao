@@ -64,8 +64,8 @@ test('IA-M3: JSON quebrado vira mensagem de formato; falha de serviço passa com
   assert.throws(() => erroRespostaDevolutivaIA(rede), e => e === rede);
 });
 test('IA-M3/IA-M1: a tela só usa respostas da IA de devolutiva depois do validador', () => {
-  assert.match(fonte, /return validarAnaliseTeorDevolutiva\(await chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\], 4000, "devolutiva_teor"\)\.catch\(erroRespostaDevolutivaIA\)\);/);
-  assert.match(fonte, /return validarConferenciaDevolutiva\(await chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000, "devolutiva_conferencia"\)\.catch\(erroRespostaDevolutivaIA\), itensEtapa1\);/);
+  assert.match(fonte, /return \{ \.\.\.validarAnaliseTeorDevolutiva\(await chamarIA\(\[\.\.\.blocos, \{ type: "text", text: instrucao \}\], 4000, "devolutiva_teor", meta\)\.catch\(erroRespostaDevolutivaIA\)\), modeloIA: meta\.modelo \|\| "" \};/);
+  assert.match(fonte, /return \{ \.\.\.validarConferenciaDevolutiva\(await chamarIA\(\[\.\.\.blocosOriginais, \.\.\.blocosResposta, \{ type: "text", text: instrucao \}\], 6000, "devolutiva_conferencia", meta\)\.catch\(erroRespostaDevolutivaIA\), itensEtapa1\), modeloIA: meta\.modelo \|\| "" \};/);
   // Nenhuma outra chamada direta devolve a resposta crua.
   assert.equal(fonte.match(/chamarIA\(/g).length, 3);
 });
@@ -92,4 +92,21 @@ test('IA-M4: a tela permite corrigir, remover e incluir exigências e pede a con
   assert.match(fonte, /useEffect\(\(\) => \{ setConferido\(false\); setEdicaoItem\(null\); \}, \[etapa1\]\);/);
   assert.match(fonte, /etapa1Salvar = conferirEtapa1Devolutiva\(etapa1Salvar, usuario\);/);
   assert.match(fonte, /Exigências como a IA listou, ainda não conferidas pela equipe\./);
+});
+
+import { origemAnaliseDevolutiva, textoOrigemAnaliseDevolutiva, VERSAO_INSTRUCOES_DEVOLUTIVA } from '../src/devolutivas-ia-validacao.js';
+test('IA-M11: as duas etapas guardam modelo, versão das instruções e autor, e o relatório mostra', () => {
+  const u = { id: 'u1', nome: 'Técnica Fictícia' };
+  const teor = origemAnaliseDevolutiva('teor', { modeloIA: 'gpt-6-astra' }, u, '2026-11-30T10:00:00.000Z');
+  assert.deepEqual(teor, { geradoEm: '2026-11-30T10:00:00.000Z', por: 'Técnica Fictícia', porId: 'u1', modeloIA: 'gpt-6-astra', versaoInstrucoes: VERSAO_INSTRUCOES_DEVOLUTIVA.teor });
+  const conf = origemAnaliseDevolutiva('conferencia', { modeloIA: '<script>' }, u);
+  assert.equal(conf.modeloIA, ''); assert.equal(conf.versaoInstrucoes, 'devolutiva-conferencia-v1');
+  assert.throws(() => origemAnaliseDevolutiva('outra', {}, u), /Etapa/);
+  assert.equal(textoOrigemAnaliseDevolutiva(teor), 'Análise da IA pedida por Técnica Fictícia, modelo gpt-6-astra, instruções devolutiva-teor-v1.');
+  assert.equal(textoOrigemAnaliseDevolutiva({ geradoEm: 'antes', resumo: 'antiga' }), '');
+  assert.equal(textoOrigemAnaliseDevolutiva(null), '');
+  // Os quatro pontos que criam uma etapa usam o mesmo registro de origem.
+  assert.equal(fonte.match(/origemAnaliseDevolutiva\("teor", resultado, usuario\)/g).length, 3);
+  assert.equal(fonte.match(/origemAnaliseDevolutiva\("conferencia", resultado, usuario\)/g).length, 1);
+  assert.equal(fonte.match(/textoOrigemAnaliseDevolutiva\(etapa[12]\)/g).length, 4);
 });

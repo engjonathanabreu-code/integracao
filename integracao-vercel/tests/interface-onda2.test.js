@@ -149,8 +149,12 @@ test('UI-C6: Novo morador explica em texto que o núcleo é escolhido depois, se
  // A ficha tem mesmo esse campo para o vínculo posterior.
  assert.match(trecho('function AbaCadastro(','function PaginaProcesso('),/<Campo form=\{form\} rot="Núcleo" path="nucleoId"/);
  // O cadastro continua nascendo sem núcleo.
- assert.match(morador,/montarMorador\(db, municipio\.id, \{ remessaId, nucleoId: acessoCRM\(usuario\)\.comercial \? "" : nucleoId,/);
- assert.match(morador,/const \[nucleoId, setNucleoId\] = useState\(""\);/);
+ // COD-C9: sem o estado de núcleo que nunca era preenchido; quem garante o "sem núcleo" é montarMorador.
+ assert.match(morador,/montarMorador\(db, municipio\.id, \{ remessaId, nome, telefone, cpf, qtdUnidades \}\)/);
+ assert.doesNotMatch(morador,/nucleoId|nucleoPadrao/);
+ assert.match(trecho('function montarMorador(','/* ---------------- códigos de cliente'),/np\.nucleoId = "";/);
+ const salvar=trecho('const salvarMorador = ','const adicionarUnidade = ');
+ assert.doesNotMatch(salvar,/vincular|nucleoDe\(/,'sem o vínculo de núcleo que nunca era alcançado');
 });
 
 test('UI-C8: abas da ficha numa linha com rolagem lateral no celular e ícones distintos',async()=>{

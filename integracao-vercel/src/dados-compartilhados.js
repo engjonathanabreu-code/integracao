@@ -10,6 +10,7 @@ import {horarioNovoChecklist} from './contrato-checklist.js';
 import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from './permissoes.js';
 import {expandirResumo} from './resumo-transporte.js';
 import {falhaTransitoria} from './sincronizacao-regras.js';
+import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNovos} from './leitura-incremental.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
 import {tempoLimiteEnvioMs,anexoJaEnviado,registrarAnexoEnviado} from './envio-anexos.js';
 // Canonical ERP rows are read in place. Only explicit user edits produce writes.
@@ -214,13 +215,20 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   const lidas=await emParalelo([
     ...(perfis?[async()=>['contrato',await rpc('integracao_atribuicoes_contrato_ler')],async()=>['diretorio',await rpc('erp_collab_directory')]]:[]),
     ...(contagens?[async()=>['contagens',await rpc('integracao_contagens_clientes')]]:[]),
-    ...completas.map(table=>async()=>['tabela',[table,await lerPaginas(table,'',opcoes)]]),
+    ...completas.map(table=>async()=>{const filtro=tabelas&&!escopo?filtroIncremental(table,anterior):null;return filtro?['incremental',[table,await lerPaginas(table,filtro,opcoes)]]:['tabela',[table,await lerPaginas(table,'',opcoes)]];}),
     ...filtradas.map(([t,e])=>lerEscopo(t,e,e.ids)),
   ]);
   scope.conferir();
   const de=tipo=>lidas.filter(([k])=>k===tipo).map(([,v])=>v);
   if(perfis)registrarContrato(scope.owner,de('contrato')[0]);
   const result = {...(anterior||{}),...Object.fromEntries(de('tabela'))};
+  // BD-M8: auditoria e histórico de metas lidos inteiros renovam a marca; numa
+  // leitura por grupo chegam só as linhas desde a marca, unidas pela chave.
+  const marcas={...(anterior?._leituraIncremental||{})};
+  for(const [t,rows] of de('tabela'))if(LEITURA_INCREMENTAL[t]){const m=marcaDaLeitura(t,rows);if(m)marcas[t]=m;else delete marcas[t];}
+  for(const [t,rows] of de('incremental')){const {chave}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],chave,rows.map(r=>r[chave]),rows);marcas[t]=avancarMarca(t,marcas[t],rows);}
+  result._leituraIncremental=marcas;
+  for(const [t] of de('incremental')){const ids=paisNovos(t,anterior,result);if(!ids.length)continue;const {pai}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],pai.coluna,ids,await lerFiltrado(t,pai.coluna,ids,opcoes));scope.conferir();}
   if(contagens)result._contagensClientes=de('contagens')[0];
   // projetar reúne complementos; não reutilize cópias de tabelas próprias removidas.
   if(tabelas&&!tabelas.includes('integracao_complementos'))result.integracao_complementos=(result.integracao_complementos||[]).filter(e=>!e._tabela||e._tabela==='integracao_complementos');
@@ -241,28 +249,37 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   }
   scope.conferir();return result;
 }
+// SYNC-C10: pages use OFFSET, so a row added or removed between two pages
+// shifts the next one (a repeated or skipped row). The whole load is repeated
+// when a repetition appears or a count differs from page 0's total.
+const TENTATIVAS_CARGA_MUNICIPIO=3;
 export async function lerMoradoresMunicipio(municipio) {
   const scope=capturarSessao();
   // BD-C2: clients also come in pages of 500. Until the database has the new
   // parameter (PGRST202) the load falls back to every client on page 0.
   let paginado=true;
   const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
-  // Pages are separate statements: each paged one carries revisao_clientes, and
-  // a change between pages (which shifts OFFSET without changing the total)
-  // restarts the read; after three attempts the caller sees CARGA_ALTERADA.
-  const alterada=()=>Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
+  // Pages are separate statements. Each paged one carries revisao_clientes: a
+  // change between pages (which can shift OFFSET without changing the total)
+  // restarts the read (BD-C2). A count mismatch or a repeated row also restarts
+  // it (SYNC-C10). After the last attempt the caller sees CARGA_ALTERADA.
+  const alterada=()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
+  const semRepeticao=(lista,chave)=>new Set(lista.map(chave)).size===lista.length;
   for(let tentativa=1;;tentativa++){
-  let carga;
-  try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202')throw e;paginado=false;carga=await pagina(0);}
-  scope.conferir();
-  const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
-  const revisada=paginado&&Object.prototype.hasOwnProperty.call(carga,'revisao_clientes');
-  try{
-  for(let inicio=500;inicio<Math.max(carga.total||0,totalClientes??0);inicio+=500){const next=await pagina(inicio);scope.conferir();if(revisada&&next.revisao_clientes!==carga.revisao_clientes)throw alterada();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
-  if(totalClientes!==null)carga.clientes=[...new Map(carga.clientes.map(c=>[c.id,c])).values()];
-  if(totalClientes!==null&&carga.clientes.length!==totalClientes)throw alterada();
-  }catch(e){if(e?.code==='CARGA_ALTERADA'&&tentativa<3)continue;throw e;}
-  return carga;
+    let carga;
+    try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202'||!paginado)throw e;paginado=false;carga=await pagina(0);}
+    scope.conferir();
+    const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
+    const revisada=paginado&&Object.prototype.hasOwnProperty.call(carga,'revisao_clientes');
+    const fim=Math.max(carga.total||0,totalClientes??0);
+    let revisaoMudou=false;
+    for(let inicio=500;inicio<fim;inicio+=500){const next=await pagina(inicio);scope.conferir();if(revisada&&next.revisao_clientes!==carga.revisao_clientes){revisaoMudou=true;break;}if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
+    // A single page is one statement snapshot: rows and totals always agree.
+    const completa=!revisaoMudou&&(totalClientes===null||carga.clientes.length===totalClientes)&&(fim<=500||
+      semRepeticao(carga.clientes,c=>c.id)&&semRepeticao(carga.complementos,e=>e.registro_id)&&
+      (!Number.isSafeInteger(carga.total)||carga.complementos.length===carga.total));
+    if(completa)return carga;
+    if(tentativa>=TENTATIVAS_CARGA_MUNICIPIO)throw alterada();
   }
 }
 export async function lerResumoMoradores(db) {
@@ -392,7 +409,7 @@ export function projetar(base, local) {
     return bind('metas',r,{id:r.id,erpId:r.id,titulo:r.titulo,observacoes:text(r.observacoes),semana_inicio:text(r.semana_inicio),prazo:text(r.prazo),status:r.status,setor:base.meta_setores.find(s=>s.id===r.setor_id)?.nome||'',associacao_tipo:a.tipo,associacao_id:a.id||'',nucleos:a.tipo==='nucleo'?[a.id]:[],criadoPor:uid(r.created_by),icone:text(r.icone),responsaveis:group(base.meta_responsaveis,'meta_id',r.id).map(x=>uid(x.usuario_id)),
       checklist:group(base.meta_checklist,'meta_id',r.id).map(x=>bind('checklist',x,{...x,concluido_por:names[x.concluido_por]||''},{titulo:'titulo',concluido:'concluido',concluido_em:'concluido_em'},'meta_checklist',{collection:'metas',id:r.id,field:'checklist'})),
       arquivos:[...group(base.meta_arquivos,'meta_id',r.id).map(x=>bind('arquivos',x,{id:x.id,nome:x.nome,tipo:x.mime_type,tamanho:Number(x.tamanho_bytes),chave:`erp-storage|documentos|${x.caminho_storage}`,por:names[x.enviado_por]||'Equipe',data:x.created_at},{},'meta_arquivos',{collection:'metas',id:r.id,field:'arquivos'})),...((db.metas||[]).find(m=>m.id===r.id)?.arquivos||[]).filter(a=>!a.chave?.startsWith('erp-storage|')&&!group(base.meta_arquivos,'meta_id',r.id).some(f=>f.id===a.id))],
-      comentarios:group(base.meta_comentarios,'meta_id',r.id).map(comment),historico:group(base.meta_historico,'meta_id',r.id).map(x=>({id:x.id,acao:x.acao,descricao:text(x.descricao),autor:names[x.autor_id]||'Equipe',autorId:uid(x.autor_id),data:x.created_at})),
+      comentarios:group(base.meta_comentarios,'meta_id',r.id).map(x=>bind('comentarios',x,{...comment(x),autorId:uid(x.autor_id)},{texto:'texto'},'meta_comentarios',{collection:'metas',id:r.id,field:'comentarios'})),historico:group(base.meta_historico,'meta_id',r.id).map(x=>({id:x.id,acao:x.acao,descricao:text(x.descricao),autor:names[x.autor_id]||'Equipe',autorId:uid(x.autor_id),data:x.created_at})),
     },{...direct('titulo,observacoes,semana_inicio,prazo,status,icone'),setor:{column:'setor_id',encode:v=>base.meta_setores.find(s=>s.nome===v)?.id||null},},'metas');
   }));
   merge('planos',base.planos_trabalho.map(r=>{
@@ -435,6 +452,40 @@ export function documentoAoTrocarTipoPessoa(antes,depois) {
   if(pj(antes)===pj(depois)) return undefined;
   const documento=String((pj(depois)?depois?.requerente?.cnpj:depois?.requerente?.cpf)??'').trim();
   return documento||undefined;
+}
+const perfilDoResponsavel=(id,before,after,state)=>{
+  const direto=rawUser(id);
+  if((state.base.profiles||[]).some(p=>p.id===direto))return direto;
+  const refs=new Set([...(before.usuarios||[]),...(after.usuarios||[]),...(state.base.integracao_complementos||[]).filter(e=>e.colecao==='usuarios'&&e.registro_id===id&&(!e.referencia_id||e.referencia_id===e.dados?.erpRef)).map(e=>({...e.dados,id:e.registro_id}))].filter(u=>u.id===id&&uuid(u.erpRef)).map(u=>u.erpRef));
+  return refs.size===1?[...refs][0]:direto;
+};
+// SYNC-M12: the same rule as RESPONSAVEL_INDISPONIVEL below. Only a newly
+// assigned responsável without an active ERP profile is listed; existing
+// assignments are never touched.
+export function responsaveisIndisponiveis(before,after,state){
+  const lista=[];
+  if(!state?.base||!before)return lista;
+  for(const m of after?.metas||[]){
+    if(ideiaPlanejamento(m)||!uuid(m.id))continue;
+    const anterior=(before.metas||[]).find(x=>x.id===m.id);
+    const prev=ideiaPlanejamento(anterior) && !(state.base.metas||[]).some(x=>x.id===m.id) ? null : anterior;
+    const anteriores=new Set((prev?.responsaveis||[]).map(id=>perfilDoResponsavel(id,before,after,state)));
+    for(const responsavel of m.responsaveis||[]){
+      const u=perfilDoResponsavel(responsavel,before,after,state),perfil=(state.base.profiles||[]).find(p=>p.id===u);
+      if(anteriores.has(u)||perfil?.ativo===true)continue;
+      const usuario=[...(after.usuarios||[]),...(before.usuarios||[])].find(x=>x.id===responsavel);
+      lista.push({metaId:m.id,meta:m.titulo||'',responsavel,nome:perfil?.nome||usuario?.nome||''});
+    }
+  }
+  return lista;
+}
+// Removes only those responsáveis; the rest of the edit is kept as it is.
+export function semResponsaveisIndisponiveis(before,after,state){
+  const removidos=responsaveisIndisponiveis(before,after,state);
+  if(!removidos.length)return {dados:after,removidos};
+  const dados=copy(after);
+  for(const m of dados.metas){const fora=new Set(removidos.filter(x=>x.metaId===m.id).map(x=>x.responsavel));if(fora.size)m.responsaveis=m.responsaveis.filter(r=>!fora.has(r));}
+  return {dados,removidos};
 }
 export function alteracoesCompartilhadas(before,after,state,actor) {
   const ops=[];
@@ -490,12 +541,7 @@ export function alteracoesCompartilhadas(before,after,state,actor) {
   const insert=(table,id,changes)=>ops.push({table,key:{id},insert:true,changes});
   const newItems=(a,b)=>(b||[]).filter(x=>!(a||[]).some(y=>y.id===x.id));
   const who=actor.erpRef||rawUser(actor.id), name=actor.nome;
-  const perfilResponsavel=id=>{
-    const direto=rawUser(id);
-    if((state.base.profiles||[]).some(p=>p.id===direto))return direto;
-    const refs=new Set([...(before.usuarios||[]),...(after.usuarios||[]),...(state.base.integracao_complementos||[]).filter(e=>e.colecao==='usuarios'&&e.registro_id===id&&(!e.referencia_id||e.referencia_id===e.dados?.erpRef)).map(e=>({...e.dados,id:e.registro_id}))].filter(u=>u.id===id&&uuid(u.erpRef)).map(u=>u.erpRef));
-    return refs.size===1?[...refs][0]:direto;
-  };
+  const perfilResponsavel=id=>perfilDoResponsavel(id,before,after,state);
   const link=e=> e ? {entidade_tipo:e.tipo==='nucleo'?'processo':e.tipo,entidade_id:after.nucleos.find(n=>n.id===e.id)?.externo?.kanbanId||e.id} : {};
   const requireUuid=id=> {if(!uuid(id)) throw erroLocal('Este cadastro local precisa ser vinculado antes de ser gravado no banco compartilhado. Os dados locais foram preservados.','CADASTRO_LOCAL_SEM_VINCULO');return id;};
   // Um município sintético (só do kanban) vira o registro real do financeiro quando ele existe com o mesmo nome e UF.

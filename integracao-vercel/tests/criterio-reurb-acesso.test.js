@@ -50,7 +50,8 @@ test('modal real abre, salva só o município correto e reabre sem reenquadrar m
   const {act}=React;
   const sourceModal=app.slice(app.indexOf('function Modal({'),app.indexOf('function ModalMotivo('));
   const sourceHook=app.slice(app.indexOf('function useCadastros('),app.indexOf('/* ---------------- páginas da hierarquia'));
-  const allDeps={...deps,useRef:React.useRef,X:Stub,armazenamento:{get:async()=>null}};
+  const foco=await import('../src/foco-janela.js');
+  const allDeps={...deps,useRef:React.useRef,X:Stub,armazenamento:{get:async()=>null},SELETOR_FOCAVEL:foco.SELETOR_FOCAVEL,focoInicialJanela:foco.focoInicialJanela,destinoTabJanela:foco.destinoTabJanela};
   const compiled=transformSync(sourceModal+'\n'+source+'\n'+sourceHook,{loader:'jsx',jsx:'transform'}).code;
   const useCadastros=new Function(...Object.keys(allDeps),`${compiled}; return useCadastros;`)(...Object.values(allDeps));
   const db=structuredClone(props.db);
