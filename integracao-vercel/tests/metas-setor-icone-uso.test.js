@@ -6,7 +6,8 @@ import {semanaAoSalvar} from '../src/metas-semana.js';
 import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar} from '../src/confirmacao-criacao-meta.js';
 import {errosVisiveisMeta,CAMPO_DO_ERRO_META} from '../src/interface-regras.js';
 import {diaCivilEvento} from '../src/calendario-ocorrencias.js';
-import {confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta} from '../src/metas-edicao.js';
+import {confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta,erroPrazoSemanaMeta,statusMetaBloqueadoNaEdicao,opcoesResponsaveisMeta} from '../src/metas-edicao.js';
+import {comAutoriaChecklist} from '../src/metas-checklist.js';
 import {checklistModeloMeta} from '../src/metas-checklist-modelo.js';
 import {resumoAntesDeSalvarMeta} from '../src/metas-resumo-salvar.js';
 import {setoresUnicos} from '../src/metas-organizacao.js';
@@ -25,7 +26,7 @@ function formulario({setoresMeta,setor=''}){
   const mutar=()=>{throw Error('Produção não deve usar mutação otimista');};
   mutar.confirmado=(fn)=>{c.criacoes++;c.db=fn(structuredClone(c.db));return new Promise(r=>c.pedidos.push(r));};
   const vazio=()=>null;
-  const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar,confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
+  const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar,confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta,erroPrazoSemanaMeta,comAutoriaChecklist,statusMetaBloqueadoNaEdicao,opcoesResponsaveisMeta,aprovaMetas:()=>true,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
     useState:inicial=>{const n=si++;if(!(n in estados)){estados[n]=typeof inicial==='function'?inicial():inicial;if(n===0)estados[n]={...estados[n],titulo:'Meta fictícia de setor',responsaveis:['destinatario'],setor};}return [estados[n],v=>estados[n]=typeof v==='function'?v(estados[n]):v];},
     useRef:inicial=>refs[ri++]??(refs[ri-1]={current:inicial}),
     semanaISO:()=>'2026-11-30',semanaAoSalvar,prazoSugeridoMeta:()=>'2026-12-14',podeUsarAgentes:()=>false,uid:()=>String(++seq),dataBR:String,rotuloAssociacao:()=>'',registrarHistoricoMeta:()=>{},novaNotificacao:()=>{},
