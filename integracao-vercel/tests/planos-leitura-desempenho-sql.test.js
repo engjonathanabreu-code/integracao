@@ -58,8 +58,8 @@ test('BD-M1: leitura de planos, etapas, responsáveis e entregáveis fica igual 
   assert.deepEqual(antes[11].planos,[]);assert.equal(antes[9].entregaveis.length,6);assert.equal(antes[8].responsaveis.length,4);
   assert.deepEqual(antes[10].planos,[id(103)]);
 
-  await pg.exec(await ler(pasta+'20261129180000_planos_leitura_desempenho.sql'));
-  await pg.exec(await ler(pasta+'20261129180000_planos_leitura_desempenho.sql'));// idempotente
+  await pg.exec(await ler('supabase/migrations/20261130010429_planos_leitura_desempenho.sql'));
+  await pg.exec(await ler('supabase/migrations/20261130010429_planos_leitura_desempenho.sql'));// idempotente
   assert.deepEqual(await visibilidade(pg),antes);
   const novas=await politicas(pg);
   for(const p of novas){

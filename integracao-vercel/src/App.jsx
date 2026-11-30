@@ -14,7 +14,7 @@ import {cpfDispensado, menorDeIdade} from './pessoa-menor.js';
 import NotificacoesUsuario from './NotificacoesUsuario.jsx';
 import PlanejamentoMetas from './PlanejamentoMetas.jsx';
 import PermissoesAtuais from './PermissoesAtuais.jsx';
-import {ideiaPlanejamento,metaOperacional,gerenciaPlanejamento} from './planejamento-metas.js';
+import {ideiaPlanejamento,gerenciaPlanejamento} from './planejamento-metas.js';
 import {metaParaEditar,semanaAoSalvar,metaNaSemana} from './metas-semana.js';
 import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
 import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo.js';
@@ -25,7 +25,7 @@ import {camposAlteradosFicha,achatar} from './ficha-alteracoes.js';
 import {destinatariosPedidoConclusao} from './metas-avisos.js';
 import {secaoRecolhida,progressoFichaContrato,cepDoNucleo} from './ficha-progresso.js';
 import {textoBarraCadastro,textoCadastroSalvo,ESPERA_SALVAMENTO_AUTOMATICO_MS,podeSalvarSozinho,rascunhoAposSalvar} from './ficha-salvamento.js';
-import {mesclarChecklistEditado} from './metas-checklist.js';
+import {mesclarChecklistEditado,comAutoriaChecklist} from './metas-checklist.js';
 import {checklistModeloMeta} from './metas-checklist-modelo.js';
 import {resumoAntesDeSalvarMeta} from './metas-resumo-salvar.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -38,7 +38,8 @@ import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_DOCUMENTO_IA, LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
 import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from "./documentos-ia-plausibilidade.js";
-import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO } from "./devolutivas-ia-validacao.js";
+import { criarCacheAnaliseDevolutiva, AVISO_ANALISE_REAPROVEITADA } from "./devolutivas-ia-cache.js";
+import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO, origemAnaliseDevolutiva, textoOrigemAnaliseDevolutiva } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
 import {useRespostaChat, CitacaoMensagem, PreviaResposta, BotaoResponder, irParaMensagem} from './ChatResposta.jsx';
@@ -59,10 +60,12 @@ import UI_GUIDE_CSS from './ui-guide.css?raw';
 import MetasVendas from './MetasVendas.jsx';
 import EstrategiasAgentes from './EstrategiasAgentes.jsx';
 import { catalogoDevolutivas } from "./devolutivas-catalogo.js";
+import { htmlRelatorioDevolutiva, nomeArquivoDevolutiva, temRelatorioDevolutiva } from "./devolutiva-relatorio.js";
 import { avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
+import { SELETOR_FOCAVEL, focoInicialJanela, destinoTabJanela } from "./foco-janela.js";
+import { formatarTelefone } from "./telefone-mascara.js";
 import { podeUsarAgentes } from "./permissoes.js";
-import * as documentoPdf from "./documento-pdf.js";
-import * as documentoDocx from "./documento-docx.js";
+import { documentoPdf, documentoDocx } from "./geradores-documento.js";
 import MetasAgrupadas from "./MetasAgrupadas.jsx";
 import "./metas-visual.css";
 import { agruparOrdens, corSetor, setoresUnicos, seloStatusMeta, textoAtraso, ordenarMetasAtrasadas, separarMetasColaborador, ordenarMetasEncerradas } from "./metas-organizacao.js";
@@ -80,7 +83,7 @@ import {ConfigModeloOficio} from './GeradorOficio.jsx';
 import {SincronizadorPonto} from './use-ponto-local.js';
 import {tipoDistrato,validarDistrato,textoAcertoDistrato} from './distrato.js';
 import FolhaPonto, {BaterPonto,JornadaPonto} from './FolhaPonto.jsx';
-import {responsavelMeta,podeAnalisarDevolutiva,arquivosOriginaisDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva} from './metas-identidade.js';
+import {responsavelMeta,podeAnalisarDevolutiva,arquivosOriginaisDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva,arquivoDevolutivaAceito} from './metas-identidade.js';
 import {Landmark} from 'lucide-react';
 import {SETORES, FUNCOES, SETOR_DA_ETAPA, permissoes, setorDoPerfilERP} from './permissoes.js';
 import DadosNUI from './DadosNUI.jsx';
@@ -96,7 +99,7 @@ import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
 import {acessoCRM, ETAPAS_CRM} from './crm-regras.js';
-import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
+import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
 import {faixaDaPagina, textoDaFaixa} from './paginacao.js';
@@ -112,6 +115,7 @@ import { MODELO_MEMORIAL_NUCLEO } from "../memoriais/memorialNucleo.js";
 import { filtrarProcessos, municipiosDosProcessos, etapasDosProcessos } from "./processos-filtros.js";
 import ArquivoCadastros, { BotaoArquivar, BotaoArquivo } from "./ArquivoCadastros.jsx";
 import { dadosVisiveis, mapaArquivamento, pacotesVisiveis } from "./arquivamento.js";
+import { visaoDasPaginas } from "./visao-paginas.js";
 import { nucleosParaCampoOffline, dadosParaPacoteOffline, municipioCompletoParaCampo, contagemMoradoresPorNucleo } from "./campo-offline-catalogo.js";
 import FormularioDadosPRF from "../municipio-prf/FormularioDadosPRF.jsx";
 import { pendencias as pendenciasMunicipioPRF } from "../municipio-prf/camposPRF.js";
@@ -142,7 +146,7 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
-import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta } from './metas-edicao.js';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta, autorDoComentarioMeta, historicoComentarioEditado, historicoComentarioApagado, podeEditarDadosMeta, statusMetaBloqueadoNaEdicao, opcoesResponsaveisMeta } from './metas-edicao.js';
 import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
 import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
@@ -157,7 +161,10 @@ import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
+import {numeroRemessaEditavel,dadosRemessaAoSalvar,AVISO_NUMERO_REMESSA_TRAVADO} from './remessa-edicao.js';
+import {podeMoverClientes,destinosMover,planejarMovimento,movimentoDoCliente,aplicarMovimento,resumoMovimento} from './mover-clientes.js';
 import {importarIntegrado, validarPacote} from './importar-integrado.js';
+import {situacaoInatividade, textoAvisoInatividade} from './sessao-inatividade.js';
 import { useState, useEffect, useRef, Fragment, Component } from "react";
 import {
   Mail, Radio, FileText, Upload, Check, AlertTriangle, AlertCircle, MoreHorizontal, Eye, EyeOff, ChevronLeft, Search, Sparkles, History, LogOut, KeyRound, Paperclip, Reply, Smile,
@@ -410,7 +417,8 @@ const processoVazio = (municipioId, remessaId, codigo) => ({
   numeroCliente: 0, unidades: [{ id: uid("un"), area: "", memorial: "", loteQuadra: "" }],
 });
 const SECOES = ["requerente", "conjuge", "corequerentes", "ocupantes", "endereco", "enderecoImovel", "imovel", "social", "remessaId", "nucleoId", "extras"];
-const PADRAO_SECAO = { extras: () => ({}), corequerentes: () => [], ocupantes: () => [], enderecoImovel: enderecoVazio, endereco: enderecoVazio };
+// COD-C10: cadastro antigo sem requerente ou cônjuge abre a ficha com o bloco vazio, sem inventar dados.
+const PADRAO_SECAO = { requerente: () => ({}), conjuge: () => ({}), extras: () => ({}), corequerentes: () => [], ocupantes: () => [], enderecoImovel: enderecoVazio, endereco: enderecoVazio };
 const extrair = (p) => { const o = {}; SECOES.forEach((k) => { o[k] = clone(p[k] ?? (PADRAO_SECAO[k] ? PADRAO_SECAO[k]() : "")); }); return o; };
 
 
@@ -511,16 +519,16 @@ const pendenciasNucleo = (db, n) => (n.etapa >= TOTAL_NUCLEO ? [] : requisitosNu
 
 function alertasDados(p, ctx) {
   const a = [];
-  const r = p.requerente;
+  const r = p.requerente || {}, cj = p.conjuge || {}, social = p.social || {};
   if (ehPJ(r)) {
     if (r.cnpj && !cnpjValido(r.cnpj)) a.push("CNPJ do requerente inválido");
     if (!r.representante) a.push("Pessoa jurídica sem representante legal informado");
   } else {
     if (r.cpf && !cpfValido(r.cpf)) a.push("CPF do requerente inválido");
-    if (p.conjuge.cpf && !cpfValido(p.conjuge.cpf)) a.push("CPF do cônjuge inválido");
+    if (cj.cpf && !cpfValido(cj.cpf)) a.push("CPF do cônjuge inválido");
     if (!r.estadoCivil && r.dataUniao) a.push("Data da união preenchida, mas estado civil não informado");
-    if (COM_CONJUGE.includes(r.estadoCivil) && !p.conjuge.nome) a.push(`Estado civil "${r.estadoCivil}" sem cônjuge cadastrado`);
-    if (p.conjuge.nome && r.estadoCivil && !COM_CONJUGE.includes(r.estadoCivil)) a.push("Cônjuge cadastrado, mas o estado civil não indica união");
+    if (COM_CONJUGE.includes(r.estadoCivil) && !cj.nome) a.push(`Estado civil "${r.estadoCivil}" sem cônjuge cadastrado`);
+    if (cj.nome && r.estadoCivil && !COM_CONJUGE.includes(r.estadoCivil)) a.push("Cônjuge cadastrado, mas o estado civil não indica união");
     const i = idade(r.nascimento);
     if (i !== null && (i < 18 || i > 110)) a.push(`Idade calculada fora do esperado (${i} anos)`);
   }
@@ -532,8 +540,8 @@ function alertasDados(p, ctx) {
   });
   (p.ocupantes || []).forEach((o) => { if (o.pessoa?.cpf && !cpfValido(o.pessoa.cpf)) a.push(`CPF de ${o.pessoa.nome || "ocupante"} inválido`); });
   const qtdPessoas = 1 + (p.conjuge?.nome ? 1 : 0) + (p.corequerentes || []).length + (p.ocupantes || []).length;
-  if (parseNum(p.social.ocupantes) !== null && parseNum(p.social.ocupantes) < qtdPessoas) a.push(`Pessoas no imóvel (${p.social.ocupantes}) menor que as pessoas cadastradas (${qtdPessoas})`);
-  const ri = parseNum(r.renda), rf = parseNum(p.social.rendaFamiliar);
+  if (parseNum(social.ocupantes) !== null && parseNum(social.ocupantes) < qtdPessoas) a.push(`Pessoas no imóvel (${social.ocupantes}) menor que as pessoas cadastradas (${qtdPessoas})`);
+  const ri = parseNum(r.renda), rf = parseNum(social.rendaFamiliar);
   if (ri !== null && rf !== null && ri > rf) a.push("Renda individual maior que a renda familiar");
   if (ctx.duplicado) a.push(`Possível duplicidade com ${ctx.duplicado.codigo} (mesmo ${ctx.duplicado.motivo})`);
   if (!p.nucleoId) a.push("Morador sem núcleo definido");
@@ -1090,6 +1098,7 @@ Orientações:
   return processamento ? { ...resultado, metaIA: { model: dados.model, usage_total: dados.usage_total } } : resultado;
 }
 const MAX_LOTE_DEVOLUTIVA = 6;
+const cacheAnaliseDevolutiva = criarCacheAnaliseDevolutiva(); // IA-M9: mesmo material não paga outra análise
 const CATEGORIAS_ANALISE_DEVOLUTIVA = { pessoas: "Dados de pessoas", areas: "Áreas", memoriais: "Memoriais descritivos", lei: "Lei", decreto: "Decreto", tabela_planta: "Tabela dentro de planta", vertices: "Vértices dentro de planta", nome_lote: "Nome de lote dentro de planta", outro: "Outro" };
 async function blocosDeArquivosIA(arquivos) {
   const blocos = [];
@@ -1103,7 +1112,8 @@ async function blocosDeArquivosIA(arquivos) {
   return blocos;
 }
 // formato: nome de um formato de resposta do servidor (server/formatos-ia.js), exigido na própria chamada.
-async function chamarIA(content, maxTokens = 4000, formato = undefined) {
+// meta (opcional) recebe o modelo que respondeu, sem mudar o retorno usado pelos outros chamadores.
+async function chamarIA(content, maxTokens = 4000, formato = undefined, meta = null) {
   const body = JSON.stringify({ max_tokens: maxTokens, messages: [{ role: "user", content }], ...(formato ? { formato } : {}) });
   conferirTamanhoPedidoIA(body); // IA-M5: passa do limite da rota? Avisa sem enviar.
   const resp = await fetch(URL_IA, {
@@ -1114,6 +1124,7 @@ async function chamarIA(content, maxTokens = 4000, formato = undefined) {
   });
   if (!resp.ok) { let msg = `o serviço respondeu com código ${resp.status}`; try { const j = await resp.json(); if (j.erro) msg = j.erro; } catch (e) { /* resposta sem JSON */ } throw new Error(msg); }
   const dados = await resp.json();
+  if (meta) meta.modelo = typeof dados.model === "string" ? dados.model : "";
   const texto = (dados.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").replace(/```json|```/g, "").trim();
   const i = texto.indexOf("{"); const f = texto.lastIndexOf("}");
   if (i < 0 || f < 0) throw new Error("a resposta veio sem os dados esperados");
@@ -1135,7 +1146,8 @@ Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSO
 Exemplo de resposta válida (fictício, só para mostrar o formato; não copie o conteúdo):
 {"resumo":"A prefeitura pede a correção da área do lote 3 da quadra B.","itens":[{"categoria":"areas","descricao":"Corrigir a área do lote 3 da quadra B, que diverge do memorial.","statusEsperado":"Área do lote 3 igual na planta e no memorial."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }], 4000, "devolutiva_teor").catch(erroRespostaDevolutivaIA));
+  const meta = {};
+  return { ...validarAnaliseTeorDevolutiva(await chamarIA([...blocos, { type: "text", text: instrucao }], 4000, "devolutiva_teor", meta).catch(erroRespostaDevolutivaIA)), modeloIA: meta.modelo || "" };
 }
 // Etapa 2: a mesma IA recebe a devolutiva original (arquivos e/ou texto) e o trabalho já corrigido,
 // confere item a item o que a etapa 1 apontou e diz o que ainda falta fazer antes de responder ao município.
@@ -1162,7 +1174,8 @@ Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSO
 Exemplo de resposta válida (fictício, só para mostrar o formato; use os ids da lista acima e não copie o conteúdo):
 {"resumo":"Uma exigência foi atendida e outra não pôde ser conferida.","pronto":false,"itens":[{"refItemId":"iv_exemplo1","status":"corrigido","observacao":"A planta nova mostra a área corrigida do lote 3."},{"refItemId":"iv_exemplo2","status":"nao_verificavel","observacao":"O memorial corrigido não foi anexado."}],"pendencias":[{"refItemId":"iv_exemplo2","descricao":"Memorial do lote 3 não conferido.","oQueFazer":"Anexar o memorial corrigido e conferir de novo."}],"naoIdentificado":[]}
 Escreva em português do Brasil, direto e sem jargão desnecessário.`;
-  return validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000, "devolutiva_conferencia").catch(erroRespostaDevolutivaIA), itensEtapa1);
+  const meta = {};
+  return { ...validarConferenciaDevolutiva(await chamarIA([...blocosOriginais, ...blocosResposta, { type: "text", text: instrucao }], 6000, "devolutiva_conferencia", meta).catch(erroRespostaDevolutivaIA), itensEtapa1), modeloIA: meta.modelo || "" };
 }
 // Recupera um anexo guardado com a meta como File, para reenviar à IA
 async function arquivoDoArmazenamento(arq) {
@@ -1862,6 +1875,7 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
 @media (max-width:640px){.rb .toast-fechar{min-width:44px;min-height:44px;margin:-11px 0}}
 .rb .modal-fundo{position:fixed;inset:0;background:rgba(16,42,42,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
 .rb .modal{width:100%;max-height:92vh;overflow-y:auto;background:var(--card);border-radius:18px;padding:22px;box-shadow:0 24px 70px rgba(15,95,91,.25)}
+.rb .modal:focus{outline:none}
 .rb .modal-rodape{position:sticky;bottom:-22px;z-index:2;margin:0 -22px -22px;padding:12px 22px 16px;background:var(--card);border-top:1px solid var(--line2);border-radius:0 0 18px 18px}
 .rb .girando{animation:girar 1s linear infinite}
 .rb .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
@@ -2132,6 +2146,8 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
  .rb .form-campo .barra-salvar>div>span{width:100%;min-width:0}
  .rb .form-campo .barra-salvar .btn{white-space:normal}
 }
+/* UI-C12: no celular (também deitado) todo campo de digitação usa 16 px, para o iPhone não dar zoom ao tocar no campo; vence estilos menores das telas. */
+@media (max-width:640px),(pointer:coarse) and (max-height:500px){.rb :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit]),select,textarea){font-size:16px!important}}
 
 @media (max-width:640px){.rb .offline{padding:12px 10px 150px}.rb .offline .btn{font-size:15px}.rb .grade-unidades{grid-template-columns:1fr}.rb .offline .grade-fotos{grid-template-columns:1fr 1fr}.rb .offline .item-campo>div{flex:1 1 100%!important}}
 .rb .pagina-home .layout-home>*,.rb .pagina-home .grade-painel>*{min-width:0}
@@ -2379,13 +2395,27 @@ function estadoEdicaoAtual() {
 
 function Modal({ titulo, children, onFechar, largura = 480, rodape }) {
   const ref = useRef(null);
-  useEffect(() => { const el = ref.current?.querySelector("input,select,textarea,button"); el?.focus(); }, []);
+  // UI-M12: o foco começa no primeiro campo (não no X), o Tab fica preso na
+  // janela e, ao fechar, volta para onde estava antes de abrir.
+  const focaveis = () => [...(ref.current?.querySelectorAll(SELETOR_FOCAVEL) || [])].filter(el => !el.closest("[hidden]") && el.getClientRects?.().length !== 0);
+  useEffect(() => {
+    const anterior = document.activeElement;
+    const toque = window.matchMedia?.("(pointer: coarse)").matches;
+    if (!ref.current?.contains(document.activeElement)) (focoInicialJanela(focaveis(), { toque }) || ref.current)?.focus({ preventScroll: toque });
+    return () => { if (anterior?.isConnected) anterior.focus?.({ preventScroll: true }); };
+  }, []);
+  const teclado = (e) => {
+    // Janela aberta por cima de outra: só a de cima responde ao teclado.
+    if (e.target.closest?.(".modal-fundo") && e.target.closest(".modal-fundo") !== e.currentTarget) return;
+    if (e.key === "Escape") onFechar();
+    else if (e.key === "Tab") { const destino = destinoTabJanela(focaveis(), document.activeElement, e.shiftKey, ref.current); if (destino) { e.preventDefault(); destino.focus(); } }
+  };
   return (
-    <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={(e) => { if (e.key === "Escape") onFechar(); }}>
-      <div className="modal" style={{ maxWidth: largura }} ref={ref}>
+    <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={teclado}>
+      <div className="modal" style={{ maxWidth: largura }} ref={ref} tabIndex={-1}>
         <div className="flex items-start justify-between gap-2" style={{ marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 20 }}>{titulo}</h2>
-          <button className="btn-icone" onClick={onFechar} aria-label="Fechar"><X size={16} /></button>
+          <button className="btn-icone" onClick={onFechar} aria-label="Fechar" data-fechar-janela><X size={16} /></button>
         </div>
         {children}
         {rodape && <div className="flex flex-wrap justify-end gap-2 modal-rodape" style={{ marginTop: 18 }}>{rodape}</div>}
@@ -2561,7 +2591,8 @@ function ModalRemessa({ db, municipio, inicial, onSalvar, onFechar }) {
   const [numero, setNumero] = useState(String(inicial?.numero ?? (doMun.reduce((mx, r) => Math.max(mx, r.numero), 0) + 1)));
   const [titulo, setTitulo] = useState(inicial?.titulo || "");
   const n = parseInt(so(numero), 10);
-  const dup = doMun.find((r) => r.id !== inicial?.id && r.numero === n);
+  const numeroTravado = !numeroRemessaEditavel(inicial);
+  const dup = !numeroTravado && doMun.find((r) => r.id !== inicial?.id && r.numero === n);
   const erros = [];
   if (!(n > 0)) erros.push("Informe o número da remessa");
   if (dup) erros.push(`${nomeRemessa(db, dup)} já existe`);
@@ -2569,9 +2600,10 @@ function ModalRemessa({ db, municipio, inicial, onSalvar, onFechar }) {
     <Modal titulo={inicial ? "Editar remessa" : "Nova remessa"} onFechar={onFechar}
       rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} onClick={() => onSalvar({ numero: n, titulo: titulo.trim() })}>Salvar remessa</button></>}>
       <div className="fg" style={{ gridTemplateColumns: "1fr 2fr" }}>
-        <div><label className="rot" htmlFor="rnum">Número</label><input id="rnum" className="inp" inputMode="numeric" value={numero} onChange={(e) => setNumero(so(e.target.value).slice(0, 3))} /></div>
+        <div><label className="rot" htmlFor="rnum">Número</label><input id="rnum" className="inp" inputMode="numeric" value={numero} disabled={numeroTravado} aria-describedby={numeroTravado ? "rnum-ajuda" : undefined} onChange={(e) => setNumero(so(e.target.value).slice(0, 3))} /></div>
         <div><label className="rot" htmlFor="rtit">Título (opcional)</label><input id="rtit" className="inp" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ex.: Dalbérgia" /></div>
       </div>
+      {numeroTravado && <div id="rnum-ajuda" className="ajuda" style={{ marginTop: 10 }}>{AVISO_NUMERO_REMESSA_TRAVADO}</div>}
       {n > 0 && <div className="tag tag-neutra" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px" }}>Vai aparecer como {municipio.nome} {pad2(n)}{titulo.trim() ? `, ${titulo.trim()}` : ""}. Clientes: {municipio.prefixo || "MUN"}{pad2(n)}_001, {municipio.prefixo || "MUN"}{pad2(n)}_002…</div>}
       {erros.length > 0 && numero && <div className="msg-erro" style={{ marginTop: 10 }}>{erros.join(". ")}.</div>}
     </Modal>
@@ -2630,11 +2662,10 @@ function ModalNucleo({ db, municipio, inicial, remessaPadrao, perm, onSalvar, on
   );
 }
 
-function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onSalvar, onFechar, onAdicionarUnidade }) {
+function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFechar, onAdicionarUnidade }) {
   const remessas = db.remessas.filter((r) => r.municipioId === municipio.id).sort((a, b) => a.numero - b.numero);
   const [passo, setPasso] = useState(1);
   const [remessaId, setRemessaId] = useState(remessaPadrao || remessas[0]?.id || "");
-  const [nucleoId, setNucleoId] = useState("");
   const [nome, setNome] = useState("");
   const [telefone, setTelefone] = useState("");
   const [cpf, setCpf] = useState("");
@@ -2688,7 +2719,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
   const avancar = () => {
     const semContato = alertaSemContatoMorador(telefone);
     if (semContato && !window.confirm(semContato)) return;
-    const np = montarMorador(db, municipio.id, { remessaId, nucleoId: acessoCRM(usuario).comercial ? "" : nucleoId, nome, telefone, cpf, qtdUnidades });
+    const np = montarMorador(db, municipio.id, { remessaId, nome, telefone, cpf, qtdUnidades }); // nasce sem núcleo; ele é escolhido depois, na ficha
     np.id = idMorador.current;
     definirRascunho(np);
     setPasso(2);
@@ -2804,7 +2835,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
           </div>
           <div>
             <label className="rot" htmlFor="mrem">Remessa</label>
-            <select id="mrem" className="inp" value={remessaId} onChange={(e) => { setRemessaId(e.target.value); setConfirmaDup(false); const n = nucleoDe(db, nucleoId); if (n && n.remessaId && n.remessaId !== e.target.value) setNucleoId(""); }}>
+            <select id="mrem" className="inp" value={remessaId} onChange={(e) => { setRemessaId(e.target.value); setConfirmaDup(false); }}>
               {remessas.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
             </select>
           </div>
@@ -2813,7 +2844,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, nucleoPadrao, onS
             <p className="ajuda" style={{ margin: 0 }}>O morador entra sem núcleo. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha.</p>
           </div>
           <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mnomer">Nome do requerente</label><input id="mnomer" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" /></div>
-          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>
+          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(formatarTelefone(e.target.value))} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>
           <div>
             <label className="rot" htmlFor="mcpf">CPF (obrigatório)</label>
             <input id="mcpf" className={`inp${tocouCpf && cpf && !cpfOk ? " erro" : ""}`} inputMode="numeric" value={cpf} autoComplete="off" onBlur={() => setTocouCpf(true)} onChange={(e) => { setCpf(fmtCPF(e.target.value)); setConfirmaDup(false); }} aria-required="true" />
@@ -3007,7 +3038,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     else { const m = { id: uid("m"), ...dados, origem: [], criado: new Date().toISOString() }; mutar((d) => { d.municipios.push(m); return d; }, "Município cadastrado", { municipioId: m.id, detalhe: `${m.nome}/${m.uf}` }); ir({ pag: "municipio", id: m.id }); }
     fechar(); setToast("Município salvo.");
   };
-  const salvarRemessa = (municipio, inicial) => (dados) => {
+  const salvarRemessa = (municipio, inicial) => (dadosTela) => {
+    const dados = dadosRemessaAoSalvar(inicial, dadosTela);
     const nome = `${municipio.nome} ${pad2(dados.numero)}`;
     if (inicial) mutar((d) => { Object.assign(d.remessas.find((r) => r.id === inicial.id), dados); return d; }, "Remessa alterada", { municipioId: municipio.id, remessaId: inicial.id, detalhe: nome });
     else { const r = { id: uid("r"), municipioId: municipio.id, ...dados, criada: new Date().toISOString().slice(0, 10), origem: [] }; mutar((d) => { d.remessas.push(r); return d; }, "Remessa cadastrada", { municipioId: municipio.id, remessaId: r.id, detalhe: nome }); }
@@ -3026,14 +3058,12 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     // O código foi calculado quando o formulário abriu: refaz a conta agora e de novo dentro da gravação.
     const recodificar = (base) => { const r = codigoMoradorAoGravar(np, (base._baseArquivo || base).processos || [], (n) => codigoCliente(base, np.remessaId, n)); if (r.mudou) { np.codigo = r.codigo; np.numeroCliente = r.numeroCliente; } return r.mudou; };
     const codigoPrevisto = np.codigo, renumerado = recodificar(db);
-    const nuc = nucleoDe(db, np.nucleoId);
-    const vincular = nuc && !nuc.remessaId;
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
-    mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); if (vincular) d.nucleos.find((n) => n.id === nuc.id).remessaId = np.remessaId; return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, nucleoId: np.nucleoId || undefined, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}${nuc ? `, ${nuc.codigo}` : ", sem núcleo"}${vincular ? `. ${nuc.codigo} vinculado à ${nomeR}` : ""}${textoDocs}` });
+    mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoDocs}` });
     const aviso = renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "";
     // The record is queued on this device; the sync bar reports the server confirmation (SYNC-C5).
-    if (info.proximo) { setModal({ tipo: "morador", municipio, remessaId: np.remessaId, nucleoId: np.nucleoId || "", chave: uid("cad") }); setToast(`${aviso}${np.codigo} guardado neste aparelho; enviando ao servidor. Digite o próximo cliente.`); return; }
+    if (info.proximo) { setModal({ tipo: "morador", municipio, remessaId: np.remessaId, chave: uid("cad") }); setToast(`${aviso}${np.codigo} guardado neste aparelho; enviando ao servidor. Digite o próximo cliente.`); return; }
     fechar(); ir({ pag: "processo", id: np.id, continuar: true });
     setToast(aviso + (info.docs ? `${np.codigo} guardado neste aparelho, com ${info.campos} campos preenchidos pela IA; enviando ao servidor. Continue preenchendo: a ficha é salva sozinha.` : `${np.codigo} guardado neste aparelho; enviando ao servidor. Continue preenchendo: a ficha é salva sozinha.`));
   };
@@ -3053,7 +3083,7 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     : modal.tipo === "remessa" ? <ModalRemessa db={db} municipio={modal.municipio} inicial={modal.inicial} onSalvar={salvarRemessa(modal.municipio, modal.inicial)} onFechar={fechar} />
     : modal.tipo === "criterio" ? <Modal titulo={`Critério REURB-S — ${modal.municipio.nome}`} largura={900} onFechar={fechar}><AbaRegrasMunicipio db={db} municipio={modal.municipio} usuario={usuario} mutar={mutar} setToast={setToast} abaInicial="criterio" /></Modal>
     : modal.tipo === "nucleo" ? <ModalNucleo db={db} municipio={modal.municipio} inicial={modal.inicial} remessaPadrao={modal.remessaId} perm={perm} onSalvar={salvarNucleo(modal.municipio, modal.inicial)} onFechar={fechar} />
-    : modal.tipo === "morador" ? <ModalMorador key={modal.chave || "morador"} db={db} usuario={usuario} municipio={modal.municipio} remessaPadrao={modal.remessaId} nucleoPadrao={modal.nucleoId} onSalvar={salvarMorador(modal.municipio)} onFechar={fechar} onAdicionarUnidade={adicionarUnidade} />
+    : modal.tipo === "morador" ? <ModalMorador key={modal.chave || "morador"} db={db} usuario={usuario} municipio={modal.municipio} remessaPadrao={modal.remessaId} onSalvar={salvarMorador(modal.municipio)} onFechar={fechar} onAdicionarUnidade={adicionarUnidade} />
     : modal.tipo === "vincular" ? <ModalVincular db={db} nucleo={modal.nucleo} onSalvar={vincular(modal.nucleo)} onFechar={fechar} />
     : modal.tipo === "trazer" ? <ModalTrazer db={db} remessa={modal.remessa} onSalvar={(nuc) => vincular(nuc)(modal.remessa.id)} onFechar={fechar} />
     : null;
@@ -3285,7 +3315,7 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
       <div className="abas" role="tablist">{ABAS.map(([id, nome]) => <button key={id} role="tab" className="aba" aria-selected={aba === id} onClick={() => setAba(id)}>{nome}</button>)}</div>
       <div style={{ marginTop: 16 }}>
         {aba === "nucleos" && <TabelaNucleos db={db} nucleos={nucleos} ir={ir} perm={perm} onEditar={(n) => cad.abrir({ tipo: "nucleo", municipio: m, inicial: n })} semNucleo={{ qtd: semNuc, abrir: () => ir({ pag: "nucleo", semNucleo: r.id }) }} />}
-        {aba === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo />}
+        {aba === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo usuario={usuario} mutar={mutar} setToast={setToast} />}
         {aba === "quadro" && <TabQuadro db={db} ps={at} ir={ir} remessaId={r.id} />}
         {aba === "pendencias" && <TabPendencias usuario={usuario} db={db} ps={at} ir={ir} mutar={mutar} setToast={setToast} arquivo={`${nomeRemessa(db, r)}`} log={{ municipioId: m.id, remessaId: r.id }} />}
         {aba === "historico" && <Secao titulo="Histórico da remessa"><ListaHistorico itens={db.auditoria.filter((a) => a.remessaId === r.id)} vazio="Nenhuma ação registrada nesta remessa." /></Secao>}
@@ -3666,7 +3696,7 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
         <thead><tr>{ordem.cabecalho("codigo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa do núcleo")}{ordem.cabecalho("moradores", "Moradores")}{ordem.cabecalho("pendencias", "Com pendência")}{ordem.cabecalho("teto", "Teto REURB-S")}{ordem.cabecalho("andamento", "Andamento das unidades")}{ordem.cabecalho("origem", "Origem")}<th><span className="sr-only">Ações</span></th></tr></thead>
         <tbody>
           {ordem.ordenar(nucleos, { codigo:n=>n.codigo, etapa:n=>n.etapa, moradores:n=>resumos.get(n.id).ativos, pendencias:n=>resumos.get(n.id).ativos ? resumos.get(n.id).comPend : null, teto:n=>criterioNucleo(n, db).teto, andamento:n=>{const x=resumos.get(n.id);return x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null;}, origem:n=>(n.origem || []).join(", ") }).map((n) => {
-            const rs = resumoMoradores(db, db.processos.filter((p) => p.nucleoId === n.id));
+            const rs = resumos.get(n.id);
             const { teto, sm } = criterioNucleo(n, db);
             return (
               <tr key={n.id} className="clic" tabIndex={0} onClick={() => ir({ pag: "nucleo", id: n.id })} onKeyDown={(e) => { if (e.key === "Enter") ir({ pag: "nucleo", id: n.id }); }}>
@@ -3702,7 +3732,73 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
   );
 }
 
-function TabProcessos({ db, ps, ir, mostrarNucleo }) {
+/* EDI-C12: mover os clientes selecionados na lista para outra remessa ou núcleo, um pedido confirmado por vez */
+function ModalMoverClientes({ db, clientes: selecionados, mutar, onFechar, onConcluir }) {
+  // A seleção e o plano ficam fixos ao começar: os clientes movidos saem da lista durante a gravação.
+  const [clientes] = useState(selecionados);
+  const [planoFixo, setPlanoFixo] = useState(null);
+  const municipioId = clientes[0]?.municipioId;
+  const { remessas, nucleos } = destinosMover(db, municipioId);
+  const [tipo, setTipo] = useState("remessa");
+  const [destinoId, setDestinoId] = useState("");
+  const [andamento, setAndamento] = useState(null);
+  const [resultado, setResultado] = useState("");
+  const movendo = !!andamento && !resultado;
+  const destino = destinoId ? { tipo, id: destinoId } : null;
+  const plano = planoFixo || (destino ? planejarMovimento(db, clientes, destino) : { mover: [], ignorados: [] });
+  const saem = plano.mover.filter((m) => m.saiDoNucleo).length;
+  const rotuloRemessa = (id) => { const r = remessaDe(db, id); return r ? `${nomeRemessa(db, r)}${r.titulo ? `, ${r.titulo}` : ""}` : ""; };
+  const rotuloNucleo = (id) => nomeNucleo(id ? nucleoDe(db, id) : null);
+  const opcoes = tipo === "remessa"
+    ? [...remessas].sort((a, b) => a.numero - b.numero).map((r) => ({ v: r.id, t: rotuloRemessa(r.id) }))
+    : [...nucleos].sort((a, b) => compararTextos(a.codigo, b.codigo)).map((n) => ({ v: n.id, t: `${nomeNucleo(n)} (${nomeRemessa(db, remessaDe(db, n.remessaId))})` }));
+  const executar = async () => {
+    const gravar = AMBIENTE.DEMO ? mutar : mutar.confirmado;
+    const total = plano.mover.length;
+    let movidos = 0, erro = null, codigoErro = "", pendente = false;
+    setPlanoFixo(plano); setAndamento({ feitos: 0, total });
+    for (const item of plano.mover) {
+      const alteracoes = [
+        item.de.remessaId !== item.remessaId && { campo: "Remessa", de: rotuloRemessa(item.de.remessaId), para: rotuloRemessa(item.remessaId) },
+        item.de.nucleoId !== item.nucleoId && { campo: "Núcleo", de: rotuloNucleo(item.de.nucleoId), para: rotuloNucleo(item.nucleoId) },
+      ].filter(Boolean);
+      try {
+        // Na demonstração a gravação é local e imediata: confere antes, para não falhar dentro dela.
+        if (AMBIENTE.DEMO) { const m = movimentoDoCliente(db, db.processos.find((x) => x.id === item.id), destino); if (m.motivo) throw new Error(m.motivo); }
+        await gravar((d) => aplicarMovimento(d, item.id, destino), "Cadastro alterado", { processoId: item.id, municipioId, remessaId: item.remessaId, nucleoId: item.nucleoId || undefined, detalhe: `${item.codigo} movido em lote: ${alteracoes.map((a) => `${a.campo} de ${a.de || "nenhum"} para ${a.para || "nenhum"}`).join("; ")}`, alteracoes });
+        movidos += 1; setAndamento({ feitos: movidos, total });
+      } catch (e) { erro = e?.message || "não foi possível confirmar a gravação."; codigoErro = item.codigo; pendente = !!e?.retentarConfirmacao; break; }
+    }
+    const texto = resumoMovimento({ movidos, total, ignorados: plano.ignorados.length, erro, codigoErro, pendente });
+    setResultado(texto);
+    onConcluir(texto, plano.mover.slice(0, movidos).map((m) => m.id));
+  };
+  return (
+    <Modal titulo={`Mover ${clientes.length} ${clientes.length === 1 ? "cliente" : "clientes"}`} largura={560} onFechar={() => { if (!movendo) onFechar(); }}
+      rodape={resultado ? <button className="btn btn-primario" onClick={onFechar}>Fechar</button> : <><button className="btn" disabled={movendo} onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={movendo || !plano.mover.length} onClick={executar}>{movendo ? <><Loader2 size={15} className="girando" />Movendo {andamento.feitos + 1} de {andamento.total}</> : `Mover ${plano.mover.length} ${plano.mover.length === 1 ? "cliente" : "clientes"}`}</button></>}>
+      {resultado ? <p role="status" style={{ margin: 0 }}>{resultado}</p> : <>
+        <fieldset disabled={movendo} style={{ border: 0, padding: 0, margin: 0 }}>
+          <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="Mover para" style={{ marginBottom: 10 }}>
+            <label className="flex items-center gap-2"><input type="radio" name="mover-tipo" checked={tipo === "remessa"} onChange={() => { setTipo("remessa"); setDestinoId(""); }} />Outra remessa</label>
+            <label className="flex items-center gap-2"><input type="radio" name="mover-tipo" checked={tipo === "nucleo"} onChange={() => { setTipo("nucleo"); setDestinoId(""); }} />Outro núcleo</label>
+          </div>
+          <label className="rot" htmlFor="mover-destino">{tipo === "remessa" ? "Remessa de destino" : "Núcleo de destino"}</label>
+          <select id="mover-destino" className="inp" value={destinoId} onChange={(e) => setDestinoId(e.target.value)}>
+            <option value="">Escolha</option>
+            {opcoes.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}
+          </select>
+          <div className="ajuda">{tipo === "remessa" ? "Quem está num núcleo de outra remessa sai do núcleo. O código dos clientes não muda." : "O cliente vai também para a remessa do núcleo. Só aparecem núcleos que já estão em uma remessa. O código dos clientes não muda."}</div>
+        </fieldset>
+        {destino && <div style={{ marginTop: 12 }} aria-live="polite">
+          <p style={{ margin: "0 0 6px" }}><strong>{plano.mover.length}</strong> {plano.mover.length === 1 ? "cliente será movido" : "clientes serão movidos"}{saem ? `; ${saem} ${saem === 1 ? "sai" : "saem"} do núcleo atual` : ""}. Cada um é gravado e confirmado pelo servidor antes do próximo.</p>
+          {plano.ignorados.length > 0 && <details><summary>{plano.ignorados.length} {plano.ignorados.length === 1 ? "fica" : "ficam"} de fora</summary><ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{plano.ignorados.map((i) => <li key={i.id}>{i.codigo}: {i.motivo}</li>)}</ul></details>}
+        </div>}
+      </>}
+    </Modal>
+  );
+}
+
+function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
   const ordem = useOrdenacao("codigo");
   const [busca, setBusca] = useState("");
   const [etapa, setEtapa] = useState("");
@@ -3714,12 +3810,19 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
     if (situacao === "outros" && ativo(p)) return false;
     if (etapa !== "" && String(p.etapa) !== etapa) return false;
     if (!b) return true;
-    return normalizar(`${p.codigo} ${p.requerente.nome} ${p.conjuge.nome}`).includes(b) || (bd.length >= 3 && (so(p.requerente.cpf).includes(bd) || so(p.conjuge.cpf).includes(bd)));
+    return normalizar(`${p.codigo} ${p.requerente?.nome || ""} ${p.conjuge?.nome || ""}`).includes(b) || (bd.length >= 3 && (so(p.requerente?.cpf).includes(bd) || so(p.conjuge?.cpf).includes(bd)));
   });
   const naoAtivos = ps.filter((p) => !ativo(p)).length;
   const [pagina, setPagina] = useState(0);
   useEffect(() => { setPagina(0); }, [busca, etapa, situacao]);
   const faixa = faixaDaPagina(lista.length, pagina);
+  const podeMover = !!mutar && !!usuario && podeMoverClientes(permissoes(usuario));
+  const [selecao, setSelecao] = useState(() => new Set());
+  const [moverAberto, setMoverAberto] = useState(false);
+  const selecionados = ps.filter((p) => selecao.has(p.id));
+  const alternarSelecao = (ids, marcar) => setSelecao((s) => { const n = new Set(s); ids.forEach((id) => (marcar ? n.add(id) : n.delete(id))); return n; });
+  const ordenada = ordem.ordenar(lista, { codigo:p=>p.codigo, nome:p=>p.requerente?.nome, cpf:p=>so(p.requerente?.cpf), nucleo:p=>nucleoDe(db,p.nucleoId)?.codigo, etapa:p=>p.etapa, pendencias:p=>ativo(p) && p.etapa < TOTAL ? pendencias(db,p).length : null }).slice(faixa.inicio, faixa.fim);
+  const paginaToda = ordenada.length > 0 && ordenada.every((p) => selecao.has(p.id));
   return (
     <>
       <div className="flex flex-wrap gap-2" style={{ marginBottom: 12 }}>
@@ -3733,11 +3836,16 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
           <option value="ativos">Ativos</option><option value="outros">Inativos, cancelados e banidos ({naoAtivos})</option><option value="todos">Todos</option>
         </select>
       </div>
+      {podeMover && selecionados.length > 0 && <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 10 }}>
+        <span aria-live="polite">{selecionados.length} {selecionados.length === 1 ? "selecionado" : "selecionados"}</span>
+        <button className="btn btn-sm btn-primario" onClick={() => setMoverAberto(true)}><Link2 size={14} />Mover para remessa ou núcleo</button>
+        <button className="btn btn-sm" onClick={() => setSelecao(new Set())}>Limpar seleção</button>
+      </div>}
       <div className="card rolagem">
         <table className="tab">
-          <thead><tr>{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Morador")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
+          <thead><tr>{podeMover && <th style={{ width: 36 }}><input type="checkbox" aria-label="Selecionar os moradores desta página" checked={paginaToda} onChange={(e) => alternarSelecao(ordenada.map((p) => p.id), e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></th>}{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Morador")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>
-            {ordem.ordenar(lista, { codigo:p=>p.codigo, nome:p=>p.requerente.nome, cpf:p=>so(p.requerente.cpf), nucleo:p=>nucleoDe(db,p.nucleoId)?.codigo, etapa:p=>p.etapa, pendencias:p=>ativo(p) && p.etapa < TOTAL ? pendencias(db,p).length : null }).slice(faixa.inicio, faixa.fim).map((p) => {
+            {ordenada.map((p) => {
               const pend = pendencias(db, p);
               const ctx = contexto(db, p);
               const alertas = alertasDados(p, ctx);
@@ -3745,10 +3853,11 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
               const n = nucleoDe(db, p.nucleoId);
               return (
                 <tr key={p.id} className="clic" tabIndex={0} onClick={() => abrir(p)} onKeyDown={(e) => { if (e.key === "Enter") abrir(p); }} style={!ativo(p) ? { opacity: 0.7 } : undefined}>
+                  {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "morador sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
                   <td style={{ whiteSpace: "nowrap" }}><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong>{unidadesDe(p).length > 1 && <div className="ajuda" style={{ margin: 0 }}>{unidadesDe(p).length} unidades</div>}</td>
-                  <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
-                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
-                  <td style={{ whiteSpace: "nowrap" }}>{fmtCPF(p.requerente.cpf)}</td>
+                  <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente?.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge?.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
+                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmtCPF(p.requerente?.cpf)}</td>
                   {mostrarNucleo && <td>{n ? n.codigo : <Tag tipo="pend">Sem núcleo</Tag>}</td>}
                   <td><EtapaTag p={p} /></td>
                   <td>
@@ -3761,7 +3870,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
                 </tr>
               );
             })}
-            {!lista.length && <tr><td colSpan={mostrarNucleo ? 7 : 6} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum morador com esses filtros." : "Nenhum morador cadastrado aqui ainda."}</td></tr>}
+            {!lista.length && <tr><td colSpan={(mostrarNucleo ? 7 : 6) + (podeMover ? 1 : 0)} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum morador com esses filtros." : "Nenhum morador cadastrado aqui ainda."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -3770,6 +3879,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
         <button className="btn btn-sm" disabled={faixa.atual === 0} onClick={() => setPagina(faixa.atual - 1)}><ChevronLeft size={16} />Anterior</button>
         <button className="btn btn-sm" disabled={faixa.atual === faixa.paginas - 1} onClick={() => setPagina(faixa.atual + 1)}>Próxima<ChevronRight size={16} /></button>
       </nav>}
+      {moverAberto && <ModalMoverClientes db={db} clientes={selecionados} mutar={mutar} onFechar={() => setMoverAberto(false)} onConcluir={(texto, movidos) => { alternarSelecao(movidos, false); setToast?.(texto); }} />}
     </>
   );
 }
@@ -3812,12 +3922,6 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
 
 /* ---------------- metas do ERP ---------------- */
 const setorMetaPadrao = (setor) => Object.entries(SETORES_METAS_ERP).find(([, s]) => s === setor)?.[0] || "Projetos";
-function podeEditarMeta(meta, usuario) {
-  const perm = permissoes(usuario);
-  if (perm.diretor) return true;
-  if (perm.setor === "consulta") return false;
-  return (meta.responsaveis || []).includes(usuario.id) || SETORES_METAS_ERP[meta.setor] === perm.setor;
-}
 function inicioDaSemana(d = new Date()) { const x = new Date(d); const dia = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dia); return x.toISOString().slice(0, 10); }
 function somarDias(iso, dias) { const x = new Date(`${iso}T12:00:00`); x.setDate(x.getDate() + dias); return x.toISOString().slice(0, 10); }
 
@@ -3898,7 +4002,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
           <Campo form={form} rot="CNPJ" path={P("cnpj")} fmt={fmtCNPJ} im="numeric" dis={dis} erro={x.cnpj && !cnpjValido(x.cnpj) ? "CNPJ inválido. Confira os dígitos." : campoFaltando(form, P("cnpj"), x.cnpj)} />
           {campoCodigoMorador}
           <Campo form={form} rot="Representante legal" path={P("representante")} opcoes={representantes.length ? representantes : undefined} vazio="Escolha ou informe abaixo" span={representantes.length ? 1 : 2} dis={dis} ajuda={representantes.length ? "Um dos requerentes cadastrados nesta ficha." : "Nome de quem assina pela empresa. Cadastre a pessoa em Outros requerentes para ter a qualificação completa."} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
+          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
           <Campo form={form} rot="E-mail" path={P("email")} tipo="email" dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
           {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} />}
           {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} />}
@@ -3926,7 +4030,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
           <Campo form={form} rot="Empregador" path={P("empregador")} dis={dis} />
           <Campo form={form} rot="Renda mensal (R$)" path={P("renda")} im="decimal" dis={dis} />
           <Campo form={form} rot="Pessoa com deficiência" path={P("deficiencia")} opcoes={[{ v: "nao", t: "Não" }, { v: "sim", t: "Sim" }]} dis={dis} />
-          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
+          <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
           <Campo form={form} rot="Tem WhatsApp?" path={P("whatsapp")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} dis={dis} />
           <Campo form={form} rot="E-mail" path={P("email")} tipo="email" span={2} dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
           {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} ajuda="Mesma lista usada no CRM da Integral." />}
@@ -4953,12 +5057,12 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       <Migalhas itens={caminho(db, { municipioId: p.municipioId, remessaId: p.remessaId, nucleoId: p.nucleoId || null, semNucleo: p.nucleoId ? null : p.remessaId, final: p.codigo })} ir={irComCuidado} />
       <div className="cabeca">
         <div>
-          <h1>{p.codigo} {p.requerente.nome || "Novo morador"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
-          <p>{nomeRemessa(db, r)}, {n ? nomeNucleo(n) : "sem núcleo"}{p.conjuge.nome ? `, com ${p.conjuge.nome}` : ""}{unidadesDe(p).length > 1 ? `. ${unidadesDe(p).length} unidades: ${codigosUnidades(p).join(", ")}` : ""}</p>
+          <h1>{p.codigo} {p.requerente?.nome || "Novo morador"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
+          <p>{nomeRemessa(db, r)}, {n ? nomeNucleo(n) : "sem núcleo"}{p.conjuge?.nome ? `, com ${p.conjuge.nome}` : ""}{unidadesDe(p).length > 1 ? `. ${unidadesDe(p).length} unidades: ${codigosUnidades(p).join(", ")}` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {p.requerente.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}
-          {p.requerente.statusFinanceiro && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}
+          {p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}
+          {p.requerente?.statusFinanceiro && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}
           {perm.situacao ? <button className={`btn btn-sm${cancelado ? " btn-perigo" : ""}`} onClick={() => setModal({ tipo: "situacao" })}>Situação: {p.situacao}</button> : <Tag tipo={cancelado ? "bloq" : "ok"}>{p.situacao}</Tag>}
           <BotaoArquivar colecao="processos" registro={p} />
         </div>
@@ -5181,7 +5285,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
             ))}
           </div>
           <div style={{ marginTop: 16 }}>
-            {abaAtual === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo={false} />}
+            {abaAtual === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo={false} usuario={usuario} mutar={mutar} setToast={setToast} />}
             {abaAtual === "qualificacoes" && n && <QualificacoesNucleo key={n.id} nucleoId={n.id} carregarPagina={carregarQualificacoesNucleo} resolverQualificacao={p=>resolverQualificacaoCadastro(p,gerarQualificacao,"completa")} identificarUnidades={p=>unidadesDe(p).map((u,i)=>[codigoUnidade(p,i),u.loteQuadra].filter(Boolean).join(" — ")).join("; ")} onAbrir={p=>ir({pag:"processo",id:p.id,aba:"qualificacao"})} />}
             {abaAtual === "quadro" && <TabQuadro db={db} ps={at} ir={ir} nucleoId={n?.id} remessaId={n ? undefined : r?.id} />}
             {abaAtual === "pendencias" && <TabPendencias usuario={usuario} db={db} ps={at} ir={ir} mutar={mutar} setToast={setToast} arquivo={`${r ? nomeRemessa(db, r) : m.nome} ${n ? n.codigo : "sem nucleo"}`} log={{ municipioId: m.id, remessaId: r?.id, nucleoId: n?.id }} />}
@@ -7432,7 +7536,7 @@ function FichaComercialOffline({ db, pk, cliente, usuario, conexao, comercial, m
                 <label className="rot" htmlFor={`cof_${c.id}`}>{c.rotulo}{c.obrigatorio ? " *" : ""}</label>
                 <input id={`cof_${c.id}`} className="inp" style={{ minHeight: 46 }}
                   inputMode={c.tipo === "telefone" ? "tel" : c.tipo === "cpf" || c.tipo === "numero" ? "numeric" : "text"}
-                  value={valor} onChange={(e) => mudar(c.tipo === "cpf" ? fmtCPF(e.target.value) : e.target.value)} />
+                  value={valor} onChange={(e) => mudar(c.tipo === "cpf" ? fmtCPF(e.target.value) : c.tipo === "telefone" ? formatarTelefone(e.target.value) : e.target.value)} />
               </div>
             );
           })}
@@ -7611,7 +7715,7 @@ function ComercialOffline({ db, usuario, comercial, conexao, ir, mutar, setToast
             <label className="rot" htmlFor="cnn">Nome</label>
             <input id="cnn" className="inp" value={nomeNovo} onChange={(e) => setNomeNovo(e.target.value)} />
             <label className="rot" htmlFor="cnt" style={{ marginTop: 12 }}>Telefone</label>
-            <input id="cnt" className="inp" inputMode="tel" value={telefoneNovo} onChange={(e) => setTelefoneNovo(e.target.value)} />
+            <input id="cnt" className="inp" inputMode="tel" value={telefoneNovo} onChange={(e) => setTelefoneNovo(formatarTelefone(e.target.value))} />
             <div className="ajuda" style={{ marginTop: 10 }}>O cadastro completo, com CPF e documentos, é feito no escritório. Aqui fica só o contato e as fotos.</div>
           </Modal>
         )}
@@ -8631,7 +8735,7 @@ function AbaDevolutivas({ db, n, usuario, ir, mutar, setToast }) {
       })}
       {analisando && <ModalAnaliseDevolutiva db={db} meta={analisando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnalisando(null)} />}
       {editandoDev && <ModalCadastroDevolutiva db={db} meta={editandoDev} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditandoDev(null)} />}
-      {relatorio && <ModalRelatorioDevolutiva meta={relatorio} onFechar={() => setRelatorio(null)} />}
+      {relatorio && <ModalRelatorioDevolutiva db={db} usuario={usuario} meta={relatorio} onFechar={() => setRelatorio(null)} />}
     </Secao>
   );
 }
@@ -8714,15 +8818,34 @@ function ModalCadastroDevolutiva({db,meta,usuario,mutar,setToast,onFechar}) {
   </Modal>;
 }
 
-function ModalRelatorioDevolutiva({ meta, onFechar }) {
+function ModalRelatorioDevolutiva({ db, usuario, meta, onFechar }) {
   const etapa1 = meta.devolutiva?.analiseIA?.etapa1;
   const etapa2 = meta.devolutiva?.analiseIA?.etapa2;
+  const [gerando, setGerando] = useState(""), [erro, setErro] = useState("");
+  // DOC-M1: o mesmo relatório sai em PDF ou Word, com o timbrado do município do processo.
+  const baixarRelatorio = async (formato) => {
+    setErro(""); setGerando(formato);
+    try {
+      await exigirAcao("metas", "exportar"); await exigirAcao("documentos", "exportar");
+      const base = db || {};
+      const nomes = (meta.responsaveis || []).map((id) => (base.usuarios || []).find((u) => u.id === id)?.nome).filter(Boolean);
+      const html = htmlRelatorioDevolutiva(meta, { contexto: db ? rotuloAssociacao(db, meta) : "", categorias: CATEGORIAS_ANALISE_DEVOLUTIVA, responsaveis: nomes, geradoPor: usuario?.nome || "", dataBR, dataHoraBR });
+      const timbrado = db ? await carregarTimbradoDocumento(db, nucleoDaMeta(db, meta)?.municipioId) : { ativo: false };
+      const titulo = `Relatório da devolutiva — ${meta.titulo}`;
+      if (formato === "pdf") await documentoPdf.baixarPdf(html, titulo, timbrado, nomeArquivoDevolutiva(meta));
+      else await documentoDocx.baixarDocx(html, titulo, timbrado, nomeArquivoDevolutiva(meta));
+    } catch (e) { setErro(`Não foi possível gerar o relatório: ${e.message}`); }
+    finally { setGerando(""); }
+  };
+  const podeBaixar = temRelatorioDevolutiva(meta);
   return (
-    <Modal titulo={`Relatório da IA — ${meta.titulo}`} largura={680} onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Fechar</button>}>
+    <Modal titulo={`Relatório da IA — ${meta.titulo}`} largura={680} onFechar={onFechar} rodape={<>{podeBaixar && <><button className="btn" disabled={!!gerando} onClick={() => baixarRelatorio("pdf")}><Download size={13} />{gerando === "pdf" ? "Gerando PDF…" : "Baixar devolutiva em PDF"}</button><button className="btn" disabled={!!gerando} onClick={() => baixarRelatorio("docx")}><Download size={13} />{gerando === "docx" ? "Gerando Word…" : "Baixar devolutiva em Word"}</button></>}<button className="btn" onClick={onFechar}>Fechar</button></>}>
+      {erro && <div className="msg-erro" role="alert" style={{ marginBottom: 10 }}>{erro}</div>}
       {etapa1 && (
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Etapa 1 — Teor da devolutiva</h3>
           <p style={{ margin: "0 0 8px" }}>{etapa1.resumo}</p>
+          {textoOrigemAnaliseDevolutiva(etapa1) && <p className="ajuda" style={{ margin: "0 0 8px" }}>{textoOrigemAnaliseDevolutiva(etapa1)}</p>}
           <p className="ajuda" style={{ margin: "0 0 8px" }}>{etapa1ConferidaDevolutiva(etapa1) ? `Exigências conferidas pela equipe${etapa1.conferencia.por ? ` (${etapa1.conferencia.por})` : ""} em ${dataHoraBR(etapa1.conferencia.em)}.` : "Exigências como a IA listou, ainda não conferidas pela equipe."}</p>
           {etapa1.itens.map((it) => (
             <div key={it.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line2)" }}>
@@ -8742,6 +8865,7 @@ function ModalRelatorioDevolutiva({ meta, onFechar }) {
       {etapa2 && (
         <div>
           <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Etapa 2 — Conferência do trabalho corrigido</h3>
+          {textoOrigemAnaliseDevolutiva(etapa2) && <p className="ajuda" style={{ margin: "0 0 8px" }}>{textoOrigemAnaliseDevolutiva(etapa2)}</p>}
           <RelatorioEtapa2 etapa1={etapa1} etapa2={etapa2} />
         </div>
       )}
@@ -8837,6 +8961,8 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
     if (arr.length > MAX_LOTE_DEVOLUTIVA) { setErro(`Envie no máximo ${MAX_LOTE_DEVOLUTIVA} arquivos por vez.`); return null; }
     const grande = arr.find((a) => a.size > MAX_ARQUIVO);
     if (grande) { setErro(`"${grande.name}" passa do tamanho permitido.`); return null; }
+    const outroTipo = arr.find((a) => !arquivoDevolutivaAceito(a, EXTENSOES_ACEITAS.split(",")));
+    if (outroTipo) { setErro(`"${outroTipo.name}" não é PDF nem imagem.`); return null; }
     // IA-M5: soma com o que vai junto na mesma análise (na etapa 2, a devolutiva original).
     const aviso = avisoTamanhoArquivosIA([...arr, ...juntos], { nativos: TIPOS_NATIVOS_IA, maxEnvio: MAX_ENVIO_IA });
     if (aviso?.bloqueia) { setErro(aviso.mensagem); return null; }
@@ -8850,8 +8976,9 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
     setErro(""); setCarregando("etapa1");
     try {
       const originais = arquivosEtapa1.length ? arquivosEtapa1 : await carregarOriginais();
-      const resultado = await analisarTeorDevolutivaIA(originais, textoLivre);
-      setEtapa1({ geradoEm: new Date().toISOString(), resumo: resultado.resumo || "", itens: (resultado.itens || []).map((it) => ({ ...it, id: uid("iv") })), naoIdentificado: resultado.naoIdentificado || [], arquivosAnalisados: arquivosEtapa1.length ? arquivosEtapa1.map((a) => ({ nome: a.name })) : anexosOriginais().map(a=>({id:a.id,nome:a.nome,chave:a.chave})) });
+      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "teor", arquivos: originais, texto: textoLivre }, () => analisarTeorDevolutivaIA(originais, textoLivre));
+      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
+      setEtapa1({ ...origemAnaliseDevolutiva("teor", resultado, usuario), resumo: resultado.resumo || "", itens: (resultado.itens || []).map((it) => ({ ...it, id: uid("iv") })), naoIdentificado: resultado.naoIdentificado || [], arquivosAnalisados: arquivosEtapa1.length ? arquivosEtapa1.map((a) => ({ nome: a.name })) : anexosOriginais().map(a=>({id:a.id,nome:a.nome,chave:a.chave})) });
       setEtapa2(null);
     } catch (e) { setErro(e.message); } finally { setCarregando(false); }
   };
@@ -8873,11 +9000,12 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
       let arquivosOriginais = arquivosEtapa1;
       if (!arquivosOriginais.length && meta) arquivosOriginais = await carregarOriginais();
       const textoOriginal = textoLivre.trim() || (arquivosOriginais.length ? "" : (meta?.observacoes || ""));
-      const resultado = await analisarRespostaDevolutivaIA({ itensEtapa1: etapa1?.itens || [], arquivosOriginais, textoOriginal, arquivosResposta: arquivosEtapa2 });
+      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "conferencia", arquivos: [...arquivosOriginais, ...arquivosEtapa2], grupos: [arquivosOriginais.length, arquivosEtapa2.length], texto: textoOriginal, itens: etapa1?.itens || [] }, () => analisarRespostaDevolutivaIA({ itensEtapa1: etapa1?.itens || [], arquivosOriginais, textoOriginal, arquivosResposta: arquivosEtapa2 }));
+      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
       const itens = resultado.itens || [];
       const pendencias = resultado.pendencias || [];
       const pronto = prontoParaReenviarDevolutiva(resultado, etapa1?.itens || []);
-      setEtapa2({ geradoEm: new Date().toISOString(), por: usuario.nome, resumo: resultado.resumo || "", pronto, itens, pendencias, naoIdentificado: resultado.naoIdentificado || [], comOriginal: arquivosOriginais.length > 0 || !!textoOriginal, arquivosAnalisados: arquivosEtapa2.map((a) => ({ nome: a.name })) });
+      setEtapa2({ ...origemAnaliseDevolutiva("conferencia", resultado, usuario), resumo: resultado.resumo || "", pronto, itens, pendencias, naoIdentificado: resultado.naoIdentificado || [], comOriginal: arquivosOriginais.length > 0 || !!textoOriginal, arquivosAnalisados: arquivosEtapa2.map((a) => ({ nome: a.name })) });
     } catch (e) { setErro(e.message); } finally { setCarregando(false); }
   };
 
@@ -8895,7 +9023,7 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
         // IA indisponível não cancela o salvamento: a devolutiva e os anexos são gravados e a análise fica pendente.
         try {
         const resultado = await analisarTeorDevolutivaIA(arquivosEtapa1.length ? arquivosEtapa1 : await carregarOriginais(), textoLivre);
-        etapa1Salvar = {geradoEm:new Date().toISOString(),resumo:resultado.resumo || "",itens:(resultado.itens || []).map(it => ({...it,id:uid("iv")})),naoIdentificado:resultado.naoIdentificado || []};
+        etapa1Salvar = {...origemAnaliseDevolutiva("teor", resultado, usuario),resumo:resultado.resumo || "",itens:(resultado.itens || []).map(it => ({...it,id:uid("iv")})),naoIdentificado:resultado.naoIdentificado || []};
         setEtapa1(etapa1Salvar);
         } catch (e) { falhaIA = e; }
         if (etapa1Salvar) { setErro("A IA listou as exigências da devolutiva. Confira, corrija se preciso e marque a conferência antes de salvar."); return; }
@@ -9073,6 +9201,7 @@ function resumoCondicoes(c) {
     return `${reais(total / 100)}, entrada de ${reais(entrada / 100)} em ${itens.length}x e saldo de ${reais(saldo / 100)}`;
   }
   if (c.modalidade === "À vista") return `À vista, ${reais(c.valorTotal)}`;
+  if (!c.modalidade) return "Sem condição definida";
   if (c.modalidade.startsWith("Isento") || c.modalidade.startsWith("Custeado")) return c.modalidade;
   const partes = [];
   if (numeroDinheiro(c.entrada) > 0) partes.push(`entrada de ${reais(c.entrada)}`);
@@ -11068,7 +11197,12 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   const erros = [];
   if (f.titulo.trim().length < 3) erros.push("Informe o título da meta");
   if (!f.responsaveis.length) erros.push("Selecione ao menos um responsável");
+  // USO-M10: 16 metas estavam sem setor; com setores cadastrados, a meta precisa de um.
+  const setoresAtivosMeta = setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false);
+  if (setoresAtivosMeta.length && !f.setor) erros.push("Selecione o setor da meta");
   if (f.associacao_tipo !== "avulsa" && !f.associacao_id) erros.push("Selecione o item que será associado à meta");
+  // EDI-M6: prazo antes da segunda-feira da semana não é aceito (a devolutiva segue a regra da chegada).
+  if (!f.devolutiva && erroPrazoSemanaMeta({ prazo: f.prazo, semana: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), semanaDigitada: f.semana_inicio }, nova ? null : camposIniciais.current)) erros.push("O prazo não pode ser antes do início da semana");
   if (f.devolutiva) {
     if (nova && !registroDev) erros.push("Cadastre a devolutiva em Metas > Devolutivas e selecione o registro acima");
     if (registroDev && f.associacao_id !== registroDev.associacao_id) erros.push("O núcleo deve ser o mesmo da devolutiva vinculada");
@@ -11098,7 +11232,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         // IA indisponível não cancela o salvamento: a meta e os anexos são gravados e a análise fica pendente.
         try {
         const resultado = await analisarTeorDevolutivaIA(arquivosDev, f.observacoes);
-        novaAnalise = { geradoEm: new Date().toISOString(), resumo: resultado.resumo || "", itens: (resultado.itens || []).map(it => ({...it,id:uid("iv")})), naoIdentificado: resultado.naoIdentificado || [] };
+        novaAnalise = { ...origemAnaliseDevolutiva("teor", resultado, usuario), resumo: resultado.resumo || "", itens: (resultado.itens || []).map(it => ({...it,id:uid("iv")})), naoIdentificado: resultado.naoIdentificado || [] };
         } catch (e) { falhaIA = e; }
       }
       for (const arquivo of f.devolutiva ? arquivosDev : []) {
@@ -11118,7 +11252,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     const base = { titulo: f.titulo.trim(), observacoes: f.observacoes.trim(), semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), prazo: f.devolutiva ? f.prazoDev : f.prazo, status: f.status, setor: f.setor, associacao_tipo: f.associacao_tipo, associacao_id: f.associacao_tipo === "avulsa" ? "" : f.associacao_id, responsaveis: f.responsaveis, icone: f.icone,
       devolutiva: f.devolutiva ? { ...devolutivaRestaurada(meta), ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
     if (nova) {
-      const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => ({ id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido })), comentarios: [], historico: [], arquivos: anexos };
+      const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => { const c = { id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido }; return c.concluido ? comAutoriaChecklist(c, { por: usuario.nome, em: new Date().toISOString() }) : c; }), comentarios: [], historico: [], arquivos: anexos };
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
         d.metas.unshift(m);
         registrarHistoricoMeta(d, m, "Criada", `${m.devolutiva ? `Devolutiva da ${m.devolutiva.origem} recebida em ${dataBR(m.devolutiva.chegada)}` : "Meta"} criada por ${usuario.nome}.`, usuario);
@@ -11160,8 +11294,10 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : [];
         const antesChecklist = q.checklist || [];
         if (checklistAlterado) {
-          const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"));
+          // EDI-M8: marcar ou desmarcar aqui grava quem e quando, como no detalhe da meta.
+          const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"), { por: usuario.nome, em: new Date().toISOString() });
           q.checklist = checklistMesclado.checklist;
+          checklistMesclado.alternados.forEach((c) => registrarHistoricoMeta(d, q, c.concluido ? "Checklist concluído" : "Checklist reaberto", c.titulo, usuario));
           checklistMesclado.adicionados.forEach((x) => registrarHistoricoMeta(d, q, "Checklist adicionado", x.titulo, usuario));
           checklistMesclado.removidos.forEach((c) => registrarHistoricoMeta(d, q, "Checklist removido", c.titulo, usuario));
         }
@@ -11208,10 +11344,11 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
             <div><label className="rot" htmlFor="mtdp">Prazo final</label><input id="mtdp" type="date" className={`inp${ev.prazoDev ? " erro" : ""}`} value={f.prazoDev} onBlur={() => tocar("prazoDev")} onChange={(e) => set("prazoDev", e.target.value)} />{ev.prazoDev && <div className="msg-erro" role="alert">{ev.prazoDev}</div>}</div>
           </div>
           <label className="rot" htmlFor="mtda" style={{ marginTop: 12 }}>Arquivos da devolutiva (até 5)</label>
-          <input id="mtda" type="file" multiple disabled={salvando} className="inp" onChange={(e) => {
+          <input id="mtda" type="file" multiple accept={EXTENSOES_ACEITAS} disabled={salvando} className="inp" onChange={(e) => {
             const novos = Array.from(e.target.files || []); e.target.value = "";
             if (novos.length + arquivosDev.length + (meta?.arquivos || []).length > 5) { setErroDev("Cada devolutiva permite até 5 arquivos. Remova um arquivo antes de adicionar outro."); return; }
-            if (novos.some(a => a.size > MAX_ARQUIVO)) { setErroDev("Cada arquivo pode ter até 25 MB."); return; }
+            const invalido = validarLoteDevolutiva(novos, arquivosDev.length + (meta?.arquivos || []).length, EXTENSOES_ACEITAS.split(","), MAX_ARQUIVO);
+            if (invalido) { setErroDev(invalido); return; }
             setErroDev(""); setArquivosDev(atuais => [...atuais, ...novos]);
           }} />
           {arquivosDev.map((a, i) => <div key={i} className="flex items-center gap-2" style={{marginTop:6}}><span style={{flex:1}}>{a.name}</span><button className="btn-icone" disabled={salvando} aria-label={`Remover ${a.name}`} onClick={() => {setArquivosDev(atual => atual.filter((_,j) => j !== i));setErroDev("");}}><Trash2 size={14} /></button></div>)}
@@ -11241,9 +11378,9 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           <div className="ajuda">Marque os que já estão feitos. O Enter cria o próximo item.</div>
         </div>
         <div><label className="rot" htmlFor="mts">Semana</label><input id="mts" type="date" className="inp" value={f.semana_inicio} onChange={(e) => set("semana_inicio", e.target.value)} />{semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) !== f.semana_inicio && <div className="ajuda">A semana começa na segunda-feira: será gravada como {dataBR(semanaAoSalvar(f.semana_inicio, meta?.semana_inicio))}.</div>}</div>
-        <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className="inp" value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}</div>
-        <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div><label className="rot" htmlFor="mtse">Setor</label><select id="mtse" className="inp" value={f.setor} onChange={(e) => set("setor", e.target.value)}><option value="">Sem setor</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id}>{s.nome}</option>)}</select></div>
+        <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className={`inp${ev.prazo ? " erro" : ""}`} min={f.devolutiva ? undefined : semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) || undefined} value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onBlur={() => tocar("prazo")} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}{ev.prazo && <div className="msg-erro" role="alert">{ev.prazo}</div>}</div>
+        <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x} disabled={statusMetaBloqueadoNaEdicao(x, nova ? "" : camposIniciais.current.status, aprovaMetas(usuario))}>{x}</option>)}</select></div>
+        <div><label className="rot" htmlFor="mtse">{setoresAtivosMeta.length ? "Setor (obrigatório)" : "Setor"}</label><select id="mtse" className={`inp${ev.setor ? " erro" : ""}`} value={f.setor} aria-invalid={!!ev.setor} onBlur={() => tocar("setor")} onChange={(e) => { tocar("setor"); set("setor", e.target.value); }}><option value="">{setoresAtivosMeta.length ? "Selecione o setor" : "Sem setor"}</option>{setoresAtivosMeta.map((s) => <option key={s.id}>{s.nome}</option>)}</select>{ev.setor && <div className="msg-erro" role="alert">{ev.setor}</div>}</div>
         <div style={{ gridColumn: "1 / -1" }}>
           <label className="rot" htmlFor="mta">Associar meta a</label>
           <select id="mta" className="inp" value={f.associacao_tipo} onChange={(e) => { set("associacao_tipo", e.target.value); set("associacao_id", ""); }}>{ASSOC_TIPOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
@@ -11256,12 +11393,14 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           </div>
         )}
       </div>
-      <div style={{ marginTop: 14 }}><SeletorIcone valor={f.icone} sugestao={sugerirIcone(f.titulo)} onEscolher={(v) => set("icone", v)} /></div>
+      {/* USO-M10: nenhuma das 180 metas escolheu ícone; a escolha fica recolhida e o card usa o sugerido. */}
+      <details style={{ marginTop: 14 }} open={camposIniciais.current.icone ? true : undefined}><summary className="rot" style={{ cursor: "pointer", display: "list-item" }}>Ícone do card (opcional)</summary><SeletorIcone valor={f.icone} sugestao={sugerirIcone(f.titulo)} onEscolher={(v) => set("icone", v)} rotulo="Escolha um ícone ou deixe em auto (o card usa o sugerido)" /></details>
       <span className="rot" style={{ marginTop: 14 }}>Responsáveis (obrigatório)</span>
       <div className="flex flex-wrap gap-2">
-        {(db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta").map((u) => (
+        {/* EDI-M10: quem já estava atribuído aparece mesmo inativo, com etiqueta, para poder ser desmarcado. */}
+        {opcoesResponsaveisMeta(db.usuarios, nova ? [] : camposIniciais.current.responsaveis).map((u) => (
           <label key={u.id} className={`tag ${f.responsaveis.includes(u.id) ? "tag-neutra" : ""}`} style={{ border: "1px solid var(--line)", padding: "5px 10px", cursor: "pointer" }}>
-            <input type="checkbox" checked={f.responsaveis.includes(u.id)} onChange={() => { tocar("responsaveis"); set("responsaveis", f.responsaveis.includes(u.id) ? f.responsaveis.filter((x) => x !== u.id) : [...f.responsaveis, u.id]); }} style={{ accentColor: "#0F5F5B" }} />{u.nome}
+            <input type="checkbox" checked={f.responsaveis.includes(u.id)} onChange={() => { tocar("responsaveis"); set("responsaveis", f.responsaveis.includes(u.id) ? f.responsaveis.filter((x) => x !== u.id) : [...f.responsaveis, u.id]); }} style={{ accentColor: "#0F5F5B" }} />{u.nome}{u.etiqueta && <span className="ajuda" style={{ margin: "0 0 0 4px" }}>({u.etiqueta})</span>}
           </label>
         ))}
       </div>
@@ -11278,9 +11417,10 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   );
 }
 
-function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar }) {
+function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar, focarComentario = false }) {
   const [item, setItem] = useState("");
   const [comentario, setComentario] = useState("");
+  const [comentarioEditado, setComentarioEditado] = useState(null);
   const [excluir, setExcluir] = useState(false);
   const [remocao, setRemocao] = useState(null);
   const [recusando, setRecusando] = useState(false);
@@ -11291,6 +11431,9 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
   const [confirmarRevisao, setConfirmarRevisao] = useState(false);
   const [relatorioIA, setRelatorioIA] = useState(false);
   const entradaArquivo = useRef(null);
+  // USO-M12: aberta pelo "Comentar" do cartão, a meta já mostra a caixa de comentário com o cursor nela.
+  const campoComentario = useRef(null);
+  useEffect(() => { if (!focarComentario) return; const el = campoComentario.current; el?.scrollIntoView?.({ block: "center" }); el?.focus?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const envio = useConfirmacaoEdicao(mutar, setToast);
   // EDI-M5: com aviso adiado desta meta, Editar primeiro carrega a versão atual
   // (nenhum formulário está aberto ainda) e, se ela mudou, mostra o que mudou.
@@ -11304,7 +11447,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     if (carregada && !campos.length) { onEditar(); return; }
     setMudancaMeta(campos);
   }, [versaoCarregada]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || motivoRecusa) && "rascunho"))) onFechar(); };
+  const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || comentarioEditado || motivoRecusa) && "rascunho"))) onFechar(); };
   const m = (db.metas || []).find((x) => x.id === metaId);
   const editar = async () => {
     if (AMBIENTE.DEMO || mudancaMeta || !adiadaParaMeta(adiadas, metaId)) { onEditar(); return; }
@@ -11362,13 +11505,21 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     alterar((q) => { q.arquivos = (q.arquivos || []).filter((x) => x.id !== a.id); }, "Arquivo removido", a.nome);
     setToast(AMBIENTE.DEMO ? "Anexo removido na demonstração." : "Remoção do anexo aguardando confirmação.");
   };
+  // EDI-M7: o autor corrige ou apaga o próprio comentário; o histórico guarda o antes e o depois.
+  const salvarComentarioEditado = () => {
+    const c = (m.comentarios || []).find((x) => x.id === comentarioEditado?.id), texto = comentarioEditado?.texto.trim();
+    if (!c || !texto) return;
+    if (texto !== c.texto) alterar((q) => { const x = (q.comentarios || []).find((y) => y.id === c.id); if (x) x.texto = texto; }, "Comentário editado", historicoComentarioEditado(c.texto, texto));
+    setComentarioEditado(null);
+  };
+  const apagarComentario = (c) => setRemocao({ ...confirmacaoRemocaoMeta("comentario", c.texto), onConfirmar: () => alterar((q) => { q.comentarios = (q.comentarios || []).filter((y) => y.id !== c.id); }, "Comentário apagado", historicoComentarioApagado(c.texto)) });
   const nucleo = nucleoDaMeta(db, m);
   const acaoConclusao = podeSolicitarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={concluir}>Enviar para aprovação</button>
     : podeAprovarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={aprovar}><Check size={15} />Aprovar conclusão</button>
     : vePendenteAprovacao(m) && respMeta(m, usuario) ? <Tag tipo="pend">Aguardando aprovação</Tag> : null;
   return (
     <Modal titulo={m.titulo} largura={680} onFechar={fechar}
-      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{gerencia && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
+      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{podeEditarDadosMeta(m, usuario, gerencia) && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
       <EstadoConfirmacaoEdicao envio={envio} />
       {mudancaMeta && <div role="status" style={{ marginBottom: 12 }}><Aviso tipo="info">{mudancaMeta.length ? `Outra pessoa alterou esta meta enquanto você a via (${listaEmPortugues(mudancaMeta)}). Os dados desta janela já são os atuais; toque em Editar para continuar.` : "Outra pessoa alterou Metas enquanto esta janela estava aberta, e a versão atual ainda não pôde ser carregada. Feche e abra a meta de novo antes de editar, ou toque em Editar para continuar assim mesmo."}</Aviso></div>}
       {recusando && <section className="bloco-modal" aria-label="Recusar conclusão">
@@ -11461,11 +11612,12 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       <section className="bloco-modal">
       <h3 className="titulo-bloco">Comentários <span className="conta-bloco">{(m.comentarios || []).length}</span></h3>
       {!(m.comentarios || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhum comentário ainda.</p>}
-      {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span></span><div style={{ marginTop: 2 }}>{c.texto}</div></div>)}
+      {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span>{colabora && autorDoComentarioMeta(c, usuario) && comentarioEditado?.id !== c.id && <span className="flex gap-1" style={{ marginLeft: "auto" }}><button className="btn-icone" onClick={() => setComentarioEditado({ id: c.id, texto: c.texto || "" })} aria-label="Editar comentário"><Pencil size={13} /></button><button className="btn-icone" onClick={() => apagarComentario(c)} aria-label="Apagar comentário"><Trash2 size={13} /></button></span>}</span>
+        {comentarioEditado?.id === c.id ? <div className="flex gap-2" style={{ marginTop: 4 }}><input className="inp" autoFocus aria-label="Corrigir comentário" value={comentarioEditado.texto} onChange={(e) => setComentarioEditado({ id: c.id, texto: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setComentarioEditado(null); } if (e.key === "Enter") salvarComentarioEditado(); }} /><button className="btn btn-sm" onClick={() => setComentarioEditado(null)}>Cancelar</button><button className="btn btn-sm btn-primario" disabled={!comentarioEditado.texto.trim()} onClick={salvarComentarioEditado}>Salvar</button></div> : <div style={{ marginTop: 2 }}>{c.texto}</div>}</div>)}
       {colabora && (
         <div className="flex gap-2" style={{ marginTop: 6 }}>
-          <input className="inp" value={comentario} placeholder="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
-          <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
+          <input ref={campoComentario} className="inp" value={comentario} placeholder="Escreva um comentário" aria-label="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
+          <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
         </div>
       )}
 
@@ -11481,7 +11633,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       )) : <p className="ajuda" style={{ margin: 0 }}>Sem histórico.</p>}
       </section>
       {analiseIA && <ModalAnaliseDevolutiva db={db} meta={m} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnaliseIA(false)} />}
-      {relatorioIA && <ModalRelatorioDevolutiva meta={m} onFechar={() => setRelatorioIA(false)} />}
+      {relatorioIA && <ModalRelatorioDevolutiva db={db} usuario={usuario} meta={m} onFechar={() => setRelatorioIA(false)} />}
       {remocao && <div onKeyDown={(e) => e.stopPropagation()}><ModalConfirmar {...remocao} onFechar={() => setRemocao(null)} onConfirmar={() => { setRemocao(null); remocao.onConfirmar(); }} /></div>}
       {excluir && <ModalMotivo titulo="Arquivar esta meta?" texto="A meta sai das listas e dos indicadores e fica guardada no Arquivo de metas, com checklist, comentários, anexos e histórico. A Diretoria pode restaurá-la quando quiser." rotuloBotao="Arquivar meta" perigo onFechar={() => setExcluir(false)} onConfirmar={(motivo) => { try { Promise.resolve(mutar((d) => { arquivarMeta(d, m.id, motivo, usuario); registrarHistoricoMeta(d, m, "Arquivada", `Meta arquivada por ${usuario.nome}. Motivo: ${motivo}`, usuario); return d; }, "Meta arquivada", { detalhe: `${m.titulo}. Meta arquivada. Motivo: ${motivo}` })).catch((e) => setToast(e.message)); } catch (e) { setToast(e.message); return; } setExcluir(false); onFechar(); setToast(AMBIENTE.DEMO ? "Meta arquivada na demonstração." : "Arquivamento da meta aguardando confirmação."); }} />}
     </Modal>
@@ -11530,6 +11682,8 @@ function CartaoMeta({ db, m, usuario, onAbrir, atrasada, acoesOrdem, compacto })
         {acao && !compacto && <span className={`acao-meta${acao === "Aguardando aprovação" ? " pendente" : ""}`}>{acao}</span>}
         {acao && compacto && <span className="meta-acao-compacta">{acao}</span>}
       </button>
+      {/* USO-M12: comentário e checklist são 45% das ações; o comentário fica a um toque no cartão. */}
+      {podeColaborarMeta(m, usuario) && <button type="button" className="meta-card-comentar" onClick={() => onAbrir(m, { comentar: true })} aria-label={`Comentar na meta ${m.titulo}`}><MessageSquare size={13} />Comentar{(m.comentarios || []).length ? ` (${m.comentarios.length})` : ""}</button>}
 
     </div>
   );
@@ -11570,8 +11724,11 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const noIndicador = (m) => metaNoIndicador(m, filtroIndicador, hoje);
   const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
+  const recusasDe = (id) => recusasPorUsuario(db.metas, db.usuarios).get(id) || 0;
+  const reinicioPaginas = [buscaTitulo.trim(), filtroSetor, filtroIndicador, semanaOffset].join("|");
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
-  const abrir = (m) => setDetalhe(m.id);
+  const [focoComentario, setFocoComentario] = useState(false);
+  const abrir = (m, opcoes) => { setFocoComentario(!!opcoes?.comentar); setDetalhe(m.id); };
   // A ordem é da coluna inteira da pessoa: com filtro de setor, a troca acontece entre as metas visíveis sem embaralhar as demais.
   const moverNaColuna = (u, lista, i, dir) => {
     const j = i + dir;
@@ -11663,10 +11820,10 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
           </div>
           {filtroIndicador && <p className="ajuda" role="status" style={{ margin: "-6px 0 12px" }}>Mostrando só: {ROTULOS_INDICADOR_META[filtroIndicador]}. Toque de novo no indicador para ver todas.</p>}
           <Secao titulo="Semana selecionada" nota="Controle semanal de metas. Os prazos individuais continuam visíveis dentro de cada card.">
-            {daSemana.filter(noIndicador).length ? <MetasAgrupadas metas={daSemana.filter(noIndicador)} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{daSemana.length ? `Nenhuma meta desta semana em ${ROTULOS_INDICADOR_META[filtroIndicador]}.` : buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
+            {daSemana.filter(noIndicador).length ? <MetasAgrupadas metas={daSemana.filter(noIndicador)} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje && !["Concluído", "Cancelado"].includes(m.status)} />} /> : <p className="ajuda" style={{ margin: 0 }}>{daSemana.length ? `Nenhuma meta desta semana em ${ROTULOS_INDICADOR_META[filtroIndicador]}.` : buscaTitulo.trim() ? "Nenhuma meta com esse título nesta semana." : "Nenhuma meta programada para esta semana."}</p>}
           </Secao>
           <Secao titulo="Metas atrasadas" nota={`Metas vencidas, da mais atrasada para a mais recente, com setor, responsáveis e dias de atraso em cada card.${atrasadas.length > atrasadasAnteriores.length ? ` ${atrasadas.length - atrasadasAnteriores.length} atrasada(s) da semana selecionada aparece(m) só em Semana selecionada.` : ""}`}>
-            {atrasadasAnteriores.filter(noIndicador).length ? <MetasAgrupadas metas={atrasadasAnteriores.filter(noIndicador)} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
+            {atrasadasAnteriores.filter(noIndicador).length ? <MetasAgrupadas metas={atrasadasAnteriores.filter(noIndicador)} ordenar={ordenarMetasAtrasadas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada />} /> : <p className="ajuda" style={{ margin: 0 }}>{atrasadas.length ? "Nenhuma outra meta atrasada fora da semana selecionada." : "Nenhuma meta atrasada."}</p>}
           </Secao>
           <h3 style={{ fontSize: 17, margin: "18px 0 10px" }}>Colaboradores</h3>
           <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))" }}>
@@ -11677,7 +11834,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
                 <button key={u.id} className="card" style={{ padding: 14, textAlign: "left", font: "inherit", color: "inherit", cursor: "pointer" }} onClick={() => setColaborador(u)}>
                   <strong style={{ color: "var(--titulo)" }}>{u.nome}</strong>
                   <div className="ajuda" style={{ margin: "2px 0 6px" }}>{SETORES[u.setor]?.nome}</div>
-                  <div className="flex flex-wrap gap-2"><Tag tipo="pend">{act.length} ativa(s)</Tag>{late.length > 0 && <Tag tipo="bloq">{late.length} em atraso</Tag>}<Tag tipo="ok">{done.length} concluída(s)</Tag><Tag tipo="pend">{totalRecusasUsuario(db.metas,u.id,db.usuarios)} recusa(s) de aprovação</Tag></div>
+                  <div className="flex flex-wrap gap-2"><Tag tipo="pend">{act.length} ativa(s)</Tag>{late.length > 0 && <Tag tipo="bloq">{late.length} em atraso</Tag>}<Tag tipo="ok">{done.length} concluída(s)</Tag><Tag tipo="pend">{recusasDe(u.id)} recusa(s) de aprovação</Tag></div>
                 </button>
               );
             })}
@@ -11705,9 +11862,9 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
       {tela === "home" && colaborador && (
         <Secao titulo={`Metas de ${colaborador.nome}`} nota={`${SETORES[colaborador.setor]?.nome}. ${metasDe(colaborador.id).filter((m) => !["Concluído", "Cancelado"].includes(m.status)).length} ativa(s), ${metasDe(colaborador.id).filter((m) => !["Concluído", "Cancelado"].includes(m.status) && m.prazo && m.prazo < hoje).length} em atraso.`} acao={<button className="btn btn-sm" onClick={() => setColaborador(null)}><ChevronLeft size={14} />Voltar</button>}>
           {(() => { const { abertas, encerradas } = separarMetasColaborador(metasDe(colaborador.id)); return <>
-            {abertas.length > 0 && <MetasAgrupadas metas={abertas} ordenar={ordenarMetasAtrasadas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />} />}
+            {abertas.length > 0 && <MetasAgrupadas metas={abertas} ordenar={ordenarMetasAtrasadas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} />} />}
             {!abertas.length && encerradas.length > 0 && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta em aberto para este colaborador.</p>}
-            {encerradas.length > 0 && <details className="metas-encerradas"><summary>Concluídas e canceladas ({encerradas.length})</summary><MetasAgrupadas metas={encerradas} ordenar={ordenarMetasEncerradas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} />} /></details>}
+            {encerradas.length > 0 && <details className="metas-encerradas"><summary>Concluídas e canceladas ({encerradas.length})</summary><MetasAgrupadas metas={encerradas} ordenar={ordenarMetasEncerradas} reinicio={reinicioPaginas} db={db} renderMeta={(m) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} />} /></details>}
             {!abertas.length && !encerradas.length && <p className="ajuda" style={{ margin: 0 }}>Nenhuma meta para este colaborador.</p>}
           </>; })()}
         </Secao>
@@ -11732,7 +11889,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
                 <div key={u.id} className="quadro-col" style={{ minWidth: 300, width: 300 }}>
                   <div className="flex items-center justify-between gap-2 quadro-col-cabeca">
                     <span style={{ fontWeight: 700, color: "var(--titulo)" }}>{u.nome}<span className="ajuda" style={{ display: "block", margin: 0 }}>{SETORES[u.setor]?.nome}</span>{emAtraso > 0 && <Tag tipo="bloq"><AlertTriangle size={12} aria-hidden="true" />{emAtraso} em atraso</Tag>}</span>
-                    <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{suas.length}<span className="ajuda" style={{display:"block"}}>{totalRecusasUsuario(db.metas,u.id,db.usuarios)} recusa(s)</span></span>
+                    <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{suas.length}<span className="ajuda" style={{display:"block"}}>{recusasDe(u.id)} recusa(s)</span></span>
                   </div>
                   <div className="flex flex-col gap-2" style={{ marginTop: 8 }}>
                     {suas.map((m, i) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} acoesOrdem={{
@@ -11800,7 +11957,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
         );
       })()}
 
-      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} onEditar={() => { const m = db.metas.find((x) => x.id === detalhe); setDetalhe(null); setEditando(m); }} onFechar={() => setDetalhe(null)} />}
+      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} focarComentario={focoComentario} onEditar={() => { const m = db.metas.find((x) => x.id === detalhe); setDetalhe(null); setFocoComentario(false); setEditando(m); }} onFechar={() => { setDetalhe(null); setFocoComentario(false); }} />}
       {editando && <ModalMetaERP db={db} meta={editando.id ? editando : null} prefill={editando === "nova" || editando.id ? null : editando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditando(null)} />}
       {analiseDevolutiva && <ModalAnaliseDevolutiva db={db} meta={analiseDevolutiva === "nova" ? null : analiseDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnaliseDevolutiva(null)} />}
       {cadastroDevolutiva && <ModalCadastroDevolutiva db={db} meta={cadastroDevolutiva === "nova" ? null : cadastroDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setCadastroDevolutiva(null)} />}
@@ -13059,21 +13216,26 @@ export default function App() {
     });
   };
 
+  // USO-C12: aviso 5 minutos antes de encerrar por falta de uso.
+  const [avisoOcioso, setAvisoOcioso] = useState(""), avisoOciosoVisivel = useRef(false);
   useEffect(() => {
     if (!usuarioId) return undefined;
     ultimoUso.current = Date.now();
-    const marcar = () => { ultimoUso.current = Date.now(); };
+    const marcar = () => { ultimoUso.current = Date.now(); if (avisoOciosoVisivel.current) { avisoOciosoVisivel.current = false; setAvisoOcioso(""); } };
     const eventos = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
     const iv = setInterval(async () => {
-      if (Date.now() - ultimoUso.current > LIMITE_OCIOSO_MS) {
-        clearInterval(iv);
+      const edicao = estadoEdicaoAtual();
+      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao });
+      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs, edicao)); }
+      if (fase === "encerrar") {
+        clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso("");
         if(!AMBIENTE.DEMO && temSessao()){try{await registrarAcesso("logout","inatividade");}catch{ /* A ausência do evento permanece explícita no relatório. */ }}
         mutar((d) => d, "Sessão encerrada por inatividade");
         compartilhado.close(); setUsuarioId(null); setAviso("Sessão encerrada depois de 2 horas sem uso. Entre de novo.");
       }
     }, 20000);
-    return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); };
+    return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso(""); };
   }, [usuarioId]); // eslint-disable-line
 
   // SYNC-M8: na tela de entrada, quantas alterações cada conta guarda aqui.
@@ -13221,7 +13383,7 @@ export default function App() {
   };
   const mutarAgente=(fn,acao,extra={})=>salvarPorAgente(mutar,fn,acao,extra);
   mutarAgente.confirmado=(fn,acao,extra={},opcoes)=>salvarPorAgente(mutar.confirmado,fn,acao,extra,opcoes);
-  const props = { onAcao:executarAgente, carregarMunicipio, abrirCliente, db: dadosVisiveis({...db,metas:metasAtivas(db.metas.filter(metaOperacional))}), usuario, ir, mutar, setToast, offline:{...offline,pacotes:pacotesVisiveis(offline.pacotes,mapaArquivo)}, conexao, comercial:{...comercial,pacotes:pacotesVisiveis(comercial.pacotes,mapaArquivo,true)}, recarregar: compartilhado.refresh };
+  const props = { onAcao:executarAgente, carregarMunicipio, abrirCliente, db: visaoDasPaginas(db), usuario, ir, mutar, setToast, offline:{...offline,pacotes:pacotesVisiveis(offline.pacotes,mapaArquivo)}, conexao, comercial:{...comercial,pacotes:pacotesVisiveis(comercial.pacotes,mapaArquivo,true)}, recarregar: compartilhado.refresh };
   const telaLarga = ["mailing", "calendario", "processos", "metas", "chat", "home", "agentes"].includes(rota.pag);
 
   return (
@@ -13321,6 +13483,7 @@ export default function App() {
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
+      {avisoOcioso && <div className="toast toast-erro" role="alertdialog" aria-label="Sessão prestes a encerrar" style={{ bottom: 150, alignItems: "center", width: "min(520px, calc(100vw - 32px))" }}><span style={{ flex: 1 }}>{avisoOcioso}</span><button type="button" className="btn btn-sm" onClick={() => { ultimoUso.current = Date.now(); avisoOciosoVisivel.current = false; setAvisoOcioso(""); }}>Continuar</button></div>}
       {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}
     </div>
   );

@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130010429).
 -- BD-M1 (pente fino, onda 2): desempenho das políticas de LEITURA de Planos, Etapas,
--- Responsáveis de etapa e Entregáveis. PREPARADA, NÃO APLICADA.
+-- Responsáveis de etapa e Entregáveis. APLICADA em 30/11/2026.
 --
 -- Mesma correção aplicada em Metas em 24/11/2026
 -- (supabase/migrations/20261124120000_rls_desempenho_sincronizacao.sql): o papel do

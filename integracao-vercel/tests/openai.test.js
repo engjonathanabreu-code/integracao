@@ -31,3 +31,16 @@ test('endpoint exige sessão e perfil ativo antes de chamar OpenAI; rota antiga 
  try{assert.equal(legacy,handler);assert.equal((await invoke('')).code,401);assert.equal(ai,0);ativo=false;assert.equal((await invoke()).code,403);assert.equal(ai,0);ativo=true;const r=await invoke();assert.equal(r.code,200);assert.equal(ai,1);assert.equal(r.data.content[0].text,'{"resumo":"Análise fictícia"}');assert.equal((await invoke('Bearer teste',{messages:[]})).code,400);assert.equal(ai,1);
  }finally{restore();}
 });
+test('IA-M12: o modelo padrão vem de uma única configuração, com OPENAI_MODEL prevalecendo',async()=>{
+ const {MODELO_PADRAO_IA,modeloIA,configuracaoDocumentosIA}=await import('../server/openai.js');
+ const restore=preservar();const doc=process.env.OPENAI_DOCUMENT_MODEL;
+ try{
+  delete process.env.OPENAI_MODEL;delete process.env.OPENAI_DOCUMENT_MODEL;
+  assert.equal(MODELO_PADRAO_IA,'gpt-6-astra');assert.equal(modeloIA(),MODELO_PADRAO_IA);assert.equal(configuracaoDocumentosIA().model,MODELO_PADRAO_IA);
+  process.env.OPENAI_API_KEY='secret-test-only';let modelo;
+  global.fetch=async(url,options)=>{modelo=JSON.parse(options.body).model;return Response.json(concluida('ok'));};
+  await chamarOpenAI({messages:[{role:'user',content:'x'}]});assert.equal(modelo,MODELO_PADRAO_IA);
+  process.env.OPENAI_MODEL=' gpt-6-teste ';assert.equal(modeloIA(),'gpt-6-teste');
+  await chamarOpenAI({messages:[{role:'user',content:'x'}]});assert.equal(modelo,'gpt-6-teste');
+ }finally{restore();if(doc===undefined)delete process.env.OPENAI_DOCUMENT_MODEL;else process.env.OPENAI_DOCUMENT_MODEL=doc;}
+});

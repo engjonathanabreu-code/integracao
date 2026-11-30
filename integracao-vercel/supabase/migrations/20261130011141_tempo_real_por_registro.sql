@@ -1,6 +1,7 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130011141).
 -- Pente fino, onda 2 (SYNC-M6/USO-M4): o aviso de tempo real passa a dizer
 -- quais registros mudaram, para que os aparelhos releiam só esses registros.
--- PREPARADO, NÃO APLICADO. Reversão: tempo-real-por-registro-reversao.sql.
+-- APLICADA em 30/11/2026. Reversão: tempo-real-por-registro-reversao.sql.
 --
 -- Contrato da coluna integracao_revisoes.registros (lida pelo navegador em
 -- src/tempo-real.js e src/avisos-registros.js):

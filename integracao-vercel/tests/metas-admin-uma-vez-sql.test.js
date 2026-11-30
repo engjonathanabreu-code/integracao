@@ -27,7 +27,7 @@ test('BD-M4: erp_admin_full_access de Metas avalia is_erp_admin uma vez e manté
   const politicas=()=>pg.query(`select tablename,qual,with_check from pg_policies where policyname='erp_admin_full_access' order by 1`).then(r=>r.rows);
   const antes=await acesso(),politicasAntes=await politicas();
   assert.ok(antes[1].every(([,n,g])=>n===2&&g));assert.ok(antes[2].every(([,n,g])=>n===0&&!g));assert.ok(antes[3].every(([,n,g])=>n===0&&!g));
-  await pg.exec(await ler(pasta+'20261129180200_metas_admin_uma_vez.sql'));
+  await pg.exec(await ler('supabase/migrations/20261130010439_metas_admin_uma_vez.sql'));
   assert.deepEqual(await acesso(),antes);
   for(const p of await politicas()){assert.match(p.qual,/SELECT is_erp_admin\(\)/);assert.match(p.with_check,/SELECT is_erp_admin\(\)/);}
   await pg.exec(await ler(pasta+'metas_admin_uma_vez-reversao.sql'));

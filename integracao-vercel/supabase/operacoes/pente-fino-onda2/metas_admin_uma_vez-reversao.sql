@@ -1,4 +1,4 @@
--- Reversão de 20261129180200_metas_admin_uma_vez.sql (BD-M4). Restaura a expressão lida
+-- Reversão de 20261130010439_metas_admin_uma_vez.sql (BD-M4). Restaura a expressão lida
 -- de pg_policies em produção em 29/11/2026. Não toca em dados.
 
 begin;

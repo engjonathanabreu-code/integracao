@@ -1,4 +1,4 @@
--- Reversão de 20261129180500_metas_status_permitidos.sql (BD-M6). Remove a regra;
+-- Reversão de 20261130011417_metas_status_permitidos.sql (BD-M6). Remove a regra;
 -- metas.status volta a aceitar qualquer texto. Não toca em dados.
 
 begin;

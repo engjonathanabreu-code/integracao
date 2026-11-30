@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130010439).
 -- BD-M4 (pente fino, onda 2): a regra erp_admin_full_access das tabelas de Metas passa a
--- avaliar is_erp_admin() uma vez por consulta. PREPARADA, NÃO APLICADA.
+-- avaliar is_erp_admin() uma vez por consulta. APLICADA em 30/11/2026.
 --
 -- A correção de 24/11 (20261124120000_rls_desempenho_sincronizacao.sql) não incluiu esta
 -- regra do ERP: is_erp_admin() ainda é chamada para cada linha lida ou gravada. Com

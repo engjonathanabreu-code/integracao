@@ -43,11 +43,22 @@ export function sugestoesDaLeitura(d,secao){
 // Avisos da leitura (valor descartado por ser inválido) só aparecem na conferência; não são gravados.
 function comAvisos(item,avisos){return avisos.length?{...item,_avisos:avisos}:item;}
 export const LISTA_LEITURA={matriculas:'matriculas',dominial:'proprietariosCadeiaDominial',usucapiao:'areasUsucapidas'};
+// IA-C9: cada sugestão leva uma cópia do que a IA propôs, para a confirmação registrar o que o técnico mudou.
+export function comSugestaoOriginal(itens){return (Array.isArray(itens)?itens:[]).map(({_avisos,_sugestaoIA,...item})=>({...item,...(_avisos?{_avisos}:{}),_sugestaoIA:structuredClone(item)}));}
+const semInternos=({_avisos,_sugestaoIA,id,leituraId,...item})=>item;
+export function camposAlteradosNUI(sugerido,confirmado){
+ const a=semInternos(sugerido||{}),b=semInternos(confirmado||{}),vazio=v=>v===undefined||v===null||v===''||(Array.isArray(v)&&!v.length);
+ return [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>!(vazio(a[k])&&vazio(b[k]))&&JSON.stringify(a[k])!==JSON.stringify(b[k])).sort();
+}
 export function incluirSugestoesNUI(draft,resultado,secao,itens,usuario,agora=new Date().toISOString()){
  const lista=LISTA_LEITURA[secao];if(!lista||!itens.length)throw new Error('Selecione ao menos um registro.');
  if(!resultado.hash||!usuario?.id)throw new Error('Origem da análise ou responsável ausente.');
  if(itens.some(i=>problemasRegistroNUI(i).length))throw new Error('Há CPF/CNPJ ou data inválidos nos registros selecionados. Corrija ou apague os valores destacados antes de confirmar.');
  if((draft.leiturasMatriculas||[]).some(r=>r.hash===resultado.hash&&r.secao===secao))throw new Error('Este arquivo já foi confirmado nesta seção. Revise os registros existentes.');
  const revisao={id:crypto.randomUUID(),hash:resultado.hash,arquivo:resultado.arquivo,modelo:resultado.modelo,analisadoEm:resultado.analisadoEm,secao,confirmadoPorId:usuario.id,confirmadoPor:usuario.nome,confirmadoEm:agora};
- return {...draft,[lista]:[...(draft[lista]||[]),...itens.map(({_avisos,...item})=>({...structuredClone(item),id:crypto.randomUUID(),leituraId:revisao.id}))],leiturasMatriculas:[...(draft.leiturasMatriculas||[]),revisao]};
+ const registros=itens.map(({_avisos,_sugestaoIA,...item})=>({...structuredClone(item),id:crypto.randomUUID(),leituraId:revisao.id}));
+ // IA-C9: o registro de auditoria guarda, por registro confirmado, o que a IA sugeriu e os campos alterados.
+ const sugestoes=itens.map((item,k)=>item._sugestaoIA?{registroId:registros[k].id,sugerido:structuredClone(item._sugestaoIA),alterados:camposAlteradosNUI(item._sugestaoIA,item)}:null).filter(Boolean);
+ if(sugestoes.length)revisao.sugestoes=sugestoes;
+ return {...draft,[lista]:[...(draft[lista]||[]),...registros],leiturasMatriculas:[...(draft.leiturasMatriculas||[]),revisao]};
 }

@@ -52,6 +52,8 @@ if(new URLSearchParams(location.search).has('incompletos')){delete base.fin_rece
 base.fin_receb_remessas.push({id:id(103),municipio_id:id(102),codigo:'SEG01',nome:'Segunda remessa'});
 base.fin_receb_clientes.push({...base.fin_receb_clientes[0],id:id(104),municipio_id:id(102),remessa_id:id(103),nome:'Morador do segundo',codigo:'SEG01_001'});
 if(new URLSearchParams(location.search).has('incompletos')){base.fin_receb_clientes.push({...base.fin_receb_clientes[0],id:id(106),codigo:undefined,nome:'Morador sem código'});}
+// EDI-C10/EDI-C12: segunda remessa no mesmo município e um segundo morador para mover em massa.
+if(new URLSearchParams(location.search).has('mover')){base.fin_receb_remessas.push({id:id(107),municipio_id:id(2),codigo:'TST02',nome:'Remessa dois'});base.fin_receb_clientes.push({...base.fin_receb_clientes[0],id:id(108),codigo:'TST01_002',nome:'Morador Dois'});}
 
 if(new URLSearchParams(location.search).has('confrontantes') || new URLSearchParams(location.search).has('prf')) {
   base.fin_receb_clientes[0].cpf_cnpj='52998224725';

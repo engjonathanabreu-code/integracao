@@ -55,3 +55,9 @@ export function limitarResultados(resultados = [], limite = LOTE_BUSCA_CLIENTES)
   const visiveis = resultados.length > teto ? resultados.slice(0, teto) : resultados;
   return { visiveis, total: resultados.length, restantes: resultados.length - visiveis.length };
 }
+// UI-C11: o primeiro resultado já vem selecionado, para o Enter abrir direto;
+// as setas movem a partir dele. -1 só quando não há resultado.
+export function indiceAtivoBusca(resultados = [], clienteAtivo = null) {
+  const i = resultados.findIndex(p => p.id === clienteAtivo);
+  return i >= 0 ? i : (resultados.length ? 0 : -1);
+}

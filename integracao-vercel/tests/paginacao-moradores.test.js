@@ -34,7 +34,9 @@ test('tabela de moradores pagina depois de filtrar e ordenar, e volta à primeir
   const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   const tabela = fonte.slice(fonte.indexOf('function TabProcessos('), fonte.indexOf('function TabQuadro('));
   assert.match(tabela, /const faixa = faixaDaPagina\(lista\.length, pagina\);/);
-  assert.match(tabela, /ordem\.ordenar\(lista, \{[^}]*\}\)\.slice\(faixa\.inicio, faixa\.fim\)\.map\(/);
+  // EDI-C12: a página ordenada também alimenta a seleção da página para mover em massa.
+  assert.match(tabela, /const ordenada = ordem\.ordenar\(lista, \{[^}]*\}\)\.slice\(faixa\.inicio, faixa\.fim\);/);
+  assert.match(tabela, /\{ordenada\.map\(/);
   assert.match(tabela, /useEffect\(\(\) => \{ setPagina\(0\); \}, \[busca, etapa, situacao\]\);/);
   assert.match(tabela, /faixa\.paginas > 1 && <nav className="metas-paginacao" aria-label="Páginas de moradores">/);
 });

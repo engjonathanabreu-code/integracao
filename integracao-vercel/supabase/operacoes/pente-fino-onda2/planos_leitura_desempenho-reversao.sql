@@ -1,4 +1,4 @@
--- Reversão de 20261129180000_planos_leitura_desempenho.sql (BD-M1).
+-- Reversão de 20261130010429_planos_leitura_desempenho.sql (BD-M1).
 -- Restaura as expressões das políticas exatamente como lidas de pg_policies em produção
 -- em 29/11/2026, antes da mudança. Não toca em dados. Políticas primeiro (dependem das
 -- funções), depois as funções novas.

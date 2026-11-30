@@ -149,7 +149,7 @@ remove a restauração do pacote em outro aparelho.
 ## Adendo — pente fino, onda 2 de sincronização (29/11/2026)
 
 - **C3, aviso por registro (SYNC-M6, SYNC-C7, USO-M4):** a coluna `integracao_revisoes.registros` (preparada,
-  **não aplicada**, em `supabase/operacoes/pente-fino-onda2/20261129130000_tempo_real_por_registro.sql`) leva os
+  **não aplicada**, em `supabase/migrations/20261130011141_tempo_real_por_registro.sql`) leva os
   ids alterados pela transação (até 50; `null` = desconhecido). Metas: o aparelho relê só as metas avisadas pelo
   escopo C3 (`escopoDasMetas`), com a mesma regra de base completa recente (10 min). Clientes: só a edição de ficha
   existente, sem troca de município, remessa, situação, vínculo ou arquivamento, leva id; o aparelho relê só as

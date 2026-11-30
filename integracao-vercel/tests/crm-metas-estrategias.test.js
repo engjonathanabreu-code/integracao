@@ -73,3 +73,12 @@ test('medidor distingue futuro, vencimento, atraso, atingida e cancelada',()=>{
  assert.equal(periodoVenda('mensal','2028-02-01'),'2028-02-29');assert.equal(periodoVenda('semanal','2026-09-26'),'2026-10-02');
  assert.match(diretrizAgente({tecnico:'Prefeituras 60 dias'},'tecnico'),/Prefeituras 60 dias/);assert.equal(diretrizAgente({},'comercial'),'');
 });
+test('período fixo começado no meio do mês termina no fim do mês e a tela avisa',async()=>{
+ const {avisoPeriodoVenda}=await import('../src/crm-metas.js');
+ assert.equal(periodoVenda('mensal','2026-11-30'),'2026-11-30');
+ assert.match(avisoPeriodoVenda('mensal','2026-11-30',periodoVenda('mensal','2026-11-30')),/termina em 30\/11\/2026: esta meta terá 1 dia\. .*Personalizado/);
+ assert.match(avisoPeriodoVenda('trimestral','2026-01-15',periodoVenda('trimestral','2026-01-15')),/76 dias/);
+ assert.equal(avisoPeriodoVenda('mensal','2026-11-01','2026-11-30'),'');
+ assert.equal(avisoPeriodoVenda('semanal','2026-11-30','2026-12-06'),'');
+ assert.equal(avisoPeriodoVenda('personalizado','2026-11-30','2026-11-30'),'');
+});

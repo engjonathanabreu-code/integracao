@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130010650).
 -- BD-C2 (pente fino, onda 2): a carga de clientes passa a poder vir em páginas.
--- PREPARADA, NÃO APLICADA.
+-- APLICADA em 30/11/2026.
 --
 -- Hoje integracao_moradores_carga devolve na página 0 todos os clientes do filtro numa
 -- chamada só (no resumo geral via integracao_moradores_pagina_v2: os 11.605 clientes,

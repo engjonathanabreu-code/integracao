@@ -1,5 +1,6 @@
 // Cache somente em memória da aba Documentos. Nunca grava arquivos, tokens ou OCR no storage.
-export const VERSAO_DOCUMENTOS_CLIENTE = 'documentos-cliente-v2';
+import { VERSAO_DOCUMENTOS_CLIENTE } from './documentos-ia-versao.js';
+export { VERSAO_DOCUMENTOS_CLIENTE };
 const copiar = valor => structuredClone(valor);
 const serializar = valor => JSON.stringify(valor, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);

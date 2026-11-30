@@ -74,8 +74,8 @@ test('BD-M3: Calendário enxerga os mesmos eventos com as funções do usuário 
   assert.deepEqual(antes[4].tabela,[id(101),id(102)]);assert.deepEqual(antes[6].tabela,[id(101),id(103)]);
   assert.deepEqual(antes[5].tabela,[]);assert.match(antes[5].rpc,/Sessão inválida/);
 
-  await pg.exec(await ler(pasta+'20261129180100_calendario_leitura_desempenho.sql'));
-  await pg.exec(await ler(pasta+'20261129180100_calendario_leitura_desempenho.sql'));
+  await pg.exec(await ler('supabase/migrations/20261130010435_calendario_leitura_desempenho.sql'));
+  await pg.exec(await ler('supabase/migrations/20261130010435_calendario_leitura_desempenho.sql'));
   assert.deepEqual(await leituras(pg),antes);
   const depois=await politicas(pg);
   assert.doesNotMatch(depois.find(p=>p.policyname==='eventos_read').qual,/event_visible/);

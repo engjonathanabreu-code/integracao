@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130010435).
 -- BD-M3 (pente fino, onda 2): Calendário — regra de leitura avaliada uma vez por
--- consulta. PREPARADA, NÃO APLICADA.
+-- consulta. APLICADA em 30/11/2026.
 --
 -- Hoje a leitura do Calendário (rpc/integracao_eventos) chama
 -- integracao_gestor_calendario() e auth.uid() para cada evento, e a política

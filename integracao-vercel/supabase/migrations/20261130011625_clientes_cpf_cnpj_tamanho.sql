@@ -1,5 +1,6 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130011625).
 -- BD-C8 (pente fino, onda 2): o banco passa a recusar CPF/CNPJ de tamanho inválido em
--- fin_receb_clientes. PREPARADA, NÃO APLICADA.
+-- fin_receb_clientes. APLICADA em 30/11/2026.
 --
 -- Regra: vazio (nulo ou em branco) continua aceito; preenchido precisa ter 11 (CPF) ou
 -- 14 (CNPJ) dígitos, com ou sem pontuação. Não é exigido o preenchimento: hoje há

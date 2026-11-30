@@ -1,6 +1,7 @@
+-- APLICADA em 30/11/2026 com autorização do dono (versão registrada 20261130011326).
 -- BD-C7 (pente fino, onda 2): o papel anon (visitante sem login) deixa de ter permissão
 -- de tabela em fin_receb_* (clientes, importações, municípios, parcelas e remessas).
--- PREPARADA, NÃO APLICADA.
+-- APLICADA em 30/11/2026.
 --
 -- ANTES DE APLICAR: conferir com o Financeiro (dono de fin_receb_*) e com o ERP que
 -- nenhuma tela, importação ou função deles usa essas tabelas sem login.
