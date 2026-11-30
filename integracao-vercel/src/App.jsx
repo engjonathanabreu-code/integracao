@@ -2408,7 +2408,7 @@ function Modal({ titulo, children, onFechar, largura = 480, rodape }) {
     // Janela aberta por cima de outra: só a de cima responde ao teclado.
     if (e.target.closest?.(".modal-fundo") && e.target.closest(".modal-fundo") !== e.currentTarget) return;
     if (e.key === "Escape") onFechar();
-    else if (e.key === "Tab") { const destino = destinoTabJanela(focaveis(), document.activeElement, e.shiftKey); if (destino) { e.preventDefault(); destino.focus(); } }
+    else if (e.key === "Tab") { const destino = destinoTabJanela(focaveis(), document.activeElement, e.shiftKey, ref.current); if (destino) { e.preventDefault(); destino.focus(); } }
   };
   return (
     <div className="modal-fundo" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={teclado}>

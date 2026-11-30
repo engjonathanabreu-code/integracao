@@ -11,6 +11,8 @@ export const SELETOR_FOCAVEL = [
   'select:not([disabled])',
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
+  'details > summary:first-of-type',
+  '[contenteditable]:not([contenteditable="false"])',
 ].join(',');
 
 const CAMPOS = new Set(['input', 'select', 'textarea']);
@@ -33,10 +35,18 @@ export function focoInicialJanela(itens = [], { toque = false } = {}) {
 // Para onde o Tab (ou Shift+Tab) leva, mantendo o foco dentro da janela.
 // Devolve o elemento a focar quando é preciso dar a volta (ou trazer de volta
 // um foco que escapou); null quando o navegador pode seguir a ordem normal.
-export function destinoTabJanela(itens = [], ativo, voltar = false) {
+// `janela` é o contêiner: um foco dentro dele que não está na lista (o próprio
+// contêiner, ou algo que o navegador foca sozinho) não conta como fuga; só dá a
+// volta se não houver item depois (Tab) ou antes (Shift+Tab) dele.
+const SEGUE = 4, ANTECEDE = 2; // Node.DOCUMENT_POSITION_FOLLOWING / _PRECEDING
+export function destinoTabJanela(itens = [], ativo, voltar = false, janela = null) {
   if (!itens.length) return null;
   const primeiro = itens[0], ultimo = itens[itens.length - 1];
-  if (!itens.includes(ativo)) return voltar ? ultimo : primeiro;
+  if (!itens.includes(ativo)) {
+    if (!ativo || !janela?.contains?.(ativo)) return voltar ? ultimo : primeiro;
+    const lado = voltar ? ANTECEDE : SEGUE;
+    return itens.some(el => ativo.compareDocumentPosition(el) & lado) ? null : (voltar ? ultimo : primeiro);
+  }
   if (voltar && ativo === primeiro) return ultimo;
   if (!voltar && ativo === ultimo) return primeiro;
   return null;

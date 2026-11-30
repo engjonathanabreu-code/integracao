@@ -28,6 +28,24 @@ test('UI-M12: Tab e Shift+Tab dão a volta dentro da janela e trazem de volta o 
  assert.equal(destinoTabJanela([],a,false),null);
 });
 
+test('UI-M12: summary (e outro foco dentro da janela fora da lista) não manda o Tab de volta ao topo',async()=>{
+ const {parseHTML}=await import('linkedom');
+ const {document}=parseHTML('<body><button id="fora">Fora</button><div id="janela" tabindex="-1"><button id="x">X</button><input id="titulo"><details open><summary id="icone">Ícone</summary><button id="auto">Auto</button></details><input type="checkbox" id="resp"><button id="salvar">Salvar</button></div></body>');
+ const janela=document.getElementById('janela'),$=id=>document.getElementById(id);
+ const itens=[...janela.querySelectorAll(SELETOR_FOCAVEL)];
+ assert.ok(itens.includes($('icone')),'o summary entra na lista de focáveis');
+ assert.equal(destinoTabJanela(itens,$('icone'),false,janela),null,'Tab no summary segue para o próximo campo');
+ assert.equal(destinoTabJanela(itens,$('icone'),true,janela),null,'Shift+Tab no summary segue para o anterior');
+ const semSummary=itens.filter(el=>el!==$('icone'));
+ assert.equal(destinoTabJanela(semSummary,$('icone'),false,janela),null,'foco dentro da janela, fora da lista, com item depois: ordem normal');
+ assert.equal(destinoTabJanela(semSummary,$('icone'),true,janela),null,'com item antes: ordem normal');
+ assert.equal(destinoTabJanela(itens,janela,false,janela),null,'foco no próprio contêiner: Tab vai ao primeiro pela ordem normal');
+ assert.equal(destinoTabJanela(itens,janela,true,janela),$('salvar'),'Shift+Tab no contêiner dá a volta ao último');
+ assert.equal(destinoTabJanela(itens,$('fora'),false,janela),$('x'),'foco fora da janela volta para ela');
+ assert.equal(destinoTabJanela(itens,$('fora'),true,janela),$('salvar'));
+ for(const parte of ['details > summary:first-of-type','[contenteditable]:not([contenteditable="false"])'])assert.ok(SELETOR_FOCAVEL.includes(parte),parte);
+});
+
 test('UI-M12: Modal real foca o campo, prende o Tab e devolve o foco ao fechar',async()=>{
  const {parseHTML}=await import('linkedom');
  const {window}=parseHTML('<html><body><button id="origem">Abrir</button><div id="root"></div></body></html>');
@@ -43,9 +61,13 @@ test('UI-M12: Modal real foca o campo, prende o Tab e devolve o foco ao fechar',
   const Modal=new Function('React','useRef','useEffect','X','SELETOR_FOCAVEL','focoInicialJanela','destinoTabJanela',`${js};return Modal;`)(React,React.useRef,React.useEffect,()=>null,SELETOR_FOCAVEL,focoInicialJanela,destinoTabJanela);
   const h=React.createElement;let fechou=0;
   const root=createRoot(window.document.getElementById('root'));
-  await act(async()=>root.render(h(Modal,{titulo:'Meta',onFechar:()=>{fechou++;},rodape:h('button',{id:'salvar'},'Salvar')},h('input',{id:'titulo'}))));
+  await act(async()=>root.render(h(Modal,{titulo:'Meta',onFechar:()=>{fechou++;},rodape:h('button',{id:'salvar'},'Salvar')},h('input',{id:'titulo'}),h('details',{open:true},h('summary',{id:'icone'},'Ícone do card (opcional)')),h('input',{type:'checkbox',id:'resp'}))));
   assert.equal(focado.id,'titulo','foco no primeiro campo, não no X');
   const tecla=(alvo,key,shiftKey=false)=>{const e=new window.Event('keydown',{bubbles:true,cancelable:true});Object.assign(e,{key,shiftKey});alvo.dispatchEvent(e);return e;};
+  const icone=window.document.getElementById('icone');focado=icone;
+  await act(async()=>{assert.equal(tecla(icone,'Tab').defaultPrevented,false,'Tab no summary segue a ordem do navegador (Responsáveis, Salvar)');});
+  assert.equal(focado.id,'icone','não volta ao X');
+  await act(async()=>{assert.equal(tecla(icone,'Tab',true).defaultPrevented,false,'Shift+Tab no summary também');});
   const salvar=window.document.getElementById('salvar');focado=salvar;
   await act(async()=>{assert.ok(tecla(salvar,'Tab').defaultPrevented,'Tab no último não sai da janela');});
   assert.equal(focado.getAttribute('aria-label'),'Fechar','volta ao primeiro (X)');
@@ -61,7 +83,8 @@ test('UI-M12: Modal real foca o campo, prende o Tab e devolve o foco ao fechar',
 test('UI-M12: Planejamento futuro usa a mesma regra de Tab das janelas',()=>{
  const tela=readFileSync(new URL('../src/PlanejamentoMetas.jsx',import.meta.url),'utf8');
  assert.match(tela,/import \{SELETOR_FOCAVEL,destinoTabJanela\} from '\.\/foco-janela\.js';/);
- assert.match(tela,/const tecladoModal=[^\n]*destinoTabJanela\(\[\.\.\.e\.currentTarget\.querySelectorAll\(SELETOR_FOCAVEL\)\],document\.activeElement,e\.shiftKey\)/);
+ assert.match(tela,/const tecladoModal=[^\n]*destinoTabJanela\(\[\.\.\.e\.currentTarget\.querySelectorAll\(SELETOR_FOCAVEL\)\],document\.activeElement,e\.shiftKey,e\.currentTarget\)/);
  const modal=fonte.slice(fonte.indexOf('function Modal({'),fonte.indexOf('function ModalMotivo('));
+ assert.match(modal,/destinoTabJanela\(focaveis\(\), document\.activeElement, e\.shiftKey, ref\.current\)/,'o Modal passa o contêiner: foco dentro dele não é fuga');
  assert.match(modal,/aria-label="Fechar" data-fechar-janela/,'o X é marcado para não receber o foco inicial');
 });
