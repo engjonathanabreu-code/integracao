@@ -10,7 +10,7 @@ export const MENSAGEM_FALHA_MODULO = "Não foi possível carregar esta tela. Con
 // (ex.: Financeiro e FinanceiroCliente). Se falhar, o próximo pedido baixa de novo.
 export function carregadorModulo(importar) {
   let promessa = null;
-  return function carregar() {
+  return function () {
     if (!promessa) promessa = Promise.resolve().then(importar).catch((erro) => {
       promessa = null;
       const falha = erro instanceof Error ? erro : new Error(String(erro));
