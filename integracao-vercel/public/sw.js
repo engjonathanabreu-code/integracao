@@ -17,7 +17,8 @@ self.addEventListener("activate", (evento) => {
 self.addEventListener("fetch", (evento) => {
   const pedido = evento.request;
   const url = new URL(pedido.url);
-  if (pedido.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  // /version.json diz qual versão está publicada: sempre da rede, nunca do cache.
+  if (pedido.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname === "/version.json") return;
   if (pedido.mode === "navigate") {
     // Página: tenta a versão mais nova; sem internet, usa a guardada
     evento.respondWith(

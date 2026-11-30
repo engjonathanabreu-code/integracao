@@ -23,3 +23,9 @@ test('navegação offline carrega índice da versão atual',async()=>{
  a.handlers.fetch({request:{method:'GET',url:'https://teste.invalid/',mode:'navigate'},respondWith:p=>work=p});
  assert.equal(await (await work).text(),'versão atual');
 });
+test('version.json vai sempre à rede, sem passar pelo cache do aparelho',()=>{
+ let rede=0;const a=ambiente(async()=>{rede++;return new Response('{}');});let respondeu=false;
+ a.handlers.fetch({request:{method:'GET',url:'https://teste.invalid/version.json',mode:'cors'},respondWith:()=>{respondeu=true;}});
+ assert.equal(respondeu,false,'o worker não intercepta: o navegador busca direto na rede');
+ assert.equal(rede,0);assert.equal(a.writes.length,0);
+});

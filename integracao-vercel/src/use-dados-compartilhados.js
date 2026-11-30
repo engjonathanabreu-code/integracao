@@ -29,7 +29,7 @@ import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,preparar
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {podeRetomarLeituraAutomaticamente,requerRevisaoFila} from './estado-sincronizacao.js';
-import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar} from './suporte-remoto-local.js';
+import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
 import * as sessaoCompartilhada from './dados-compartilhados.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
@@ -795,15 +795,17 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       return resultado(e.code==='ARQUIVO_LOCAL_AUSENTE'?'ARQUIVO_LOCAL_AUSENTE':e.status===403?'REVISAO_NECESSARIA':'RESULTADO_INCERTO');
     }finally{if(gen===generation.current){busy.current=false;if(pending.current){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
   };
-  const prepararAtualizacaoSuporte=async()=>{
+  const prepararAtualizacaoSuporte=async({automatica=false,comPendencias=false}={})=>{
     const gen=generation.current,d=diario.current,conta=actor.current?.erpRef;
     if(!conta||!d||busy.current||opening.current||!current.current||!server.current)return false;
-    const seguro=()=>gen===generation.current&&actor.current?.erpRef===conta&&!opening.current&&!temEdicaoEmAndamento()&&!edicaoVisivelParaAtualizar()&&!arquivosPendentes()&&!d.itens().some(i=>!['confirmado','substituido','dispensado'].includes(i.estado));
+    const seguro=()=>gen===generation.current&&actor.current?.erpRef===conta&&!opening.current&&!temEdicaoEmAndamento()&&!edicaoVisivelParaAtualizar()&&!arquivosPendentes()&&filaPermiteAtualizar(d.itens(),comPendencias);
     busy.current=true;
     try{
       await d.esperar();conferirGeracao(gen);await d.atualizar();conferirGeracao(gen);if(!seguro())return false;
+      // PEND-05: com pendências, a própria fila gravada é a recuperação; sem cópia extra.
+      if(comPendencias){await saveDraft();conferirGeracao(gen);await d.esperar();conferirGeracao(gen);return seguro();}
       const diarioPreservado=await d.exportar();conferirGeracao(gen);
-      return await prepararRecuperacaoAtualizacao({conta,storage,snapshot:()=>({protocolo:1,conta,dados:current.current,base:server.current,diario:diarioPreservado}),seguro,conferir:()=>conferirGeracao(gen),esperar:async()=>{await d.esperar();await saveDraft();}});
+      return await prepararRecuperacaoAtualizacao({conta,storage,automatica,snapshot:()=>({protocolo:1,conta,dados:current.current,base:server.current,diario:diarioPreservado}),seguro,conferir:()=>conferirGeracao(gen),esperar:async()=>{await d.esperar();await saveDraft();}});
     }catch{return false;}finally{if(gen===generation.current){busy.current=false;if(pending.current){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
   };
   const erroFila=pendencias.some(i=>i.estado==='persistencia_falhou')?'O navegador não conseguiu guardar uma alteração. Baixe uma cópia antes de sair.':'';

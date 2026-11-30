@@ -14,13 +14,20 @@ export function diagnosticosSuporte(itens,pedido=null){
  });
 }
 
+// PEND-05: a fila já gravada no aparelho sobrevive à recarga. Sozinha, a troca
+// de versão só acontece com a fila encerrada; pelo botão (`comPendencias`),
+// basta que nenhuma alteração tenha deixado de ser gravada neste aparelho.
+export const filaPermiteAtualizar=(itens,comPendencias=false)=>!itens.some(i=>comPendencias?i.estado==='persistencia_falhou':!terminal(i));
+
 // Local-only recovery copy. Re-read it before allowing a user-initiated reload;
 // any intervening edit, file queue, session change or quota error aborts reload.
-export async function prepararRecuperacaoAtualizacao({conta,storage,snapshot,seguro,conferir,esperar}){
+// `automatica` (PEND-05): a troca de versão sem pedido do suporte guarda uma só
+// cópia por conta, regravada a cada vez, para o aparelho não acumular cópias.
+export async function prepararRecuperacaoAtualizacao({conta,storage,snapshot,seguro,conferir,esperar,automatica=false}){
  conferir();if(!seguro())return false;
  const antes=JSON.stringify(snapshot());await esperar();conferir();
  if(!seguro()||JSON.stringify(snapshot())!==antes)return false;
- const chave=`integracao-suporte-recuperacao-v1-${conta}-${crypto.randomUUID()}`;
+ const chave=automatica?`integracao-atualizacao-recuperacao-v1-${conta}`:`integracao-suporte-recuperacao-v1-${conta}-${crypto.randomUUID()}`;
  await storage.set(chave,antes);conferir();
  const gravado=await storage.get(chave);conferir();
  return gravado===antes&&seguro()&&JSON.stringify(snapshot())===antes;

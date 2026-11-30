@@ -115,6 +115,7 @@ import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
 import {contarPendenciasPorConta,textoPendenciasLogin,textoSairComPendencias} from './pendencias-por-conta.js';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
+import AtualizacaoAplicativo from './AtualizacaoAplicativo.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
 import {numeroRemessaEditavel,dadosRemessaAoSalvar,AVISO_NUMERO_REMESSA_TRAVADO} from './remessa-edicao.js';
@@ -6565,6 +6566,7 @@ export default function App() {
             </div>
           </header>
           {!AMBIENTE.DEMO && <AvisoSincronizacao sync={compartilhado} home={rota.pag==="home"}/>}
+          {!AMBIENTE.DEMO && <AtualizacaoAplicativo usuario={usuario} sync={compartilhado}/>}
 
           {!AMBIENTE.DEMO && <><SuporteRemotoExecutor usuario={usuario} sync={compartilhado}/><PendenciasSincronizacao sync={compartilhado}/><DiagnosticoSincronizacao sync={compartilhado} usuario={usuario} usuarios={db.usuarios||[]}/></>}
           {!AMBIENTE.DEMO && compartilhado.reservasPreservadas>0 && <details className="ajuda" style={{padding:"8px 18px"}}><summary>Cópias históricas de reservas ({compartilhado.reservasPreservadas})</summary><p>Estas cópias estão arquivadas para consulta. Confira em Pendências se há alguma alteração ativa que ainda precisa de revisão.</p><button className="btn btn-sm" onClick={compartilhado.reopen}>Baixar cópia das reservas</button></details>}
