@@ -5,9 +5,10 @@ import { destinoDocumento } from '../src/documentos-pessoas.js';
 import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas } from '../src/documentos-ia-plausibilidade.js';
 import { regrasDocumentoCliente, validarResultadoDocumentoCliente } from '../src/documentos-ia-sessao.js';
 import { exigirAnaliseReal } from '../src/interface-regras.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 // Executa os handlers reais do "Novo morador" com hooks mínimos e IA simulada. Sem rede e sem JSX.
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 const inicioModal = fonte.indexOf('function ModalMorador(');
 const modal = fonte.slice(inicioModal, fonte.indexOf('function ModalVincular(', inicioModal));
 const getPath = (o, p) => p.split('.').reduce((x, k) => x?.[k], o);

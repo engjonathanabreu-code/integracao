@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { proximoNumeroLivreMorador, codigoMoradorAoGravar, proximoNumeroMorador, erroCodigoMorador } from '../src/codigo-morador.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 const montar = prefixo => n => `${prefixo}_${String(n).padStart(3, '0')}`;
 const ita = montar('ITA01');
 const base = () => [
@@ -49,7 +50,7 @@ test('código vazio é refeito; números grandes continuam exatos', () => {
   assert.equal(proximoNumeroLivreMorador(grande, 'r1', ita), '9007199254740994');
 });
 test('telas de cadastro usam o número livre e refazem o código ao gravar', () => {
-  const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const fonte = lerApp();
   assert.match(fonte, /function proximoNumeroCliente\(db, remessaId\) \{ return proximoNumeroLivreMorador\(/);
   const inicio = fonte.indexOf('const salvarMorador = (municipio) =>');
   const salvar = fonte.slice(inicio, fonte.indexOf('const adicionarUnidade', inicio));

@@ -132,7 +132,7 @@ test('UI-C3: Novo morador diz por que Continuar está apagado',()=>{
  assert.equal(motivosBotaoBloqueado(['Informe o nome do requerente','Informe o CPF, ele é obrigatório']),'Para continuar: Informe o nome do requerente; Informe o CPF, ele é obrigatório.');
  assert.equal(motivosBotaoBloqueado(['Escolha a remessa','Escolha a remessa','Este código já existe. Confira o prefixo no cadastro do município.']),'Para continuar: Escolha a remessa; Este código já existe. Confira o prefixo no cadastro do município.','sem repetição nem ponto dobrado');
  assert.equal(motivosBotaoBloqueado(['Informe o título'],'Para salvar'),'Para salvar: Informe o título.');
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  const rodape=morador.match(/rodape=\{<>[^\n]*Continuar para os documentos/)[0];
  assert.match(rodape,/\{erros\.length > 0 && <span id="mmotivos" className="ajuda" role="status"[^>]*>\{motivosBotaoBloqueado\(erros\)\}<\/span>\}/,'os motivos vêm da mesma lista que apaga o botão');
  assert.match(rodape,/disabled=\{erros\.length > 0\} aria-describedby=\{erros\.length > 0 \? "mmotivos" : undefined\}/,'leitor de tela anuncia o motivo junto do botão');
@@ -145,7 +145,7 @@ test('UI-C4: a análise simulada só é oferecida e executada na demonstração'
  assert.throws(()=>exigirAnaliseReal({demo:false,simular:true,temArquivo:true}),/só existe no ambiente de demonstração/);
  assert.throws(()=>exigirAnaliseReal({demo:false,simular:false,temArquivo:false}),/arquivo não está mais disponível/,'sem arquivo, o cadastro real não recebe dados de exemplo');
  assert.doesNotThrow(()=>exigirAnaliseReal({demo:true,simular:true,temArquivo:false}));
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  const analisar=morador.slice(morador.indexOf('const analisar = async'),morador.indexOf('const resolver ='));
  assert.ok(analisar.indexOf('exigirAnaliseReal({ demo: AMBIENTE.DEMO, simular, temArquivo: !!arq });')>0);
  assert.ok(analisar.indexOf('exigirAnaliseReal(')<analisar.indexOf('simularAnalise('),'a trava vem antes de qualquer dado de exemplo');

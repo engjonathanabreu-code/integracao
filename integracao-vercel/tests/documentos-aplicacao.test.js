@@ -2,7 +2,8 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {destinoDocumento,linhaDocumentalAtual} from '../src/documentos-pessoas.js';
 import {marcarPlausibilidade} from '../src/documentos-ia-plausibilidade.js';
 import {avaliarPrazoResidencia,INSTRUCAO_RESIDENCIA_SEIS_MESES} from '../src/prazo-residencia.js';
-const source=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {lerApp} from './helpers/fonte-src.mjs';
+const source=lerApp();
 const getPath=(o,p)=>p.split('.').reduce((x,k)=>x?.[k],o),setPath=(o,p,v)=>{const a=p.split('.');const k=a.pop();a.reduce((x,k)=>x[k]??=(/^\d+$/.test(k)?[]:{}),o)[k]=v;};
 const extrair=x=>structuredClone(x),clone=structuredClone;
 const deps={marcarPlausibilidade,destinoDocumento,preenchido:v=>String(v??'').trim()!=='',getPath,normalizar:v=>String(v).toLowerCase(),so:v=>String(v).replace(/\D/g,''),MAPA_IA:{nome:{rot:'Nome',campo:'nome'},rg:{rot:'RG',campo:'rg'},logradouro:{rot:'Logradouro',path:'endereco.logradouro'}}};

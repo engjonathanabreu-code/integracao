@@ -133,7 +133,7 @@ test('UI-C5: fechar o Novo morador pergunta antes sempre que houver algo digitad
  for(const campo of ['nome','telefone','cpf'])assert.deepEqual(saida({passo:1,[campo]:'x'}),digitado,campo);
  assert.deepEqual(saida({passo:2}),digitado,'no segundo passo os dados básicos já existem');
  assert.deepEqual(saida({passo:2,nome:'Fulano',documentosAnalisados:1}),{titulo:'Sair sem cadastrar?',texto:'O morador não será criado e o resultado das análises será perdido.',rotuloBotao:'Sair sem cadastrar'},'mantém o aviso de antes quando há análise');
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  assert.match(morador,/const fechar = \(\) => \{ const saida = confirmacaoSaidaNovoMorador\(\{ passo, nome, telefone, cpf, documentosAnalisados: fila\.filter\(\(i\) => i\.estado === "ok"\)\.length \}\); if \(saida\) setConfirmarSaida\(saida\); else \{ descartarTudo\(\); onFechar\(\); \} \};/);
  const passo1=morador.slice(morador.indexOf('if (passo === 1) {'),morador.indexOf('  return (\n    <Modal titulo={`Documentos de'));
  assert.match(passo1,/<Modal titulo="Novo morador" largura=\{560\} onFechar=\{fechar\}/,'X e Esc passam pela pergunta');
@@ -143,7 +143,7 @@ test('UI-C5: fechar o Novo morador pergunta antes sempre que houver algo digitad
 });
 
 test('UI-C6: Novo morador explica em texto que o núcleo é escolhido depois, sem lista sempre bloqueada',()=>{
- const morador=trecho('function ModalMorador(','function ModalVincular(');
+ const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  const passo1=morador.slice(morador.indexOf('if (passo === 1) {'),morador.indexOf('  return (\n    <Modal titulo={`Documentos de'));
  assert.doesNotMatch(passo1,/id="mnuc"|<select[^>]*disabled/,'nenhuma lista desabilitada no lugar do núcleo');
  assert.match(passo1,/<span className="rot">Núcleo<\/span>\n\s+<p className="ajuda" style=\{\{ margin: 0 \}\}>O morador entra sem núcleo\. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha\.<\/p>/,'a explicação aparece sem depender do mouse');
@@ -153,7 +153,7 @@ test('UI-C6: Novo morador explica em texto que o núcleo é escolhido depois, se
  // COD-C9: sem o estado de núcleo que nunca era preenchido; quem garante o "sem núcleo" é montarMorador.
  assert.match(morador,/montarMorador\(db, municipio\.id, \{ remessaId, nome, telefone, cpf, qtdUnidades \}\)/);
  assert.doesNotMatch(morador,/nucleoId|nucleoPadrao/);
- assert.match(trecho('function montarMorador(','/* ---------------- códigos de cliente'),/np\.nucleoId = "";/);
+ assert.match(declaracoes('ModalMorador.jsx','montarMorador'),/np\.nucleoId = "";/);
  const salvar=trecho('const salvarMorador = ','const adicionarUnidade = ');
  assert.doesNotMatch(salvar,/vincular|nucleoDe\(/,'sem o vínculo de núcleo que nunca era alcançado');
 });
