@@ -158,6 +158,7 @@ import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
 import {numeroRemessaEditavel,dadosRemessaAoSalvar,AVISO_NUMERO_REMESSA_TRAVADO} from './remessa-edicao.js';
+import {podeMoverClientes,destinosMover,planejarMovimento,movimentoDoCliente,aplicarMovimento,resumoMovimento} from './mover-clientes.js';
 import {importarIntegrado, validarPacote} from './importar-integrado.js';
 import { useState, useEffect, useRef, Fragment, Component } from "react";
 import {
@@ -3289,7 +3290,7 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
       <div className="abas" role="tablist">{ABAS.map(([id, nome]) => <button key={id} role="tab" className="aba" aria-selected={aba === id} onClick={() => setAba(id)}>{nome}</button>)}</div>
       <div style={{ marginTop: 16 }}>
         {aba === "nucleos" && <TabelaNucleos db={db} nucleos={nucleos} ir={ir} perm={perm} onEditar={(n) => cad.abrir({ tipo: "nucleo", municipio: m, inicial: n })} semNucleo={{ qtd: semNuc, abrir: () => ir({ pag: "nucleo", semNucleo: r.id }) }} />}
-        {aba === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo />}
+        {aba === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo usuario={usuario} mutar={mutar} setToast={setToast} />}
         {aba === "quadro" && <TabQuadro db={db} ps={at} ir={ir} remessaId={r.id} />}
         {aba === "pendencias" && <TabPendencias usuario={usuario} db={db} ps={at} ir={ir} mutar={mutar} setToast={setToast} arquivo={`${nomeRemessa(db, r)}`} log={{ municipioId: m.id, remessaId: r.id }} />}
         {aba === "historico" && <Secao titulo="Histórico da remessa"><ListaHistorico itens={db.auditoria.filter((a) => a.remessaId === r.id)} vazio="Nenhuma ação registrada nesta remessa." /></Secao>}
@@ -3706,7 +3707,73 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
   );
 }
 
-function TabProcessos({ db, ps, ir, mostrarNucleo }) {
+/* EDI-C12: mover os clientes selecionados na lista para outra remessa ou núcleo, um pedido confirmado por vez */
+function ModalMoverClientes({ db, clientes: selecionados, mutar, onFechar, onConcluir }) {
+  // A seleção e o plano ficam fixos ao começar: os clientes movidos saem da lista durante a gravação.
+  const [clientes] = useState(selecionados);
+  const [planoFixo, setPlanoFixo] = useState(null);
+  const municipioId = clientes[0]?.municipioId;
+  const { remessas, nucleos } = destinosMover(db, municipioId);
+  const [tipo, setTipo] = useState("remessa");
+  const [destinoId, setDestinoId] = useState("");
+  const [andamento, setAndamento] = useState(null);
+  const [resultado, setResultado] = useState("");
+  const movendo = !!andamento && !resultado;
+  const destino = destinoId ? { tipo, id: destinoId } : null;
+  const plano = planoFixo || (destino ? planejarMovimento(db, clientes, destino) : { mover: [], ignorados: [] });
+  const saem = plano.mover.filter((m) => m.saiDoNucleo).length;
+  const rotuloRemessa = (id) => { const r = remessaDe(db, id); return r ? `${nomeRemessa(db, r)}${r.titulo ? `, ${r.titulo}` : ""}` : ""; };
+  const rotuloNucleo = (id) => nomeNucleo(id ? nucleoDe(db, id) : null);
+  const opcoes = tipo === "remessa"
+    ? [...remessas].sort((a, b) => a.numero - b.numero).map((r) => ({ v: r.id, t: rotuloRemessa(r.id) }))
+    : [...nucleos].sort((a, b) => compararTextos(a.codigo, b.codigo)).map((n) => ({ v: n.id, t: `${nomeNucleo(n)} (${nomeRemessa(db, remessaDe(db, n.remessaId))})` }));
+  const executar = async () => {
+    const gravar = AMBIENTE.DEMO ? mutar : mutar.confirmado;
+    const total = plano.mover.length;
+    let movidos = 0, erro = null, codigoErro = "", pendente = false;
+    setPlanoFixo(plano); setAndamento({ feitos: 0, total });
+    for (const item of plano.mover) {
+      const alteracoes = [
+        item.de.remessaId !== item.remessaId && { campo: "Remessa", de: rotuloRemessa(item.de.remessaId), para: rotuloRemessa(item.remessaId) },
+        item.de.nucleoId !== item.nucleoId && { campo: "Núcleo", de: rotuloNucleo(item.de.nucleoId), para: rotuloNucleo(item.nucleoId) },
+      ].filter(Boolean);
+      try {
+        // Na demonstração a gravação é local e imediata: confere antes, para não falhar dentro dela.
+        if (AMBIENTE.DEMO) { const m = movimentoDoCliente(db, db.processos.find((x) => x.id === item.id), destino); if (m.motivo) throw new Error(m.motivo); }
+        await gravar((d) => aplicarMovimento(d, item.id, destino), "Cadastro alterado", { processoId: item.id, municipioId, remessaId: item.remessaId, nucleoId: item.nucleoId || undefined, detalhe: `${item.codigo} movido em lote: ${alteracoes.map((a) => `${a.campo} de ${a.de || "nenhum"} para ${a.para || "nenhum"}`).join("; ")}`, alteracoes });
+        movidos += 1; setAndamento({ feitos: movidos, total });
+      } catch (e) { erro = e?.message || "não foi possível confirmar a gravação."; codigoErro = item.codigo; pendente = !!e?.retentarConfirmacao; break; }
+    }
+    const texto = resumoMovimento({ movidos, total, ignorados: plano.ignorados.length, erro, codigoErro, pendente });
+    setResultado(texto);
+    onConcluir(texto, plano.mover.slice(0, movidos).map((m) => m.id));
+  };
+  return (
+    <Modal titulo={`Mover ${clientes.length} ${clientes.length === 1 ? "cliente" : "clientes"}`} largura={560} onFechar={() => { if (!movendo) onFechar(); }}
+      rodape={resultado ? <button className="btn btn-primario" onClick={onFechar}>Fechar</button> : <><button className="btn" disabled={movendo} onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={movendo || !plano.mover.length} onClick={executar}>{movendo ? <><Loader2 size={15} className="girando" />Movendo {andamento.feitos + 1} de {andamento.total}</> : `Mover ${plano.mover.length} ${plano.mover.length === 1 ? "cliente" : "clientes"}`}</button></>}>
+      {resultado ? <p role="status" style={{ margin: 0 }}>{resultado}</p> : <>
+        <fieldset disabled={movendo} style={{ border: 0, padding: 0, margin: 0 }}>
+          <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="Mover para" style={{ marginBottom: 10 }}>
+            <label className="flex items-center gap-2"><input type="radio" name="mover-tipo" checked={tipo === "remessa"} onChange={() => { setTipo("remessa"); setDestinoId(""); }} />Outra remessa</label>
+            <label className="flex items-center gap-2"><input type="radio" name="mover-tipo" checked={tipo === "nucleo"} onChange={() => { setTipo("nucleo"); setDestinoId(""); }} />Outro núcleo</label>
+          </div>
+          <label className="rot" htmlFor="mover-destino">{tipo === "remessa" ? "Remessa de destino" : "Núcleo de destino"}</label>
+          <select id="mover-destino" className="inp" value={destinoId} onChange={(e) => setDestinoId(e.target.value)}>
+            <option value="">Escolha</option>
+            {opcoes.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}
+          </select>
+          <div className="ajuda">{tipo === "remessa" ? "Quem está num núcleo de outra remessa sai do núcleo. O código dos clientes não muda." : "O cliente vai também para a remessa do núcleo. Só aparecem núcleos que já estão em uma remessa. O código dos clientes não muda."}</div>
+        </fieldset>
+        {destino && <div style={{ marginTop: 12 }} aria-live="polite">
+          <p style={{ margin: "0 0 6px" }}><strong>{plano.mover.length}</strong> {plano.mover.length === 1 ? "cliente será movido" : "clientes serão movidos"}{saem ? `; ${saem} ${saem === 1 ? "sai" : "saem"} do núcleo atual` : ""}. Cada um é gravado e confirmado pelo servidor antes do próximo.</p>
+          {plano.ignorados.length > 0 && <details><summary>{plano.ignorados.length} {plano.ignorados.length === 1 ? "fica" : "ficam"} de fora</summary><ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{plano.ignorados.map((i) => <li key={i.id}>{i.codigo}: {i.motivo}</li>)}</ul></details>}
+        </div>}
+      </>}
+    </Modal>
+  );
+}
+
+function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
   const ordem = useOrdenacao("codigo");
   const [busca, setBusca] = useState("");
   const [etapa, setEtapa] = useState("");
@@ -3724,6 +3791,13 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
   const [pagina, setPagina] = useState(0);
   useEffect(() => { setPagina(0); }, [busca, etapa, situacao]);
   const faixa = faixaDaPagina(lista.length, pagina);
+  const podeMover = !!mutar && !!usuario && podeMoverClientes(permissoes(usuario));
+  const [selecao, setSelecao] = useState(() => new Set());
+  const [moverAberto, setMoverAberto] = useState(false);
+  const selecionados = ps.filter((p) => selecao.has(p.id));
+  const alternarSelecao = (ids, marcar) => setSelecao((s) => { const n = new Set(s); ids.forEach((id) => (marcar ? n.add(id) : n.delete(id))); return n; });
+  const ordenada = ordem.ordenar(lista, { codigo:p=>p.codigo, nome:p=>p.requerente.nome, cpf:p=>so(p.requerente.cpf), nucleo:p=>nucleoDe(db,p.nucleoId)?.codigo, etapa:p=>p.etapa, pendencias:p=>ativo(p) && p.etapa < TOTAL ? pendencias(db,p).length : null }).slice(faixa.inicio, faixa.fim);
+  const paginaToda = ordenada.length > 0 && ordenada.every((p) => selecao.has(p.id));
   return (
     <>
       <div className="flex flex-wrap gap-2" style={{ marginBottom: 12 }}>
@@ -3737,11 +3811,16 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
           <option value="ativos">Ativos</option><option value="outros">Inativos, cancelados e banidos ({naoAtivos})</option><option value="todos">Todos</option>
         </select>
       </div>
+      {podeMover && selecionados.length > 0 && <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 10 }}>
+        <span aria-live="polite">{selecionados.length} {selecionados.length === 1 ? "selecionado" : "selecionados"}</span>
+        <button className="btn btn-sm btn-primario" onClick={() => setMoverAberto(true)}><Link2 size={14} />Mover para remessa ou núcleo</button>
+        <button className="btn btn-sm" onClick={() => setSelecao(new Set())}>Limpar seleção</button>
+      </div>}
       <div className="card rolagem">
         <table className="tab">
-          <thead><tr>{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Morador")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
+          <thead><tr>{podeMover && <th style={{ width: 36 }}><input type="checkbox" aria-label="Selecionar os moradores desta página" checked={paginaToda} onChange={(e) => alternarSelecao(ordenada.map((p) => p.id), e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></th>}{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Morador")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>
-            {ordem.ordenar(lista, { codigo:p=>p.codigo, nome:p=>p.requerente.nome, cpf:p=>so(p.requerente.cpf), nucleo:p=>nucleoDe(db,p.nucleoId)?.codigo, etapa:p=>p.etapa, pendencias:p=>ativo(p) && p.etapa < TOTAL ? pendencias(db,p).length : null }).slice(faixa.inicio, faixa.fim).map((p) => {
+            {ordenada.map((p) => {
               const pend = pendencias(db, p);
               const ctx = contexto(db, p);
               const alertas = alertasDados(p, ctx);
@@ -3749,6 +3828,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
               const n = nucleoDe(db, p.nucleoId);
               return (
                 <tr key={p.id} className="clic" tabIndex={0} onClick={() => abrir(p)} onKeyDown={(e) => { if (e.key === "Enter") abrir(p); }} style={!ativo(p) ? { opacity: 0.7 } : undefined}>
+                  {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "morador sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
                   <td style={{ whiteSpace: "nowrap" }}><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong>{unidadesDe(p).length > 1 && <div className="ajuda" style={{ margin: 0 }}>{unidadesDe(p).length} unidades</div>}</td>
                   <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
                     <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
@@ -3765,7 +3845,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
                 </tr>
               );
             })}
-            {!lista.length && <tr><td colSpan={mostrarNucleo ? 7 : 6} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum morador com esses filtros." : "Nenhum morador cadastrado aqui ainda."}</td></tr>}
+            {!lista.length && <tr><td colSpan={(mostrarNucleo ? 7 : 6) + (podeMover ? 1 : 0)} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum morador com esses filtros." : "Nenhum morador cadastrado aqui ainda."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -3774,6 +3854,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
         <button className="btn btn-sm" disabled={faixa.atual === 0} onClick={() => setPagina(faixa.atual - 1)}><ChevronLeft size={16} />Anterior</button>
         <button className="btn btn-sm" disabled={faixa.atual === faixa.paginas - 1} onClick={() => setPagina(faixa.atual + 1)}>Próxima<ChevronRight size={16} /></button>
       </nav>}
+      {moverAberto && <ModalMoverClientes db={db} clientes={selecionados} mutar={mutar} onFechar={() => setMoverAberto(false)} onConcluir={(texto, movidos) => { alternarSelecao(movidos, false); setToast?.(texto); }} />}
     </>
   );
 }
@@ -5185,7 +5266,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
             ))}
           </div>
           <div style={{ marginTop: 16 }}>
-            {abaAtual === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo={false} />}
+            {abaAtual === "moradores" && <TabProcessos db={db} ps={ps} ir={ir} mostrarNucleo={false} usuario={usuario} mutar={mutar} setToast={setToast} />}
             {abaAtual === "qualificacoes" && n && <QualificacoesNucleo key={n.id} nucleoId={n.id} carregarPagina={carregarQualificacoesNucleo} resolverQualificacao={p=>resolverQualificacaoCadastro(p,gerarQualificacao,"completa")} identificarUnidades={p=>unidadesDe(p).map((u,i)=>[codigoUnidade(p,i),u.loteQuadra].filter(Boolean).join(" — ")).join("; ")} onAbrir={p=>ir({pag:"processo",id:p.id,aba:"qualificacao"})} />}
             {abaAtual === "quadro" && <TabQuadro db={db} ps={at} ir={ir} nucleoId={n?.id} remessaId={n ? undefined : r?.id} />}
             {abaAtual === "pendencias" && <TabPendencias usuario={usuario} db={db} ps={at} ir={ir} mutar={mutar} setToast={setToast} arquivo={`${r ? nomeRemessa(db, r) : m.nome} ${n ? n.codigo : "sem nucleo"}`} log={{ municipioId: m.id, remessaId: r?.id, nucleoId: n?.id }} />}
