@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {podeMoverMunicipio,destinosMunicipio,erroMovimentoMunicipio,moverClienteDeMunicipio,revisaoMunicipioPendente,marcarRevisaoMunicipio,criarApiMoverMunicipio,ERRO_FUNCAO_AUSENTE_MUNICIPIO} from '../src/mover-municipio.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const diretor={id:'erp_d',nome:'Diretora',setor:'diretoria',ativo:true};
 const base=()=>({
@@ -87,7 +88,7 @@ test('EDI-C9: o app chama a função do banco e explica quando ela ainda não fo
 
 test('EDI-C9: a ficha mostra a ação só para a Diretoria e o aviso de revisão',async()=>{
  const app=await readFile(new URL('../src/App.jsx',import.meta.url),'utf8');
- const ficha=app.slice(app.indexOf('function PaginaProcesso('),app.indexOf('function PaginaNucleo('));
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  assert.match(ficha,/podeMoverMunicipio\(usuario\) && <button[^\n]*?setModal\(\{ tipo: "municipio" \}\)/);
  assert.match(ficha,/<ModalMoverMunicipio [^>]*rascunhoAberto=\{sujo \|\| !!tentativaCadastro\.current\}/);
  assert.match(ficha,/<AvisoRevisaoMunicipio p=\{p\}/);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {declaracoes,lerSrc} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const fonteCadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
@@ -169,14 +170,14 @@ test('UI-C8: abas da ficha numa linha com rolagem lateral no celular e ícones d
  assert.ok(movel,'regra do celular existe');
  assert.match(movel[1],/flex-wrap:nowrap/);assert.match(movel[1],/overflow-x:auto/);assert.match(movel[2],/flex:none/);
  assert.ok(css.indexOf('.rb .abas-destaque{flex-wrap:wrap')<css.indexOf('.rb .abas-destaque.abas-ficha{'),'vem depois da regra geral e a vence');
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  assert.match(ficha,/<div ref=\{abasFicha\} className="abas abas-destaque abas-ficha" role="tablist" aria-label="Partes da ficha"/);
  assert.match(ficha,/useEffect\(\(\) => \{ const el = abasFicha\.current[^\n]*posicaoRolagemAba\([^\n]*\}, \[aba\]\);/);
  const abas=[...ficha.matchAll(/\["([a-zA-Z]+)", "[^"]+"[^\]]*?, ([A-Z][A-Za-z]+), /g)].map(m=>[m[1],m[2]]);
  assert.equal(abas.length,10,'as 10 abas da ficha');
  const icones=abas.map(a=>a[1]);assert.equal(new Set(icones).size,icones.length,`ícones repetidos: ${icones.join(', ')}`);
  assert.deepEqual(abas.find(a=>a[0]==='atendimentosCRM'),['atendimentosCRM','Headset']);
- assert.match(fonte,/import \{ Headset \} from 'lucide-react';/);
+ assert.match(lerSrc('PaginaProcesso.jsx'),/import \{[^}]*\bHeadset\b[^}]*\} from "lucide-react";/);
 });
 
 test('UI-C9: a barra de salvar reserva a área segura inferior do aparelho (iPhone com viewport-fit=cover)',()=>{
@@ -187,7 +188,7 @@ test('UI-C9: a barra de salvar reserva a área segura inferior do aparelho (iPho
  assert.match(css,/\.rb div\.contem\{padding-bottom:calc\(110px \+ env\(safe-area-inset-bottom,0px\)\)\}/,'o fim da página não fica escondido sob a barra');
  assert.doesNotMatch(css,/\.barra-salvar>div\{[^}]*safe-area/,'a área segura é reservada uma vez só (sem somar no formulário de campo)');
  // A ficha usa essa barra; a cor do botão Salvar alterações é conferida em ui-c9-botao-barra-salvar.test.js.
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  assert.match(ficha,/<div className="barra-salvar">/);
 });
 

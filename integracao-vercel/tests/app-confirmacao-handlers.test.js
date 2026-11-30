@@ -13,10 +13,12 @@ Object.assign(globalThis,{window,document:window.document,HTMLElement:window.HTM
 Object.defineProperty(globalThis,'navigator',{value:{userAgent:'Node isolated test'},configurable:true});
 const {createRoot}=await import('react-dom/client');
 const {Simulate}=await import('react-dom/test-utils');
-const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ast=parse(source,{sourceType:'module',plugins:['jsx']});
+// Cada função vem do arquivo onde mora (COD-C8 tirou a AbaUnidades do App.jsx).
 const nomes=['AbaUnidades','AbaMemorialNucleo','AbaMapaNucleo'];
+const arquivoDe={AbaUnidades:'PaginaProcesso.jsx',AbaMemorialNucleo:'App.jsx',AbaMapaNucleo:'App.jsx'};
 const funcoes=nomes.map(nome=>{
+  const source=readFileSync(new URL(`../src/${arquivoDe[nome]}`,import.meta.url),'utf8');
+  const ast=parse(source,{sourceType:'module',plugins:['jsx']});
   const no=ast.program.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name===nome);
   assert.ok(no,`Função ${nome} existe`);return source.slice(no.start,no.end);
 }).join('\n');

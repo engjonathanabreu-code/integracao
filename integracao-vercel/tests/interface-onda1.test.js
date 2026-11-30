@@ -6,7 +6,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {CAMPO_DO_ERRO_META,errosVisiveisMeta,confirmacaoRemocaoMeta,confirmacaoDescarteCadastro,avisoErrosCadastro,campoFaltando,irAoPrimeiroErro,MENSAGEM_CAMPO_FALTANDO,motivosBotaoBloqueado,podeSimularAnalise,exigirAnaliseReal} from '../src/interface-regras.js';
 
-import {lerApp} from './helpers/fonte-src.mjs';
+import {lerApp,declaracoes} from './helpers/fonte-src.mjs';
 const fonte=lerApp();
 const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
@@ -94,7 +94,7 @@ test('UI-C1: Descartar da ficha pergunta antes e informa quantas alterações se
  assert.match(confirmacaoDescarteCadastro(7).texto,/^7 alterações não salvas serão perdidas\./);
  assert.equal(confirmacaoDescarteCadastro(7).rotuloBotao,'Descartar 7 alterações');
  assert.match(confirmacaoDescarteCadastro(0).texto,/^As alterações não salvas serão perdidas\./);
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  const botao=ficha.match(/<button[^\n]*>Descartar<\/button>/)[0];
  assert.match(botao,/onClick=\{\(\) => setModal\(\{ tipo: "confirmar", \.\.\.confirmacaoDescarteCadastro\(alterados\.length\), onConfirmar: \(\) => \{ setModal\(null\); baseFormulario\.current = /,'o rascunho só é desfeito dentro da confirmação');
  assert.equal(botao.split('setRascunho(').length,2,'um único caminho desfaz o rascunho');
@@ -115,7 +115,7 @@ test('UI-C2: erros ao salvar a ficha ficam na barra de salvar e os campos são d
  assert.equal(irAoPrimeiroErro({querySelector:s=>s.includes(':not(:disabled)')?campo:null}),true);
  assert.deepEqual(chamadas,[['rolar','center'],['foco']]);
  assert.equal(irAoPrimeiroErro({querySelector:()=>null}),false);assert.equal(irAoPrimeiroErro(undefined),false);
- const ficha=trecho('function PaginaProcesso(','function PaginaNucleo(');
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  // As mensagens de validação que o Salvar monta são as que a regra reconhece.
  for(const doc of ['CPF','CNPJ'])assert.ok(ficha.includes(`"${doc} do requerente, que é obrigatório a partir da etapa Contrato"`),doc);
  assert.match(ficha,/if \(invalidos\.length\) \{ setErroCadastro\(avisoCadastro\.mensagem\);[^\n]*irAoPrimeiroErro\(document\)[^\n]*return; \}/);

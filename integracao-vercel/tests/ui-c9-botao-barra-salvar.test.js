@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const guia=readFileSync(new URL('../src/ui-guide.css',import.meta.url),'utf8');
@@ -29,7 +30,7 @@ test('UI-C9: botão Salvar alterações da barra da ficha se lê (>= 4,5:1) e se
  assert.equal(temas.escuro['on-acao-barra'],temas.claro['on-primary']);
  // A regra vale só para o botão habilitado; desabilitado segue o padrão do guia.
  assert.match(guia,/\.rb\[data-ui-guide\] \.barra-salvar \.btn\.btn-primario\.btn-barra-acao:not\(:disabled\)\{background:var\(--acao-barra\);border-color:var\(--acao-barra\);color:var\(--on-acao-barra\)\}/);
- const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
+ const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
  const botao=ficha.match(/<button className="btn btn-primario btn-barra-acao"[^>]*>/);
  assert.ok(botao,'o botão Salvar alterações da ficha usa a classe da barra');
  assert.doesNotMatch(botao[0],/style=/,'sem cor fixa no próprio botão (que impediria o estado desabilitado)');

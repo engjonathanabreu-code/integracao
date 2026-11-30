@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {errosDigitacaoFicha,telefoneValido,emailValido,nascimentoValido} from '../src/ficha-validacao.js';
 import {avisoErrosCadastro} from '../src/interface-regras.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
+const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
 const cadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
 const bloco=cadastro.slice(cadastro.indexOf('function BlocoPessoa('),cadastro.indexOf('function BlocoEndereco('));
 const HOJE='2026-11-29';

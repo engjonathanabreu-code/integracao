@@ -31,7 +31,7 @@ test('cadastro esgotado pode rearmar apenas a intenção com auditoria correspon
 });
 
 test('o botão de Clientes retoma a auditoria retida depois de confirmar rede e sessão, sem refazer a edição',()=>{
- const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../src/PaginaProcesso.jsx',import.meta.url),'utf8');
  const hook=readFileSync(new URL('../src/use-dados-compartilhados.js',import.meta.url),'utf8');
  assert.match(app,/if \(tentativaCadastro.current\) return confirmarCadastro\(\)/);
  assert.match(app,/"Cadastro alterado".*\{ permitirOffline: true, retomarTransporteCadastro: true \}/);

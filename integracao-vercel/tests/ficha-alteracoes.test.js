@@ -12,7 +12,7 @@ test('COD-C7: vazio, ausente e número em texto não contam como alteração',()
 });
 
 test('COD-C7: aviso de rascunho e atualização vinda dos colegas usam a mesma comparação',()=>{
- const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const fonte=readFileSync(new URL('../src/PaginaProcesso.jsx',import.meta.url),'utf8');
  const pagina=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('  const confirmarCadastro = async () => {'));
  const efeito=pagina.slice(pagina.indexOf('useEffect(()=>{'),pagina.indexOf('},[p]);'));
  assert.match(efeito,/if \(camposAlteradosFicha\(rascunho, baseFormulario\.current\)\.length\) return;/);

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {secoesAlteradas,textoBarraCadastro,textoCadastroSalvo} from '../src/ficha-salvamento.js';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
+const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
 
 test('USO-C2: a barra diz em quais seções estão as alterações e que um único Salvar grava todas',()=>{
  assert.deepEqual(secoesAlteradas(['requerente.nome','codigo','social.modalidade','requerente.cpf','nucleoId','imovel.area']),['Requerente','Social e modalidade','Imóvel']);
@@ -32,6 +32,7 @@ import {podeSalvarSozinho,rascunhoAposSalvar,ESPERA_SALVAMENTO_AUTOMATICO_MS} fr
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
 import {alteracoesFicha,caminhoPlano} from '../src/ficha-historico.js';
 import {resumoSugestoesIA,contagemSugestoesIA} from '../src/documentos-ia-registro.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('USO-C1: salvamento automático só parte com alteração, sem pedido aberto e sem repetir rascunho recusado',()=>{
  const ok={ligado:true,sujo:true,pendente:false,enviando:false,recusado:'',assinatura:'{"a":1}'};

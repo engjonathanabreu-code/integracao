@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {alteracoesFicha,caminhoPlano,textoAlteracao,LIMITE_ALTERACOES_HISTORICO} from '../src/ficha-historico.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
+const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
 const lista=fonte.slice(fonte.indexOf('function ListaHistorico('),fonte.indexOf('function caminho('));
 const rotulos={'requerente.nome':'Nome (Requerente)','requerente.cpf':'CPF (Requerente)','conjuge.cpf':'CPF (Cônjuge)','requerente.telefone':'Telefone (Requerente)','endereco.cep':'CEP (Endereço)','social.rendaFamiliar':'Renda familiar (Social)'};
 const rotular=k=>rotulos[k]||k;

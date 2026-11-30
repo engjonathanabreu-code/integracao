@@ -14,7 +14,7 @@ const ctx={flexionarGenero,preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjV
  fmtCPF:x=>x,fmtCNPJ:x=>x,fmtCEP:x=>x,codigosUnidades:()=>['TESTE_0001']};
 vm.createContext(ctx);
 const fatia=(ini,fim)=>fonte.slice(fonte.indexOf(ini),fonte.indexOf(fim,fonte.indexOf(ini)));
-vm.runInContext(declaracoes('AbaComercialCliente.jsx','DOCS_COMERCIAIS','faltandoPara')+'\n'+fatia('function gerarQualificacao(','// Blocos de qualificação do processo')
+vm.runInContext(declaracoes('AbaComercialCliente.jsx','DOCS_COMERCIAIS','faltandoPara')+'\n'+declaracoes('App.jsx','gerarQualificacao')
  +';this.docs=DOCS_COMERCIAIS;this.faltando=faltandoPara;this.gerar=gerarQualificacao;',ctx);
 export const DOCS=Array.from(ctx.docs);
 export const qualificar=p=>{const q=ctx.gerar(p,'completa');return {texto:q.texto,faltas:Array.from(q.faltas)};};

@@ -4,8 +4,8 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 // COD-C6 / SYNC-C5: nenhum aviso de salvo antes da confirmação do servidor.
-import {declaracoes} from './helpers/fonte-src.mjs';
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {declaracoes,lerApp} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
 const corte=(ini,fim)=>{const a=fonte.indexOf(ini);assert.ok(a>0,ini);return fonte.slice(a,fonte.indexOf(fim,a+ini.length));};
 
 test('situação do morador: modal fica aberto e o aviso só vem com a gravação confirmada',()=>{

@@ -5,9 +5,10 @@ import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {variantesDocumento,tipoDocumento,outrosComDocumento,registrosLocais,consultarDocumentoNoServidor,confirmacaoDocumentoRepetido,descreverCadastros} from '../src/documento-repetido.js';
 import {conferirNovoMorador} from '../src/novo-morador.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
+const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
 const novo=fonte.slice(fonte.indexOf('function ModalMorador('),fonte.indexOf('function ModalMorador(')+40000);
 const CPF='529.982.247-25',CPF2='111.444.777-35';
 

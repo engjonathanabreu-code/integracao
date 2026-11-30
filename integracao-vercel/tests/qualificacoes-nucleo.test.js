@@ -6,12 +6,13 @@ import { preenchido, ehPJ, temConjuge, normalizar, cpfValido, cnpjValido, so, CO
 import { cpfDispensado } from '../src/pessoa-menor.js';
 import { flexionarGenero } from '../src/genero.js';
 import { carregarTodasQualificacoes, prepararQualificacoesCopia, resolverQualificacaoCadastro, textoLimpoQualificacao, qualificacaoParaGravar } from '../src/qualificacoes-nucleo.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('consolidado reutiliza gerador real com PF, PJ e cônjuge não beneficiário', () => {
   const src = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   const ctx = { flexionarGenero, preenchido, ehPJ, temConjuge, normalizar, cpfValido, cnpjValido, so, COM_CONJUGE, cpfDispensado, fmtCPF: x => x, fmtCNPJ: x => x, fmtCEP: x => x, codigosUnidades: () => ['TESTE_0001'] };
   vm.createContext(ctx);
-  vm.runInContext(src.slice(src.indexOf('function gerarQualificacao('), src.indexOf('const MODOS_QUALIFICACAO')) + ';this.gerar=gerarQualificacao;', ctx);
+  vm.runInContext(declaracoes('App.jsx', 'gerarQualificacao') + ';this.gerar=gerarQualificacao;', ctx);
   const pessoa = nome => ({ nome, cpf: '52998224725', estadoCivil: 'Casado(a)', nacionalidade: 'Brasileira', profissao: 'Analista', rg: '123', mae: 'Mãe fictícia', regimeBens: 'Comunhão parcial de bens' });
   const base = { requerente: pessoa('Titular fictício'), conjuge: pessoa('Cônjuge fictício'), corequerentes: [], endereco: { logradouro: 'Rua de Teste', numero: '1', bairro: 'Centro', municipio: 'Teste', uf: 'SC', cep: '89140000' } };
   for (const p of [base, { ...base, conjuge: { ...base.conjuge, beneficiario: 'nao' } }, { ...base, requerente: { ...base.requerente, tipoPessoa: 'juridica', cnpj: '29212382000107', representante: 'Representante fictício' } }]) {
@@ -103,9 +104,9 @@ test('BD-C5: só o texto editado à mão (ou trazido do Integrado) é gravado; o
 
 test('BD-C5: ao salvar o cadastro e em "Gerar de novo" a ficha usa a regra que não grava o texto gerado', () => {
   const src = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const trecho = src.slice(src.indexOf('function atualizarQualificacao('), src.indexOf('function AbaQualificacao('));
+  const trecho = declaracoes('PaginaProcesso.jsx', 'atualizarQualificacao');
   assert.match(trecho, /return qualificacaoParaGravar\(p\.qualificacao, \{ forcar, por: usuario\?\.nome \|\| "sistema" \}\);/);
   assert.doesNotMatch(trecho, /gerarQualificacao/);
-  const aba = src.slice(src.indexOf('function AbaQualificacao('), src.indexOf('function AbaObservacoesProcesso('));
+  const aba = declaracoes('PaginaProcesso.jsx', 'AbaQualificacao');
   assert.match(aba, /setEditando\(texto \|\| ""\)/, 'editar parte do texto mostrado, não de uma cópia gravada antiga');
 });

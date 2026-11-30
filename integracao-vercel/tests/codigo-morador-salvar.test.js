@@ -10,7 +10,7 @@ import { erroCodigoMorador, resolverCodigoMorador, mensagemCodigoRepetido } from
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
 import {alteracoesFicha,caminhoPlano} from '../src/ficha-historico.js';
 import { resumoSugestoesIA, contagemSugestoesIA } from '../src/documentos-ia-registro.js';
-const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+const source=readFileSync(new URL('../src/PaginaProcesso.jsx',import.meta.url),'utf8');
 const start=source.indexOf('  const confirmarCadastro = async () => {',source.indexOf('function PaginaProcesso('));
 const salvar=source.slice(start,source.indexOf('  const aplicarIA =',start));
 function fixture(codigo,permissao=true,opcoes={}) {
