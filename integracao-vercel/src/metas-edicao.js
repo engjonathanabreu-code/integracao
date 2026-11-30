@@ -124,3 +124,20 @@ export function podeEditarDadosMeta(meta, usuario, gerencia = false) {
 // recusaria (a conclusão passa pelo pedido de aprovação). Se a meta já está
 // concluída, a opção continua disponível.
 export const statusMetaBloqueadoNaEdicao = (status, statusInicial, aprova) => status === 'Concluído' && !aprova && statusInicial !== 'Concluído';
+
+/* ---------- EDI-M10: responsável desativado continua visível para ser desmarcado ---------- */
+// Opções do campo Responsáveis: quem está ativo (fora do perfil de consulta) e,
+// com etiqueta, quem já estava atribuído à meta ao abrir o formulário mesmo que
+// tenha sido desativado, passado a consulta ou removido. Assim dá para
+// desmarcá-lo; ninguém inativo novo pode ser escolhido (o banco recusaria).
+export function opcoesResponsaveisMeta(usuarios = [], atribuidos = []) {
+  const lista = usuarios || [];
+  const opcoes = lista.filter((u) => u.ativo && u.setor !== 'consulta').map((u) => ({ id: u.id, nome: u.nome, etiqueta: '' }));
+  for (const id of atribuidos || []) {
+    if (!id || opcoes.some((o) => o.id === id)) continue;
+    const u = lista.find((x) => x.id === id) || lista.find((x) => x.erpRef && identidadeMeta(x.erpRef) === identidadeMeta(id));
+    if (u && opcoes.some((o) => o.id === u.id)) continue;
+    opcoes.push({ id, nome: u?.nome || 'Usuário removido', etiqueta: !u ? 'removido' : u.ativo === false ? 'inativo' : 'sem acesso a metas' });
+  }
+  return opcoes;
+}
