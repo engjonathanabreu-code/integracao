@@ -10,6 +10,7 @@ import {horarioNovoChecklist} from './contrato-checklist.js';
 import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from './permissoes.js';
 import {expandirResumo} from './resumo-transporte.js';
 import {falhaTransitoria} from './sincronizacao-regras.js';
+import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNovos} from './leitura-incremental.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
 import {tempoLimiteEnvioMs,anexoJaEnviado,registrarAnexoEnviado} from './envio-anexos.js';
 // Canonical ERP rows are read in place. Only explicit user edits produce writes.
@@ -214,13 +215,20 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   const lidas=await emParalelo([
     ...(perfis?[async()=>['contrato',await rpc('integracao_atribuicoes_contrato_ler')],async()=>['diretorio',await rpc('erp_collab_directory')]]:[]),
     ...(contagens?[async()=>['contagens',await rpc('integracao_contagens_clientes')]]:[]),
-    ...completas.map(table=>async()=>['tabela',[table,await lerPaginas(table,'',opcoes)]]),
+    ...completas.map(table=>async()=>{const filtro=tabelas&&!escopo?filtroIncremental(table,anterior):null;return filtro?['incremental',[table,await lerPaginas(table,filtro,opcoes)]]:['tabela',[table,await lerPaginas(table,'',opcoes)]];}),
     ...filtradas.map(([t,e])=>lerEscopo(t,e,e.ids)),
   ]);
   scope.conferir();
   const de=tipo=>lidas.filter(([k])=>k===tipo).map(([,v])=>v);
   if(perfis)registrarContrato(scope.owner,de('contrato')[0]);
   const result = {...(anterior||{}),...Object.fromEntries(de('tabela'))};
+  // BD-M8: auditoria e histórico de metas lidos inteiros renovam a marca; numa
+  // leitura por grupo chegam só as linhas desde a marca, unidas pela chave.
+  const marcas={...(anterior?._leituraIncremental||{})};
+  for(const [t,rows] of de('tabela'))if(LEITURA_INCREMENTAL[t]){const m=marcaDaLeitura(t,rows);if(m)marcas[t]=m;else delete marcas[t];}
+  for(const [t,rows] of de('incremental')){const {chave}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],chave,rows.map(r=>r[chave]),rows);marcas[t]=avancarMarca(t,marcas[t],rows);}
+  result._leituraIncremental=marcas;
+  for(const [t] of de('incremental')){const ids=paisNovos(t,anterior,result);if(!ids.length)continue;const {pai}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],pai.coluna,ids,await lerFiltrado(t,pai.coluna,ids,opcoes));scope.conferir();}
   if(contagens)result._contagensClientes=de('contagens')[0];
   // projetar reúne complementos; não reutilize cópias de tabelas próprias removidas.
   if(tabelas&&!tabelas.includes('integracao_complementos'))result.integracao_complementos=(result.integracao_complementos||[]).filter(e=>!e._tabela||e._tabela==='integracao_complementos');
