@@ -30,7 +30,7 @@ test('vinculação preserva código legado mesmo se o candidato automático esti
 test('identidade normalizada e referência canônica não são falsos duplicados',()=>{
  assert.equal(erroCodigoMorador('A01_001',[{id:' ABC ',codigo:'A01_001'}],'abc'),'');
  assert.equal(erroCodigoMorador('A01_001',[{id:'alias',financeiroRef:'UUID-A',codigo:'A01_001'}],{id:'uuid-a'}),'');
- assert.match(erroCodigoMorador('A01_001',[{id:'uuid-b',codigo:'A01_001'}],{id:'uuid-a'}),/outro morador/);
+ assert.match(erroCodigoMorador('A01_001',[{id:'uuid-b',codigo:'A01_001'}],{id:'uuid-a'}),/outro cliente/);
 });
 
 test('sufixos acima do inteiro seguro permanecem distintos na edição, releitura e sequência',()=>{

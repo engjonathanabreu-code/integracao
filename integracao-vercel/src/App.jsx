@@ -1760,7 +1760,7 @@ function ModalMunicipio({ db, inicial, onSalvar, onFechar }) {
         <div>
           <label className="rot" htmlFor="mpref">Prefixo</label>
           <input id="mpref" className="inp" value={prefixo} maxLength={4} onChange={(e) => { setEditouPrefixo(true); setPrefixo(normalizar(e.target.value).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4)); }} />
-          <div className="ajuda">{editouPrefixo ? "Usado automaticamente nos códigos dos novos moradores." : "Sugerido pelo nome. Pode trocar."}</div>
+          <div className="ajuda">{editouPrefixo ? "Usado automaticamente nos códigos dos novos clientes." : "Sugerido pelo nome. Pode trocar."}</div>
         </div>
         <div>
           <label className="rot" htmlFor="mcomarca">Comarca</label>
@@ -1917,7 +1917,7 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
     mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoDocs}` });
-    const aviso = renumerado ? `O código ${codigoPrevisto} já estava em uso; o morador recebeu ${np.codigo}. ` : "";
+    const aviso = renumerado ? `O código ${codigoPrevisto} já estava em uso; o cliente recebeu ${np.codigo}. ` : "";
     // The record is queued on this device; the sync bar reports the server confirmation (SYNC-C5).
     if (info.proximo) { setModal({ tipo: "morador", municipio, remessaId: np.remessaId, chave: uid("cad") }); setToast(`${aviso}${np.codigo} guardado neste aparelho; enviando ao servidor. Digite o próximo cliente.`); return; }
     fechar(); ir({ pag: "processo", id: np.id, continuar: true });
@@ -2098,7 +2098,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
           {acessoCRM(usuario).pos && <button className="btn" onClick={()=>ir({pag:"prefeitura",id:m.id})}><History size={17} aria-hidden="true"/>Andamentos</button>}
           {perm.editarEstrutura && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "municipio", inicial: m })}><Pencil size={14} />Editar</button>}
           {perm.criarNucleosRemessas && <button className="btn" onClick={() => cad.abrir({ tipo: "nucleo", municipio: m, remessaId: remessas.length === 1 ? remessas[0].id : "" })}><Plus size={15} />Novo núcleo</button>}
-          {perm.criarMoradores && <button className="btn" onClick={() => cad.abrir({ tipo: "morador", municipio: m })} disabled={!remessas.length} title={remessas.length ? "" : "Crie uma remessa antes"}><UserPlus size={15} />Novo morador</button>}
+          {perm.criarMoradores && <button className="btn" onClick={() => cad.abrir({ tipo: "morador", municipio: m })} disabled={!remessas.length} title={remessas.length ? "" : "Crie uma remessa antes"}><UserPlus size={15} />Novo cliente</button>}
           {perm.criarNucleosRemessas && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "remessa", municipio: m })}><Plus size={15} />Nova remessa</button>}
           <BotaoArquivar colecao="municipios" registro={m} />
         </div>
@@ -2177,7 +2177,7 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
           {perm.editarEstrutura && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "remessa", municipio: m, inicial: r })}><Pencil size={14} />Editar</button>}
           {perm.estrutura && livres.length > 0 && <button className="btn" onClick={() => cad.abrir({ tipo: "trazer", remessa: r })} title="Trazer um núcleo que está sem remessa"><Link2 size={15} />Trazer núcleo sem remessa</button>}
           {perm.criarNucleosRemessas && <button className="btn" onClick={() => cad.abrir({ tipo: "nucleo", municipio: m, remessaId: r.id })}><Plus size={15} />Novo núcleo</button>}
-          {perm.criarMoradores && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "morador", municipio: m, remessaId: r.id })}><UserPlus size={15} />Novo morador</button>}
+          {perm.criarMoradores && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "morador", municipio: m, remessaId: r.id })}><UserPlus size={15} />Novo cliente</button>}
           <BotaoArquivar colecao="remessas" registro={r} />
         </div>
       </div>

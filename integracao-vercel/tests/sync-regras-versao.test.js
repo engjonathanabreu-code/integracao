@@ -167,7 +167,7 @@ test('A5/código: o código gerado para um novo morador segue a regra do banco',
  assert.equal(erroCodigoMorador('IBI01_001',[],null),'');
  assert.match(erroCodigoMorador('SÃO01_001',[],null),/letras, números/);
  assert.match(erroCodigoMorador('S J01_001',[],null),/letras, números/);
- assert.match(erroCodigoMorador('IBI01_001',[{id:'x',codigo:'ibi01_001'}],null),/outro morador/);
+ assert.match(erroCodigoMorador('IBI01_001',[{id:'x',codigo:'ibi01_001'}],null),/outro cliente/);
 });
 test('A5/orientação: 23P01, 23514 e P0001 conhecidos orientam pelo campo, sem guardar o texto do servidor',()=>{
  const f=classificarFalha({code:'23P01',status:409,message:'conflicting key value violates exclusion constraint "integracao_reserva_sem_sobreposicao"'});

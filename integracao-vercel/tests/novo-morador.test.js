@@ -20,7 +20,7 @@ test('cadastro completo e sem repetição pode continuar', () => {
 });
 test('campos obrigatórios: remessa, prefixo, nome e CPF', () => {
   assert.deepEqual(conferirNovoMorador(entrada({ remessaId: '', prefixoMunicipio: '', codigoGerado: '—', nome: 'Jo', cpf: '' }), existentes()).erros,
-    ['Escolha a remessa', 'Cadastre o prefixo em Editar município antes de adicionar um morador', 'Informe o nome do requerente', 'Informe o CPF, ele é obrigatório']);
+    ['Escolha a remessa', 'Cadastre o prefixo em Editar município antes de adicionar um cliente', 'Informe o nome do cliente', 'Informe o CPF, ele é obrigatório']);
   assert.deepEqual(conferirNovoMorador(entrada({ cpf: '529.982.247-26' }), existentes()).erros, ['CPF inválido, confira os dígitos']);
 });
 test('CPF repetido na mesma remessa exige confirmação; em outra remessa não bloqueia', () => {
@@ -87,7 +87,7 @@ test('código ocupado depois que o formulário abriu: grava com o próximo livre
   const gravado = c.estado.processos.at(-1);
   assert.equal(gravado.codigo, 'ITA01_004'); assert.equal(gravado.numeroCliente, 4);
   assert.match(c.registros[0].log.detalhe, /^ITA01_004 /);
-  assert.match(c.avisos[0], /^O código ITA01_003 já estava em uso; o morador recebeu ITA01_004\. ITA01_004 guardado neste aparelho/);
+  assert.match(c.avisos[0], /^O código ITA01_003 já estava em uso; o cliente recebeu ITA01_004\. ITA01_004 guardado neste aparelho/);
 });
 test('dois cadastros na mesma remessa de envio: a gravação confere o estado mais recente', () => {
   // A tela ainda não mostra o primeiro cadastro, mas ele já está na fila quando o segundo grava.

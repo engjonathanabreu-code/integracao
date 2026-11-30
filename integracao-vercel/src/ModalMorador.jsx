@@ -19,7 +19,7 @@ import { TIPOS_ACEITOS, ROTULOS, clone, uid, fmtCPF, dataBR, setPath, impressaoD
 function montarMorador(db, municipioId, dados) {
   const numero = proximoNumeroCliente(db, dados.remessaId);
   const m = municipioDe(db, municipioId);
-  if (!m?.prefixo) throw new Error("Cadastre o prefixo do município antes de adicionar um morador.");
+  if (!m?.prefixo) throw new Error("Cadastre o prefixo do município antes de adicionar um cliente.");
   const codigo = codigoCliente(db, dados.remessaId, numero);
   // Mesma regra do banco (proteger_codigo): recusa aqui, antes de enfileirar.
   const erroCodigo = erroCodigoMorador(codigo, (db._baseArquivo || db).processos || [], null);
@@ -85,8 +85,8 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
 
   if (!remessas.length) {
     return (
-      <Modal titulo="Novo morador" onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Entendi</button>}>
-        <p style={{ margin: 0 }}>{municipio.nome} ainda não tem remessa. Todo morador precisa estar em uma remessa: crie a remessa primeiro.</p>
+      <Modal titulo="Novo cliente" onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Entendi</button>}>
+        <p style={{ margin: 0 }}>{municipio.nome} ainda não tem remessa. Todo cliente precisa estar em uma remessa: crie a remessa primeiro.</p>
       </Modal>
     );
   }
@@ -202,7 +202,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
   if (passo === 1) {
     return (
       <>
-      <Modal titulo="Novo morador" largura={560} onFechar={fechar}
+      <Modal titulo="Novo cliente" largura={560} onFechar={fechar}
         rodape={<>{erros.length > 0 && <span id="mmotivos" className="ajuda" role="status" style={{ flex: "1 1 100%", margin: 0, textAlign: "right" }}>{motivosBotaoBloqueado(erros)}</span>}<button className="btn" onClick={fechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} aria-describedby={erros.length > 0 ? "mmotivos" : undefined} onClick={avancar}>Continuar para os documentos<ChevronRight size={15} /></button></>}>
         {etapas}
         <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
@@ -218,9 +218,9 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
           </div>
           <div style={{ gridColumn: "1 / -1" }}>
             <span className="rot">Núcleo</span>
-            <p className="ajuda" style={{ margin: 0 }}>O morador entra sem núcleo. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha.</p>
+            <p className="ajuda" style={{ margin: 0 }}>O cliente entra sem núcleo. O núcleo é escolhido depois, no campo Núcleo da aba Cadastro da ficha.</p>
           </div>
-          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mnomer">Nome do requerente</label><input id="mnomer" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" /></div>
+          <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mnomer">Nome do cliente</label><input id="mnomer" className="inp" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" /></div>
           <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="mtel">WhatsApp ou telefone</label><input id="mtel" className="inp" inputMode="tel" value={telefone} onChange={(e) => setTelefone(formatarTelefone(e.target.value))} autoComplete="off" />{!temContatoMorador(telefone) && <div className="ajuda">Peça o número agora: é por ele que a equipe fala com o cliente.</div>}</div>
           <div>
             <label className="rot" htmlFor="mcpf">CPF (obrigatório)</label>
@@ -274,7 +274,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
         <button className="btn btn-primario" disabled={processando || pendentesFila > 0 || divergencias.length > 0} onClick={concluir}><UserPlus size={15} />{fila.some((i) => i.estado === "ok") ? "Concluir cadastro" : "Concluir sem documentos"}</button>
       </>}>
       {etapas}
-      <p style={{ margin: "0 0 12px", color: "var(--muted)" }}>Adicione os documentos do morador. A IA lê cada um, sugere os campos da ficha para você aceitar e confere as regras da Integral. Depois da análise os arquivos são descartados; fica só o resultado.</p>
+      <p style={{ margin: "0 0 12px", color: "var(--muted)" }}>Adicione os documentos do cliente. A IA lê cada um, sugere os campos da ficha para você aceitar e confere as regras da Integral. Depois da análise os arquivos são descartados; fica só o resultado.</p>
 
       <div className="flex flex-wrap gap-1" style={{ marginBottom: 12 }}>
         {sugeridos.map((t) => <Tag key={t} tipo={docsRecebidos.has(t) ? "ok" : undefined}>{docsRecebidos.has(t) ? <Check size={12} /> : null}{DOC_TIPOS[t]}</Tag>)}

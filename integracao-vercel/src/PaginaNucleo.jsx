@@ -157,7 +157,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
           {n && <BotaoArquivo nucleoId={n.id} />}
           {n && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "criterio", municipio: m })}>Critério REURB-S</button>}
           {n && perm.editarEstrutura && <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "nucleo", municipio: m, inicial: n })}><Pencil size={14} />Editar núcleo</button>}
-          {perm.criarMoradores && r && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "morador", municipio: m, remessaId: r.id, nucleoId: n?.id || "" })}><UserPlus size={15} />Novo morador</button>}
+          {perm.criarMoradores && r && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "morador", municipio: m, remessaId: r.id, nucleoId: n?.id || "" })}><UserPlus size={15} />Novo cliente</button>}
           {n && <BotaoArquivar colecao="nucleos" registro={n} />}
         </div>
       </div>

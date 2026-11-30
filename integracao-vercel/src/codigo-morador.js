@@ -6,9 +6,9 @@ const mesmoMorador = (p, atual) => {
 };
 export function erroCodigoMorador(codigo, processos, idAtual) {
   const valor = normalizarCodigoMorador(codigo);
-  if (!valor) return 'Informe o código do morador.';
+  if (!valor) return 'Informe o código do cliente.';
   if (!/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(valor)) return 'Use até 64 letras, números, hífens ou sublinhados no código.';
-  if (processos.some(p => !mesmoMorador(p, idAtual) && normalizarCodigoMorador(p.codigo) === valor)) return 'Este código já pertence a outro morador.';
+  if (processos.some(p => !mesmoMorador(p, idAtual) && normalizarCodigoMorador(p.codigo) === valor)) return 'Este código já pertence a outro cliente.';
   return '';
 }
 // Keep legacy safe numbers and serialize larger integers as exact decimal strings.
