@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {metasAguardandoAprovacao,diasAguardandoAprovacao,aprovarMetasEmLote,resumoAprovacaoEmLote} from '../src/metas-uso.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const meta=(id,extra={})=>({id,titulo:`Meta ${id}`,status:'Aguardando aprovação',responsaveis:['r1'],solicitacaoConclusao:{id:`s${id}`,solicitanteId:'r1',data:'2026-11-20T15:00:00.000Z'},...extra});
@@ -52,7 +53,7 @@ test('USO-M3: botão individual e lote gravam pela mesma mutação, com a permis
  const outro={metas:[meta('a')]};assert.throws(()=>aprovarConclusaoMeta(outro,'a',{id:'x',nome:'X',aprova:false}),/não aguarda mais aprovação/);
  assert.equal(outro.metas[0].status,'Aguardando aprovação');assert.equal(registros.length,1);assert.equal(avisos.length,1);
 
- const modal=fonte.slice(fonte.indexOf('function ModalDetalheMeta('),fonte.indexOf('function CartaoMeta('));
+ const modal=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(modal,/const aprovar = \(\) => envio\.executar\(d => aprovarConclusaoMeta\(d, m\.id, usuario\), "Meta: conclusão aprovada", \{ detalhe: m\.titulo \}, "Conclusão aprovada\.", onFechar\);/);
  const pagina=fonte.slice(fonte.indexOf('function PaginaMetas('),fonte.indexOf('function AbaMetasNucleo('));
  const uso=pagina.split('\n').find(l=>l.includes('<AprovacoesPendentesMetas'));

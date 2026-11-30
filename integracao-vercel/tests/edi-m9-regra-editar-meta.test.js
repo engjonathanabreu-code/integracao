@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {podeEditarDadosMeta,statusMetaBloqueadoNaEdicao} from '../src/metas-edicao.js';
-import {lerApp,declaracoes} from './helpers/fonte-src.mjs';
+import {lerApp,declaracoes,lerSrc} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const migracao=readFileSync(new URL('../supabase/migrations/20261117143000_escopo_metas_e_anexos.sql',import.meta.url),'utf8');
-const detalhe=fonte.slice(fonte.indexOf('function ModalDetalheMeta('),fonte.indexOf('<section className="bloco-modal historico">'));
+const fonteDetalhe=lerSrc('ModalDetalheMeta.jsx');
+const detalhe=fonteDetalhe.slice(fonteDetalhe.indexOf('function ModalDetalheMeta('),fonteDetalhe.indexOf('<section className="bloco-modal historico">'));
 const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const meta={id:'m1',criadoPor:'autor',responsaveis:['resp'],setor:'Projetos'};
 

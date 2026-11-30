@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import {htmlRelatorioDevolutiva,nomeArquivoDevolutiva,temRelatorioDevolutiva} from '../src/devolutiva-relatorio.js';
 import {gerarPdf} from '../src/documento-pdf.js';
 import {gerarDocx} from '../src/documento-docx.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 const parse=html=>parseHTML('<html><body>'+html+'</body></html>').document;
 const dataHoraBR=iso=>`[${iso}]`;
@@ -46,7 +47,7 @@ test('DOC-M1: o relatório sai pelos geradores existentes de PDF e Word',async()
 });
 
 test('DOC-M1: tela do relatório oferece PDF e Word com as permissões de exportar',()=>{
- const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const app=lerApp();
  const ini=app.indexOf('function ModalRelatorioDevolutiva(');
  const modal=app.slice(ini,app.indexOf('\n}\n',ini));
  assert.match(modal,/await exigirAcao\("metas", "exportar"\); await exigirAcao\("documentos", "exportar"\);/);

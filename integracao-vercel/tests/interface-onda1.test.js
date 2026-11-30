@@ -52,7 +52,7 @@ test('UI-M3: as ações da janela ficam num rodapé fixo, visível sem rolar at�
  const html=renderToStaticMarkup(h(Modal,{titulo:'Meta',onFechar(){},rodape:h('button',null,'Concluir')},h('p',null,'conteúdo longo')));
  assert.match(html,/<p>conteúdo longo<\/p><div class="[^"]*\bmodal-rodape\b[^"]*"[^>]*><button>Concluir<\/button><\/div>/);
  assert.doesNotMatch(renderToStaticMarkup(h(Modal,{titulo:'Sem ações',onFechar(){}},'x')),/modal-rodape/);
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(detalhe,/rodape=\{<><button className="btn" onClick=\{fechar\}>Fechar<\/button>/,'Concluir, Editar, Excluir e Recusar seguem no rodapé da janela da meta');
 });
 
@@ -64,7 +64,7 @@ test('UI-M4: remover item do checklist, anexo ou setor pergunta antes, no padrã
  assert.match(confirmacaoRemocaoMeta('setor','Campo').texto,/"Campo"/);
  assert.match(confirmacaoRemocaoMeta('checklist','  ').texto,/Item sem título/);
  assert.throws(()=>confirmacaoRemocaoMeta('outro','x'),/desconhecido/);
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  // A lixeira só abre a pergunta; a alteração acontece dentro de onConfirmar.
  assert.match(detalhe,/onClick=\{\(\) => setRemocao\(\{ \.\.\.confirmacaoRemocaoMeta\("checklist", c\.titulo\), onConfirmar: \(\) => alterar\(/);
  assert.match(detalhe,/onClick=\{\(\) => setRemocao\(\{ \.\.\.confirmacaoRemocaoMeta\("anexo", a\.nome\), onConfirmar: \(\) => removerAnexo\(a\) \}\)\}/);
@@ -76,7 +76,7 @@ test('UI-M4: remover item do checklist, anexo ou setor pergunta antes, no padrã
 });
 
 test('UI-M5: a linha do checklist é clicável e os alvos de toque têm 44 px no celular',()=>{
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(detalhe,/className="flex items-center gap-2 linha-checklist"/);
  assert.match(detalhe,/<input id=\{`ck-\$\{c\.id\}`\} type="checkbox"/);
  assert.match(detalhe,/<label htmlFor=\{`ck-\$\{c\.id\}`\}[^\n]*\{c\.titulo\}/,'tocar no texto marca o item');

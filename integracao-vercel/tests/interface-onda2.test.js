@@ -69,7 +69,7 @@ test('UI-M8: Novo plano só grava ao salvar, e plano salvo pode ser excluído co
 });
 
 test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título da meta e Cancelar',()=>{
- const detalhe=trecho('function ModalDetalheMeta(','function CartaoMeta(');
+ const detalhe=declaracoes('ModalDetalheMeta.jsx','ModalDetalheMeta');
  assert.match(detalhe,/podeSolicitarConclusao\(m, usuario\) \? <button className="btn btn-primario" disabled=\{envio\.bloqueada\} onClick=\{concluir\}>Enviar para aprovação<\/button>/);
  assert.match(detalhe,/"Meta: conclusão solicitada", \{detalhe:m\.titulo\}, "Meta enviada para aprovação\."/,'o botão e a mensagem de retorno dizem a mesma coisa');
  assert.match(detalhe,/onClick=\{\(\) => concluir\(true\)\}>Enviar sem revisão<\/button>/);

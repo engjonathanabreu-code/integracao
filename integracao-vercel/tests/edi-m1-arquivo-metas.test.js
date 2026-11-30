@@ -79,9 +79,9 @@ test('EDI-M1: arquivar e restaurar passam pela fila como edição comum — sem 
 });
 
 test('EDI-M1: a tela arquiva com motivo, não remove a meta e filtra a visão única entregue às páginas',()=>{
- const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- assert.doesNotMatch(lerApp(),/d\.metas = d\.metas\.filter\(\(x\) => x\.id !== m\.id\)/,'a exclusão definitiva saiu da tela');
- assert.doesNotMatch(lerApp(),/Excluir esta meta\?/);
+ const app=lerApp();
+ assert.doesNotMatch(app,/d\.metas = d\.metas\.filter\(\(x\) => x\.id !== m\.id\)/,'a exclusão definitiva saiu da tela');
+ assert.doesNotMatch(app,/Excluir esta meta\?/);
  assert.match(app,/<ModalMotivo titulo="Arquivar esta meta\?"[^\n]*arquivarMeta\(d, m\.id, motivo, usuario\)[^\n]*registrarHistoricoMeta\(d, m, "Arquivada"/);
  assert.match(app,/db: visaoDasPaginas\(db\), usuario,/,'todas as páginas recebem a visão sem arquivadas');
  assert.match(fs.readFileSync(new URL('../src/visao-paginas.js',import.meta.url),'utf8'),/dadosVisiveis\(\{\.\.\.db,metas:metasAtivas\(db\.metas\.filter\(metaOperacional\)\)\}\)/);
