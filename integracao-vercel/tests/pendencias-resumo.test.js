@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resumoTiposPendencia, filtrarPendenciasPorTipo, TIPO_ALERTA_DADOS } from '../src/pendencias-resumo.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const grupos = [
   { p: { id: 'a' }, pend: [{ id: 'rg', label: 'RG do requerente' }, { id: 'rg2', label: 'RG do requerente' }, { id: 'cr', label: 'Certidão' }], alertas: [] },
@@ -29,7 +30,7 @@ test('VIZ-C6: tocar num tipo filtra os moradores; vazio mostra todos', () => {
 
 test('VIZ-C6: aba Pendências mostra o resumo clicável e mantém a exportação completa', () => {
   const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const aba = fonte.slice(fonte.indexOf('function TabPendencias('), fonte.indexOf('function PaginaImportar('));
+  const aba = declaracoes('App.jsx', 'TabPendencias');
   assert.match(aba, /role="group" aria-label="Resumo das pendências por tipo"/);
   assert.match(aba, /const tipoAtivo = tipos\.some\(\(t\) => t\.chave === tipoPend\) \? tipoPend : "";/);
   assert.match(aba, /\{listados\.map\(\(\{ p, pend, alertas \}\) =>/);
