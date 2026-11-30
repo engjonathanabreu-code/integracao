@@ -8,6 +8,7 @@ import {separarCriacoesPendentes,recuperarCorDeAgenda} from '../src/recuperacao-
 import {fixture,blank,id} from './fixture.js';
 import {projetar,copy,prepararEdicao} from '../src/dados-compartilhados.js';
 import {permissoes} from '../src/permissoes.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('remote baseline distinguishes pending creations from confirmed and legacy rows across modules',()=>{
  for(const collection of ['eventos','processos','planos','agendas','nucleos','conversas']){
@@ -41,8 +42,7 @@ test('calendar form changes the resource without requesting an administrative co
  base.erp_agendas=[{id:id(40),nome:'Sala',cor:'#888888'},{id:id(43),nome:'Carro',cor:'#777777'}];
  base.erp_eventos=[{id:id(41),titulo:'Reserva',descricao:'',cor:'#123456',agenda_id:id(40),inicio:'2026-10-29T09:00:00Z',fim:'2026-10-29T10:00:00Z',status:'ativo',publico:true,participantes:[id(1)],created_by:id(1)}];
  const state=projetar(base,blank()),db=copy(state.db);
- const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- const code=transformSync(app.slice(app.indexOf('function ModalEvento('),app.indexOf('function ModalEditarAgenda(')),{loader:'jsx'}).code;
+ const code=transformSync(declaracoes('App.jsx','ModalEvento'),{loader:'jsx'}).code;
  let form;
  const deps={React,permissoes,validarRegrasEvento,rotuloNucleo:(_db,n)=>n.nome,useState:init=>{form??=init();return [form,update=>{form=update(form);}];},useRef:()=>({current:false}),useEffect:()=>{},soData:v=>v.slice(0,10),hhmm:v=>v.slice(11,16),dataBR:v=>v,Modal:'section',Aviso:'aside',Tag:'span',AlertTriangle:'span'};
  const Modal=new Function(...Object.keys(deps),code+';return ModalEvento;')(...Object.values(deps));
