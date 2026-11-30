@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {podeAnalisarDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva} from '../src/metas-identidade.js';
+import {podeAnalisarDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva,arquivoDevolutivaAceito} from '../src/metas-identidade.js';
 import {registrarContrato,limparContratos} from '../src/permissoes-contrato.js';
 
 const pos={id:'erp_pos',erpRef:'pos',tipoERP:'Pós-protocolo',setor:'posprotocolo',ativo:true};
@@ -60,4 +60,18 @@ test('anexos validam total cumulativo, extensão, tipo e tamanho',()=>{
  assert.match(check([{...a,type:'text/html'}]),/PDF ou imagem/);
  assert.match(check([{...a,size:0}]),/ter conteúdo/);
  assert.match(check([{...a,size:30*1024*1024}]),/25 MB/);
+});
+
+test('COD-M11: formulário da meta, edição e análise usam a mesma regra de tipo',async()=>{
+ const ext=['.pdf','.jpg','.png'];
+ assert.equal(arquivoDevolutivaAceito({name:'Ofício.PDF',type:'application/pdf'},ext),true);
+ assert.equal(arquivoDevolutivaAceito({name:'foto.jpg',type:''},ext),true);
+ assert.equal(arquivoDevolutivaAceito({name:'planilha.xlsx',type:'application/vnd.ms-excel'},ext),false);
+ assert.equal(arquivoDevolutivaAceito({name:'falso.pdf',type:'text/html'},ext),false);
+ const {readFileSync}=await import('node:fs');
+ const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const campoMeta=app.slice(app.indexOf('<input id="mtda"'),app.indexOf('setArquivosDev(atuais =>'));
+ assert.match(campoMeta,/accept=\{EXTENSOES_ACEITAS\}/);assert.match(campoMeta,/validarLoteDevolutiva\(/);
+ const analise=app.slice(app.indexOf('const validarArquivos = (lista, juntos = [])'),app.indexOf('const rodarEtapa1 = async'));
+ assert.match(analise,/arquivoDevolutivaAceito\(/);
 });

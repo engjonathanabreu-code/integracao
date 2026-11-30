@@ -80,7 +80,7 @@ import {ConfigModeloOficio} from './GeradorOficio.jsx';
 import {SincronizadorPonto} from './use-ponto-local.js';
 import {tipoDistrato,validarDistrato,textoAcertoDistrato} from './distrato.js';
 import FolhaPonto, {BaterPonto,JornadaPonto} from './FolhaPonto.jsx';
-import {responsavelMeta,podeAnalisarDevolutiva,arquivosOriginaisDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva} from './metas-identidade.js';
+import {responsavelMeta,podeAnalisarDevolutiva,arquivosOriginaisDevolutiva,podeGerirDevolutivaPosProtocolo,podeAnexarDevolutivaPosProtocolo,comEdicaoDevolutiva,validarLoteDevolutiva,arquivoDevolutivaAceito} from './metas-identidade.js';
 import {Landmark} from 'lucide-react';
 import {SETORES, FUNCOES, SETOR_DA_ETAPA, permissoes, setorDoPerfilERP} from './permissoes.js';
 import DadosNUI from './DadosNUI.jsx';
@@ -8837,6 +8837,8 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
     if (arr.length > MAX_LOTE_DEVOLUTIVA) { setErro(`Envie no máximo ${MAX_LOTE_DEVOLUTIVA} arquivos por vez.`); return null; }
     const grande = arr.find((a) => a.size > MAX_ARQUIVO);
     if (grande) { setErro(`"${grande.name}" passa do tamanho permitido.`); return null; }
+    const outroTipo = arr.find((a) => !arquivoDevolutivaAceito(a, EXTENSOES_ACEITAS.split(",")));
+    if (outroTipo) { setErro(`"${outroTipo.name}" não é PDF nem imagem.`); return null; }
     // IA-M5: soma com o que vai junto na mesma análise (na etapa 2, a devolutiva original).
     const aviso = avisoTamanhoArquivosIA([...arr, ...juntos], { nativos: TIPOS_NATIVOS_IA, maxEnvio: MAX_ENVIO_IA });
     if (aviso?.bloqueia) { setErro(aviso.mensagem); return null; }
@@ -11204,10 +11206,11 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
             <div><label className="rot" htmlFor="mtdp">Prazo final</label><input id="mtdp" type="date" className={`inp${ev.prazoDev ? " erro" : ""}`} value={f.prazoDev} onBlur={() => tocar("prazoDev")} onChange={(e) => set("prazoDev", e.target.value)} />{ev.prazoDev && <div className="msg-erro" role="alert">{ev.prazoDev}</div>}</div>
           </div>
           <label className="rot" htmlFor="mtda" style={{ marginTop: 12 }}>Arquivos da devolutiva (até 5)</label>
-          <input id="mtda" type="file" multiple disabled={salvando} className="inp" onChange={(e) => {
+          <input id="mtda" type="file" multiple accept={EXTENSOES_ACEITAS} disabled={salvando} className="inp" onChange={(e) => {
             const novos = Array.from(e.target.files || []); e.target.value = "";
             if (novos.length + arquivosDev.length + (meta?.arquivos || []).length > 5) { setErroDev("Cada devolutiva permite até 5 arquivos. Remova um arquivo antes de adicionar outro."); return; }
-            if (novos.some(a => a.size > MAX_ARQUIVO)) { setErroDev("Cada arquivo pode ter até 25 MB."); return; }
+            const invalido = validarLoteDevolutiva(novos, arquivosDev.length + (meta?.arquivos || []).length, EXTENSOES_ACEITAS.split(","), MAX_ARQUIVO);
+            if (invalido) { setErroDev(invalido); return; }
             setErroDev(""); setArquivosDev(atuais => [...atuais, ...novos]);
           }} />
           {arquivosDev.map((a, i) => <div key={i} className="flex items-center gap-2" style={{marginTop:6}}><span style={{flex:1}}>{a.name}</span><button className="btn-icone" disabled={salvando} aria-label={`Remover ${a.name}`} onClick={() => {setArquivosDev(atual => atual.filter((_,j) => j !== i));setErroDev("");}}><Trash2 size={14} /></button></div>)}
