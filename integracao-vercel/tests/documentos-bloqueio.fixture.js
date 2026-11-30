@@ -8,12 +8,13 @@ import {documentoPorDeclarante,opcoesDeclaracao} from '../src/declarantes-comerc
 import {ENTRADA_PARCELADA,validarCondicoesVenda} from '../src/condicoes-venda.js';
 import * as bloqueio from '../src/documentos-bloqueio.js';
 import {flexionarGenero} from '../src/genero.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const ctx={flexionarGenero,preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUGE,cpfDispensado,documentoPorDeclarante,ENTRADA_PARCELADA,validarCondicoesVenda,...bloqueio,
  fmtCPF:x=>x,fmtCNPJ:x=>x,fmtCEP:x=>x,codigosUnidades:()=>['TESTE_0001']};
 vm.createContext(ctx);
 const fatia=(ini,fim)=>fonte.slice(fonte.indexOf(ini),fonte.indexOf(fim,fonte.indexOf(ini)));
-vm.runInContext(fatia('const DOCS_COMERCIAIS = [','// Itens do termo de compromisso')+fatia('function faltandoPara(','const paragrafo =')+fatia('function gerarQualificacao(','// Blocos de qualificação do processo')
+vm.runInContext(declaracoes('AbaComercialCliente.jsx','DOCS_COMERCIAIS','faltandoPara')+'\n'+fatia('function gerarQualificacao(','// Blocos de qualificação do processo')
  +';this.docs=DOCS_COMERCIAIS;this.faltando=faltandoPara;this.gerar=gerarQualificacao;',ctx);
 export const DOCS=Array.from(ctx.docs);
 export const qualificar=p=>{const q=ctx.gerar(p,'completa');return {texto:q.texto,faltas:Array.from(q.faltas)};};

@@ -10,11 +10,12 @@ import {reaisPorExtenso} from '../src/contrato-dados.js';
 import {textoAcertoDistrato} from '../src/distrato.js';
 import {ENTRADA_PARCELADA,descreverEntradaParcelada} from '../src/condicoes-venda.js';
 
+import {declaracoes,lerApp} from './helpers/fonte-src.mjs';
 const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const trecho=ini=>fonte.slice(fonte.indexOf(ini),fonte.indexOf('\n}',fonte.indexOf(ini))+2);
 const tela={parseNum,numeroDinheiro,reaisPorExtenso,textoPagamentoCondicoes,ENTRADA_PARCELADA,descreverEntradaParcelada,textoAcertoDistrato,dataBR:v=>v.split('-').reverse().join('/')};
 vm.createContext(tela);
-vm.runInContext(fonte.slice(fonte.indexOf('const reais = (v'),fonte.indexOf('function resumoCondicoes('))+trecho('function textoPagamento(')+';this.pagamento=textoPagamento;',tela);
+vm.runInContext(fonte.slice(fonte.indexOf('const reais = (v'),fonte.indexOf('function resumoCondicoes('))+declaracoes('AbaComercialCliente.jsx','porExtensoReais')+'\n'+trecho('function textoPagamento(')+';this.pagamento=textoPagamento;',tela);
 
 test('DOC-C5: quantidade de parcelas no feminino e no singular',()=>{
  for(const [n,e] of [[1,'uma'],[2,'duas'],[12,'doze'],[21,'vinte e uma'],[22,'vinte e duas'],[200,'duzentas'],[232,'duzentas e trinta e duas'],[999,'novecentas e noventa e nove']])assert.equal(numeroExtensoFeminino(n),e,String(n));
@@ -74,7 +75,6 @@ test('DOC-C7: distrato cita a data de assinatura informada e a empresa com CNPJ'
 // dadosDocumento real do App.jsx, com o restante da tela substituído por versões mínimas.
 import {temConjuge,ehPJ,preenchido,unidadesDe,codigoUnidade} from '../src/requisitos-moradores.js';
 import {flexionarGenero} from '../src/genero.js';
-import {lerApp} from './helpers/fonte-src.mjs';
 export function carregarDadosDocumento(extra={}){
  const ctx={flexionarGenero,temConjuge,ehPJ,preenchido,unidadesDe,parseNum,MESES:['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'],
   nucleoDe:()=>({codigo:'N1'}),nomeNucleo:n=>n.codigo,municipioDe:(db,id)=>(db.municipios||[]).find(m=>m.id===id),remessaDe:()=>null,condicoesDoCliente:()=>null,empresaDoMunicipio:()=>({}),
@@ -82,7 +82,7 @@ export function carregarDadosDocumento(extra={}){
   gerarQualificacao:()=>({texto:'Qualificação.'}),assinantesDocumento:()=>[],textoDevolucao:()=>'',textoCompromissos:()=>'',codigosUnidades:p=>unidadesDe(p).map((_,i)=>codigoUnidade(p,i)),
   reais:v=>'R$ '+v,tempoDesde:()=>'',textoPagamento:()=>'',...extra};
  vm.createContext(ctx);
- vm.runInContext(fonte.slice(fonte.indexOf('const enderecoLinha ='),fonte.indexOf('\n',fonte.indexOf('const enderecoLinha ='))+1)+trecho('function dadosDocumento(')+';this.dados=dadosDocumento;',ctx);
+ vm.runInContext(declaracoes('AbaComercialCliente.jsx','enderecoLinha','dadosDocumento')+';this.dados=dadosDocumento;',ctx);
  return ctx.dados;
 }
 export const morador=(extra={})=>({id:'p1',codigo:'TESTE_001',municipioId:'m1',requerente:{nome:'Titular Teste',cpf:'52998224725',estadoCivil:'Solteiro(a)'},conjuge:{nome:'Ex Cônjuge',cpf:'11144477735'},corequerentes:[],endereco:{logradouro:'Rua A',numero:'1'},enderecoImovel:{},imovel:{},social:{},...extra});
@@ -127,8 +127,8 @@ test('DOC-C8: documento gerado guarda código do conteúdo e versão do modelo',
  assert.equal(textoIdentificacao(a),`Código ${a.codigo}, modelo padrão (versão ${a.modelo.versao})`);
  assert.equal(textoIdentificacao({tipo:'contrato'}),'');
  // Os dois downloads de documento do cliente gravam a identificação no histórico.
- assert.equal((fonte.match(/const ident = await identificacaoDocumento\(/g)||[]).length,2);
- assert.equal((fonte.match(/\.\.\.ident \}\]/g)||[]).length,2);
+ assert.equal((lerApp().match(/const ident = await identificacaoDocumento\(/g)||[]).length,2);
+ assert.equal((lerApp().match(/\.\.\.ident \}\]/g)||[]).length,2);
 });
 
 test('DOC-C11: gênero pelo campo Sexo do cadastro; sem ele, o texto genérico',async()=>{
