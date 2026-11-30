@@ -157,6 +157,7 @@ import SuporteRemoto,{useAcessoSuporte} from './SuporteRemoto.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
+import {numeroRemessaEditavel,dadosRemessaAoSalvar,AVISO_NUMERO_REMESSA_TRAVADO} from './remessa-edicao.js';
 import {importarIntegrado, validarPacote} from './importar-integrado.js';
 import { useState, useEffect, useRef, Fragment, Component } from "react";
 import {
@@ -2561,7 +2562,8 @@ function ModalRemessa({ db, municipio, inicial, onSalvar, onFechar }) {
   const [numero, setNumero] = useState(String(inicial?.numero ?? (doMun.reduce((mx, r) => Math.max(mx, r.numero), 0) + 1)));
   const [titulo, setTitulo] = useState(inicial?.titulo || "");
   const n = parseInt(so(numero), 10);
-  const dup = doMun.find((r) => r.id !== inicial?.id && r.numero === n);
+  const numeroTravado = !numeroRemessaEditavel(inicial);
+  const dup = !numeroTravado && doMun.find((r) => r.id !== inicial?.id && r.numero === n);
   const erros = [];
   if (!(n > 0)) erros.push("Informe o número da remessa");
   if (dup) erros.push(`${nomeRemessa(db, dup)} já existe`);
@@ -2569,9 +2571,10 @@ function ModalRemessa({ db, municipio, inicial, onSalvar, onFechar }) {
     <Modal titulo={inicial ? "Editar remessa" : "Nova remessa"} onFechar={onFechar}
       rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} onClick={() => onSalvar({ numero: n, titulo: titulo.trim() })}>Salvar remessa</button></>}>
       <div className="fg" style={{ gridTemplateColumns: "1fr 2fr" }}>
-        <div><label className="rot" htmlFor="rnum">Número</label><input id="rnum" className="inp" inputMode="numeric" value={numero} onChange={(e) => setNumero(so(e.target.value).slice(0, 3))} /></div>
+        <div><label className="rot" htmlFor="rnum">Número</label><input id="rnum" className="inp" inputMode="numeric" value={numero} disabled={numeroTravado} aria-describedby={numeroTravado ? "rnum-ajuda" : undefined} onChange={(e) => setNumero(so(e.target.value).slice(0, 3))} /></div>
         <div><label className="rot" htmlFor="rtit">Título (opcional)</label><input id="rtit" className="inp" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ex.: Dalbérgia" /></div>
       </div>
+      {numeroTravado && <div id="rnum-ajuda" className="ajuda" style={{ marginTop: 10 }}>{AVISO_NUMERO_REMESSA_TRAVADO}</div>}
       {n > 0 && <div className="tag tag-neutra" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px" }}>Vai aparecer como {municipio.nome} {pad2(n)}{titulo.trim() ? `, ${titulo.trim()}` : ""}. Clientes: {municipio.prefixo || "MUN"}{pad2(n)}_001, {municipio.prefixo || "MUN"}{pad2(n)}_002…</div>}
       {erros.length > 0 && numero && <div className="msg-erro" style={{ marginTop: 10 }}>{erros.join(". ")}.</div>}
     </Modal>
@@ -3007,7 +3010,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     else { const m = { id: uid("m"), ...dados, origem: [], criado: new Date().toISOString() }; mutar((d) => { d.municipios.push(m); return d; }, "Município cadastrado", { municipioId: m.id, detalhe: `${m.nome}/${m.uf}` }); ir({ pag: "municipio", id: m.id }); }
     fechar(); setToast("Município salvo.");
   };
-  const salvarRemessa = (municipio, inicial) => (dados) => {
+  const salvarRemessa = (municipio, inicial) => (dadosTela) => {
+    const dados = dadosRemessaAoSalvar(inicial, dadosTela);
     const nome = `${municipio.nome} ${pad2(dados.numero)}`;
     if (inicial) mutar((d) => { Object.assign(d.remessas.find((r) => r.id === inicial.id), dados); return d; }, "Remessa alterada", { municipioId: municipio.id, remessaId: inicial.id, detalhe: nome });
     else { const r = { id: uid("r"), municipioId: municipio.id, ...dados, criada: new Date().toISOString().slice(0, 10), origem: [] }; mutar((d) => { d.remessas.push(r); return d; }, "Remessa cadastrada", { municipioId: municipio.id, remessaId: r.id, detalhe: nome }); }
