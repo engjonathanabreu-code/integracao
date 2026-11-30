@@ -770,7 +770,9 @@ export function recuperarCamposVazios(operations,after) {
 }
 export async function gravarOperacoes(operations,pedido,after) {
   operations=recuperarCamposVazios(operations,after);
-  if(!operations.length) return {aliases:{}};
+  // PEND-03: an empty batch is not a write. Answering {aliases:{}} here, without
+  // any request, gave the queue a receipt the server never issued.
+  if(!operations.length) throw Object.assign(new Error('Nenhuma operação para gravar. Nada foi enviado ao servidor.'),{code:'INTENCAO_SEM_OPERACOES'});
   const result = await requisicao('rpc/integracao_gravar',{method:'POST',body:JSON.stringify({operacoes:operations,pedido})});
   if (operations.some(op => ['fin_receb_clientes','integracao_moradores','integracao_municipios','integracao_remessas','integracao_nucleos','integracao_complementos'].includes(op.table))) invalidarIndiceClientes();
   if (operations.some(op => op.table==='erp_eventos' || String(op.action||'').startsWith('evento'))) despacharCalendario();
