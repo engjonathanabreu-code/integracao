@@ -9,7 +9,7 @@ import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPrepar
 const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=5,JANELA_ERRO_SERVIDOR_REPETIDO_MS=600000;
 import {remapearIdentidades} from './aliases-tipados.js';
 import {VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
-import {validarReciboOperacoes} from './recibo-operacoes.js';
+import {validarReciboOperacoes,reciboSemGravacao} from './recibo-operacoes.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
@@ -510,6 +510,22 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    item.estado='dispensado';item.decisao={tipo:'manter_remoto',em:agora()};await requisicao(s.intencoes.put(item));return item;
   });
  }
+ // PEND-03: closes an entry whose local receipt was fabricated for an empty
+ // batch that never reached the server (reciboSemGravacao). `ausencia` is the
+ // answer of the request lookup for this same account: only its explicit JSON
+ // null proves nothing was written under this request. Nothing is sent and
+ // nothing is erased (original, local receipt and last error stay stored); the
+ // entry is dispensed, never marked confirmed. Idempotent.
+ async function dispensarReciboSemGravacao(conta,id,ausencia){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
+   if(ausencia!==null||!reciboSemGravacao(item)||item.leaseAte>tempo)return null;
+   item.decisao={tipo:'recibo_sem_gravacao',em:tempo,estadoAnterior:item.estado};
+   item.estado='dispensado';item.atualizadoEm=tempo;
+   await requisicao(s.intencoes.put(item));return item;
+  });
+ }
  async function preservarLegado(conta,texto){
   contaValida(conta);if(typeof texto!=='string')throw erro('Rascunho original inválido.','LEGADO_INVALIDO');
   const checksum=await checksumIntencao(texto);
@@ -543,7 +559,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

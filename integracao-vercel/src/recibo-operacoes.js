@@ -17,3 +17,13 @@ export function validarReciboOperacoes(recibo,operacoes,pedido){
  }
  return true;
 }
+// PEND-03: until 23/11 the queue fixed an empty batch and "sent" it; the write
+// adapter answered {aliases:{}} without any request. Such an entry holds a
+// local receipt no server issued: nothing to read back and nothing to resend.
+// This only names the candidate; closing it needs the request lookup's
+// explicit JSON null (dispensarReciboSemGravacao in fila-intencoes.js).
+// A request that carries a file is left out: its bytes may still need an
+// upload, so it stays visible in review instead of being closed here.
+const vazio=v=>Object.keys(v||{}).length===0;
+export const reciboSemGravacao=i=>i?.estado==='confirmado_aguardando_leitura'&&Array.isArray(i.payload)&&i.payload.length===0&&
+ objeto(i.recibo)&&!Object.hasOwn(i.recibo,'protocoloRecibo')&&vazio(i.original?.intencao?.arquivos)&&vazio(i.preparado?.sent);

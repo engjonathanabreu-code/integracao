@@ -24,6 +24,12 @@ O overlay mostra valores remotos nos campos conflitantes, preservando alteraçõ
 
 O reconhecimento ou descarte explícito consome somente a mesma versão do arquivo na fila auxiliar. Versões posteriores são preservadas. O cache não associa bytes antigos a um caminho remoto diferente. Se essa atualização local falhar após a decisão durável, a próxima abertura/retomada completa a reconciliação da mesma versão, sem reenvio.
 
+## Recibo local sem gravação (PEND-03, 30/11/2026)
+
+Até 23/11 um lote vazio podia ser "enviado": `gravarOperacoes` respondia `{aliases:{}}` sem chamar o servidor e a fila guardava isso como recibo. O item ficava em `confirmado_aguardando_leitura` para sempre. Hoje `gravarOperacoes` recusa lote vazio (`INTENCAO_SEM_OPERACOES`).
+
+Para os itens antigos, a cada abertura o diário consulta o pedido (`integracao_consultar_pedido`) de quem tem payload vazio, recibo sem `protocoloRecibo` e nenhum arquivo (`reciboSemGravacao`, em `src/recibo-operacoes.js`). Só o `null` explícito encerra o item, como `dispensado` com `decisao.tipo = 'recibo_sem_gravacao'`: nada é enviado e o original, o recibo local e o último erro continuam guardados. Recibo encontrado, consulta recusada ou falta de resposta não alteram o item; só a falta de resposta é perguntada de novo, no máximo a cada 2 minutos. Intenção com arquivo fica fora e continua em revisão.
+
 ## Validação
 
 Executar `npm test`, `npm run build` e `npm run test:browser` contra o commit final. A suíte de navegador bloqueia rede externa e usa fixtures locais. Os testes específicos cobrem isolamento de arquivos, intenções antigas, escopo e checksum, reload, substituição, recibo divergente, prévia obsoleta, quota, sessão e preservação de versão posterior.
