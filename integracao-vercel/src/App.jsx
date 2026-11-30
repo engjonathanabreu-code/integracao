@@ -434,7 +434,7 @@ function requisitosPadraoNucleo(db, n, etapaId) {
   if (k >= 0 && k <= 3) {
     const pg = progressoNucleo(db, n, k);
     const nomes = ["Mobilização, contrato e análise documental", "Topografia", "Projeto", "Prefeitura"];
-    auto("moradores", `${nomes[k]} concluído em todos os moradores ativos`, pg.ativos > 0 && pg.prontos === pg.ativos, pg.ativos ? `${pg.prontos} de ${pg.ativos} moradores ativos prontos. Inativos, cancelados e banidos não contam.` : "Nenhum morador ativo no núcleo");
+    auto("moradores", `${nomes[k]} concluído em todos os clientes ativos`, pg.ativos > 0 && pg.prontos === pg.ativos, pg.ativos ? `${pg.prontos} de ${pg.ativos} clientes ativos prontos. Inativos, cancelados e banidos não contam.` : "Nenhum cliente ativo no núcleo");
   }
   switch (etapaId) {
     case "documental":
@@ -1712,7 +1712,7 @@ function Migalhas({ itens, ir }) {
   );
 }
 function BarraEtapas({ cont, ativos }) {
-  if (!ativos) return <span className="ajuda" style={{ margin: 0 }}>Sem moradores</span>;
+  if (!ativos) return <span className="ajuda" style={{ margin: 0 }}>Sem clientes</span>;
   return (
     <div className="barra-etapas" role="img" aria-label={cont.map((n, i) => (n ? `${i < TOTAL ? ETAPAS[i].nome : "Unidade pronta"}: ${n}` : null)).filter(Boolean).join(", ")} title={cont.map((n, i) => `${i < TOTAL ? ETAPAS[i].nome : "Unidade pronta"}: ${n}`).join("\n")}>
       {cont.map((n, i) => (n ? <span key={i} style={{ flex: `${n} 1 0`, background: COR_ETAPA[i] }} /> : null))}
@@ -1829,7 +1829,7 @@ function ModalNucleo({ db, municipio, inicial, remessaPadrao, perm, onSalvar, on
             <option value="">Sem remessa (fica direto no município)</option>
             {remessas.map((r) => <option key={r.id} value={r.id}>{nomeRemessa(db, r)}{r.titulo ? `, ${r.titulo}` : ""}</option>)}
           </select>
-          {moradores > 0 && <div className="ajuda">Remessa travada: o núcleo tem {moradores} {moradores === 1 ? "morador" : "moradores"}.</div>}
+          {moradores > 0 && <div className="ajuda">Remessa travada: o núcleo tem {moradores} {moradores === 1 ? "cliente" : "clientes"}.</div>}
         </div>
         <div><label className="rot" htmlFor="ncod">Código</label><input id="ncod" className="inp" value={codigo} disabled={disEstr} onChange={(e) => setCodigo(e.target.value)} /></div>
         <div><label className="rot" htmlFor="nnome">Nome (opcional)</label><input id="nnome" className="inp" value={nome} disabled={disEstr} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Ponto Chic" /></div>
@@ -1971,7 +1971,7 @@ function PendenciasMunicipio({municipio,carregarMunicipio,db,carregado,servidor}
   return <div className="municipio-pendencias" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
     <button className="btn btn-sm" disabled={carregando} onClick={carregar}>{carregando?'Carregando pendências…':resumo||servidor?'Atualizar pendências do município':'Carregar pendências do município'}</button>
     {erro&&<p role="alert" className="msg-erro">{erro}</p>}
-    {(resumo||servidor)&&(()=>{const r=resumo||servidor;return <div role="status"><p>{r.comPend} de {r.ativos} moradores com pendências</p><BarraEtapas cont={r.cont} ativos={r.ativos}/></div>;})()}
+    {(resumo||servidor)&&(()=>{const r=resumo||servidor;return <div role="status"><p>{r.comPend} de {r.ativos} clientes com pendências</p><BarraEtapas cont={r.cont} ativos={r.ativos}/></div>;})()}
   </div>;
 }
 
@@ -1994,7 +1994,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
   return (
     <div className="contem">
       <div className="cabeca">
-        <div><h1>Clientes</h1><p>{db.municipios.length} municípios, {tot.nucleos} núcleos e {tot.moradores} moradores ativos. Abra um município para ver remessas, núcleos e moradores.</p></div>
+        <div><h1>Clientes</h1><p>{db.municipios.length} municípios, {tot.nucleos} núcleos e {tot.moradores} clientes ativos. Abra um município para ver remessas, núcleos e clientes.</p></div>
         <div className="flex flex-wrap gap-2">
           <BotaoArquivo colecao="municipios" />
           {cad.perm.estrutura && <button className="btn btn-primario" onClick={() => cad.abrir({ tipo: "municipio" })}><Plus size={16} />Novo município</button>}
@@ -2038,7 +2038,7 @@ function PaginaMunicipios({ db, usuario, ir, mutar, setToast, carregarMunicipio,
       </div>
       <div className="card rolagem">
         <table className="tab">
-          <thead><tr>{ordem.cabecalho("nome", "Município")}{ordem.cabecalho("remessas", "Remessas")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Moradores")}<th>Detalhes</th>{ordem.cabecalho("ultima", "Última movimentação")}<th>PRF</th><th><span className="sr-only">Ações</span></th></tr></thead>
+          <thead><tr>{ordem.cabecalho("nome", "Município")}{ordem.cabecalho("remessas", "Remessas")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Clientes")}<th>Detalhes</th>{ordem.cabecalho("ultima", "Última movimentação")}<th>PRF</th><th><span className="sr-only">Ações</span></th></tr></thead>
 
           <tbody>
             {ordem.ordenar(linhas, { nome:x=>x.m.nome, remessas:x=>x.remessas, nucleos:x=>x.nucleos, moradores:x=>x.ativos, pendencias:x=>x.ativos ? x.comPend : null, andamento:x=>x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null, ultima:x=>x.ultima?.data }).map(({ m, remessas, nucleos, ativos, comPend, cont, ultima }) => (
@@ -2091,7 +2091,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
       <div className="cabeca">
         <div>
           <h1>{m.nome}<span style={{ color: "var(--muted)", fontWeight: 600 }}>/{m.uf}</span></h1>
-          <p>{remessas.length} {remessas.length === 1 ? "remessa" : "remessas"}, {qtdNucleos} {qtdNucleos === 1 ? "núcleo" : "núcleos"}, {rs.ativos} {rs.ativos === 1 ? "morador ativo" : "moradores ativos"}{m.prefixo ? `. Prefixo ${m.prefixo}` : ""}</p>
+          <p>{remessas.length} {remessas.length === 1 ? "remessa" : "remessas"}, {qtdNucleos} {qtdNucleos === 1 ? "núcleo" : "núcleos"}, {rs.ativos} {rs.ativos === 1 ? "cliente ativo" : "clientes ativos"}{m.prefixo ? `. Prefixo ${m.prefixo}` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={`btn btn-sm${aba === "regras" ? " btn-primario" : ""}`} onClick={() => setAba(aba === "regras" ? "conteudo" : "regras")}><ClipboardList size={14} />Regras{temAjusteAlgum ? " (específicas)" : ""}</button>
@@ -2107,12 +2107,12 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
       {aba === "regras" && <AbaRegrasMunicipio db={db} municipio={m} usuario={usuario} mutar={mutar} setToast={setToast} />}
       <div className="flex flex-col gap-3" style={{ display: aba === "regras" ? "none" : undefined }}>
         <BuscaClientes key={m.id} db={db} municipioId={m.id} abrirCliente={abrirCliente} demo={AMBIENTE.DEMO} />
-        {!remessas.length && <Aviso tipo="info">{m.nome} ainda não tem remessa. Os núcleos aparecem direto aqui. Crie uma remessa para cadastrar moradores.</Aviso>}
+        {!remessas.length && <Aviso tipo="info">{m.nome} ainda não tem remessa. Os núcleos aparecem direto aqui. Crie uma remessa para cadastrar clientes.</Aviso>}
         {remessas.length > 0 && (
           <Secao titulo="Remessas" acao={<BotaoArquivo municipioId={m.id} />}>
             <div className="rolagem" style={{ margin: "-4px -18px -18px" }}>
               <table className="tab">
-                <thead><tr>{ordem.cabecalho("nome", "Remessa")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Moradores")}<th>Detalhes</th>{ordem.cabecalho("criada", "Criada em")}<th><span className="sr-only">Ações</span></th></tr></thead>
+                <thead><tr>{ordem.cabecalho("nome", "Remessa")}{ordem.cabecalho("nucleos", "Núcleos")}{ordem.cabecalho("moradores", "Clientes")}<th>Detalhes</th>{ordem.cabecalho("criada", "Criada em")}<th><span className="sr-only">Ações</span></th></tr></thead>
                 <tbody>
                   {ordem.ordenar(remessas, { nome:r=>nomeRemessa(db,r), nucleos:r=>db.nucleos.filter(n=>n.remessaId === r.id).length, moradores:r=>resumoRemessas.get(r.id).ativos, semNucleo:r=>db.processos.filter(p=>p.remessaId === r.id && ativo(p) && !p.nucleoId).length, pendencias:r=>resumoRemessas.get(r.id).ativos ? resumoRemessas.get(r.id).comPend : null, andamento:r=>{ const x=resumoRemessas.get(r.id);return x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null; }, criada:r=>r.criada }).map((r) => {
                     const ps = db.processos.filter((p) => p.remessaId === r.id);
@@ -2124,7 +2124,7 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
                         <td>{db.nucleos.filter((n) => n.remessaId === r.id).length}</td>
                         <td><strong style={{ fontWeight: 650 }}>{x.ativos}</strong></td>
 
-                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : (() => { const rs = resumoServidor({ municipioId: m.id, remessaId: r.id }); return rs ? <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} moradores com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div> : "Abra Núcleos para ver pendências e etapas"; })()}</td>
+                        <td>{recorteCarregado(ativosRemessa.get(r.id), x.ativos) ? (() => { const rs = resumoMoradores(db, ps); return <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} clientes com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div>; })() : (() => { const rs = resumoServidor({ municipioId: m.id, remessaId: r.id }); return rs ? <div role="status"><p style={{ margin: 0 }}>{rs.comPend} de {rs.ativos} clientes com pendências</p><BarraEtapas cont={rs.cont} ativos={rs.ativos} /></div> : "Abra Núcleos para ver pendências e etapas"; })()}</td>
                         <td>{dataBR(r.criada)}</td>
                         <td onClick={(e) => e.stopPropagation()} style={{ textAlign: "right", whiteSpace: "nowrap" }}>{perm.editarEstrutura && <button className="btn-icone" onClick={() => cad.abrir({ tipo: "remessa", municipio: m, inicial: r })} aria-label={`Editar ${nomeRemessa(db, r)}`}><Pencil size={14} /></button>}<BotaoArquivar colecao="remessas" registro={r} /></td>
                       </tr>
@@ -2139,8 +2139,8 @@ function PaginaMunicipio({ db, usuario, municipioId, ir, mutar, setToast, abrirC
         {semRemessa.length > 0 && (
           <div>
             <h3 style={{ margin: "8px 0 4px", fontSize: 17 }}>{remessas.length ? "Núcleos sem remessa" : "Núcleos"}</h3>
-            <p className="ajuda" style={{ margin: "0 0 10px" }}>{remessas.length ? "Núcleos importados ou criados sem remessa. Coloque-os em uma remessa para cadastrar moradores." : "Núcleos importados ou criados direto no município."}</p>
-            <div className="flex flex-col gap-2">{semRemessa.map(n=><div className="card flex flex-wrap items-center gap-2" style={{padding:12}} key={n.id}><button className="btn" onClick={()=>ir({pag:"nucleo",id:n.id})}>{nomeNucleo(n)}<ChevronRight size={15}/></button><span className="ajuda">Abra o núcleo para consultar moradores e pendências.</span>{perm.editarEstrutura&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"nucleo",municipio:m,inicial:n})}><Pencil size={14}/>Editar</button>}{perm.estrutura&&remessas.length>0&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"vincular",nucleo:n})}>Vincular remessa</button>}<BotaoArquivar colecao="nucleos" registro={n}/></div>)}</div>
+            <p className="ajuda" style={{ margin: "0 0 10px" }}>{remessas.length ? "Núcleos importados ou criados sem remessa. Coloque-os em uma remessa para cadastrar clientes." : "Núcleos importados ou criados direto no município."}</p>
+            <div className="flex flex-col gap-2">{semRemessa.map(n=><div className="card flex flex-wrap items-center gap-2" style={{padding:12}} key={n.id}><button className="btn" onClick={()=>ir({pag:"nucleo",id:n.id})}>{nomeNucleo(n)}<ChevronRight size={15}/></button><span className="ajuda">Abra o núcleo para consultar clientes e pendências.</span>{perm.editarEstrutura&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"nucleo",municipio:m,inicial:n})}><Pencil size={14}/>Editar</button>}{perm.estrutura&&remessas.length>0&&<button className="btn btn-sm" onClick={()=>cad.abrir({tipo:"vincular",nucleo:n})}>Vincular remessa</button>}<BotaoArquivar colecao="nucleos" registro={n}/></div>)}</div>
           </div>
         )}
         {!remessas.length && !semRemessa.length && <p style={{ color: "var(--muted)" }}>Nada cadastrado ainda neste município.</p>}
@@ -2162,7 +2162,7 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
   const semNuc = at.filter((p) => !p.nucleoId).length;
   const x = resumoMoradores(db, ps);
   const livres = db.nucleos.filter((n) => n.municipioId === m.id && !n.remessaId);
-  const ABAS = [["nucleos", "Núcleos"], ["moradores", "Todos os moradores"], ["quadro", "Quadro de etapas"], ["pendencias", "Pendências"], ["historico", "Histórico"]];
+  const ABAS = [["nucleos", "Núcleos"], ["moradores", "Todos os clientes"], ["quadro", "Quadro de etapas"], ["pendencias", "Pendências"], ["historico", "Histórico"]];
   const setAba = (a) => ir({ pag: "remessa", id: r.id, aba: a });
   return (
     <div className="contem">
@@ -2170,7 +2170,7 @@ function PaginaRemessa({ db, usuario, remessaId, aba, ir, mutar, setToast }) {
       <div className="cabeca">
         <div>
           <h1>{nomeRemessa(db, r)}{r.titulo ? <span style={{ color: "var(--muted)", fontWeight: 600 }}>, {r.titulo}</span> : null}</h1>
-          <p>{nucleos.length} {nucleos.length === 1 ? "núcleo" : "núcleos"}, {x.ativos} moradores ativos, {x.comPend} com pendência{semNuc ? `, ${semNuc} sem núcleo` : ""}</p>
+          <p>{nucleos.length} {nucleos.length === 1 ? "núcleo" : "núcleos"}, {x.ativos} clientes ativos, {x.comPend} com pendência{semNuc ? `, ${semNuc} sem núcleo` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <BotaoArquivo remessaId={r.id} />
@@ -2203,7 +2203,7 @@ function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
   const listados = filtrarPendenciasPorTipo(grupos, tipoAtivo);
   const exportar = async () => {
     try { await exigirAcao("clientes","exportar"); if(log?.nucleoId)await exigirAcao("nucleos","exportar"); if(log?.remessaId)await exigirAcao("remessas","exportar"); }catch(e){setToast(e.message);return;}
-    const linhas = [["Código", "Morador", "Núcleo", "Etapa", "Tipo", "Pendência", "Detalhe"]];
+    const linhas = [["Código", "Cliente", "Núcleo", "Etapa", "Tipo", "Pendência", "Detalhe"]];
     grupos.forEach(({ p, pend, alertas }) => {
       const et = ETAPAS[p.etapa]?.nome || "Concluído";
       const nuc = nucleoDe(db, p.nucleoId)?.codigo || "Sem núcleo";
@@ -2215,13 +2215,13 @@ function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
     setToast("Planilha de pendências gerada.");
   };
   return (
-    <Secao titulo="O que falta para cada morador" nota="Lista gerada pelas regras de cada etapa. Some sozinha quando o requisito é cumprido." acao={<button className="btn btn-sm" onClick={exportar} disabled={!grupos.length || !acaoPermitida(usuario,"clientes","exportar") || (log?.nucleoId && !acaoPermitida(usuario,"nucleos","exportar")) || (log?.remessaId && !acaoPermitida(usuario,"remessas","exportar"))}><Download size={14} />Exportar planilha</button>}>
+    <Secao titulo="O que falta para cada cliente" nota="Lista gerada pelas regras de cada etapa. Some sozinha quando o requisito é cumprido." acao={<button className="btn btn-sm" onClick={exportar} disabled={!grupos.length || !acaoPermitida(usuario,"clientes","exportar") || (log?.nucleoId && !acaoPermitida(usuario,"nucleos","exportar")) || (log?.remessaId && !acaoPermitida(usuario,"remessas","exportar"))}><Download size={14} />Exportar planilha</button>}>
       {!grupos.length && <p style={{ margin: 0, color: "var(--muted)" }}>Nenhuma pendência aqui.</p>}
       {grupos.length > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label="Resumo das pendências por tipo" style={{ marginBottom: 10 }}>
-        <button type="button" className={`btn btn-sm${!tipoAtivo ? " btn-primario" : ""}`} aria-pressed={!tipoAtivo} onClick={() => setTipoPend("")}>Todos os moradores ({grupos.length})</button>
+        <button type="button" className={`btn btn-sm${!tipoAtivo ? " btn-primario" : ""}`} aria-pressed={!tipoAtivo} onClick={() => setTipoPend("")}>Todos os clientes ({grupos.length})</button>
         {tipos.map((t) => <button key={t.chave} type="button" className={`btn btn-sm${tipoAtivo === t.chave ? " btn-primario" : ""}`} aria-pressed={tipoAtivo === t.chave} onClick={() => setTipoPend(tipoAtivo === t.chave ? "" : t.chave)}>{t.rotulo} ({t.qtd})</button>)}
       </div>}
-      {tipoAtivo && <p className="ajuda" role="status" style={{ margin: "0 0 6px" }}>{listados.length} morador(es) com esta pendência. A planilha exportada continua com todas as pendências.</p>}
+      {tipoAtivo && <p className="ajuda" role="status" style={{ margin: "0 0 6px" }}>{listados.length} cliente(s) com esta pendência. A planilha exportada continua com todas as pendências.</p>}
       {listados.map(({ p, pend, alertas }) => (
         <div key={p.id} style={{ padding: "12px 0", borderTop: "1px solid var(--line2)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2334,7 +2334,7 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
   return (
     <div className="card rolagem">
       <table className="tab">
-        <thead><tr>{ordem.cabecalho("codigo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa do núcleo")}{ordem.cabecalho("moradores", "Moradores")}{ordem.cabecalho("pendencias", "Com pendência")}{ordem.cabecalho("teto", "Teto REURB-S")}{ordem.cabecalho("andamento", "Andamento das unidades")}{ordem.cabecalho("origem", "Origem")}<th><span className="sr-only">Ações</span></th></tr></thead>
+        <thead><tr>{ordem.cabecalho("codigo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa do núcleo")}{ordem.cabecalho("moradores", "Clientes")}{ordem.cabecalho("pendencias", "Com pendência")}{ordem.cabecalho("teto", "Teto REURB-S")}{ordem.cabecalho("andamento", "Andamento das unidades")}{ordem.cabecalho("origem", "Origem")}<th><span className="sr-only">Ações</span></th></tr></thead>
         <tbody>
           {ordem.ordenar(nucleos, { codigo:n=>n.codigo, etapa:n=>n.etapa, moradores:n=>resumos.get(n.id).ativos, pendencias:n=>resumos.get(n.id).ativos ? resumos.get(n.id).comPend : null, teto:n=>criterioNucleo(n, db).teto, andamento:n=>{const x=resumos.get(n.id);return x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null;}, origem:n=>(n.origem || []).join(", ") }).map((n) => {
             const rs = resumos.get(n.id);
@@ -2360,7 +2360,7 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
           })}
           {semNucleo && semNucleo.qtd > 0 && (
             <tr className="clic" tabIndex={0} onClick={semNucleo.abrir} onKeyDown={(e) => { if (e.key === "Enter") semNucleo.abrir(); }} style={{ background: "var(--warning-bg)" }}>
-              <td><strong style={{ color: "var(--warning)" }}>Sem núcleo</strong><div className="ajuda" style={{ margin: 0 }}>Moradores ainda não vinculados</div></td>
+              <td><strong style={{ color: "var(--warning)" }}>Sem núcleo</strong><div className="ajuda" style={{ margin: 0 }}>Clientes ainda não vinculados</div></td>
               <td>—</td>
               <td><strong style={{ fontWeight: 650 }}>{semNucleo.qtd}</strong></td>
               <td colSpan={5} className="ajuda">Não passam do Documental até terem núcleo.</td>
@@ -2467,7 +2467,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
   return (
     <>
       <div className="flex flex-wrap gap-2" style={{ marginBottom: 12 }}>
-        <input className="inp" style={{ maxWidth: 300 }} placeholder="Buscar por código, nome ou CPF" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar morador" />
+        <input className="inp" style={{ maxWidth: 300 }} placeholder="Buscar por código, nome ou CPF" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar cliente" />
         <select className="inp" style={{ maxWidth: 220 }} value={etapa} onChange={(e) => setEtapa(e.target.value)} aria-label="Filtrar por etapa">
           <option value="">Todas as etapas</option>
           {ETAPAS.map((e, i) => <option key={e.id} value={String(i)}>{e.nome}</option>)}
@@ -2484,7 +2484,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
       </div>}
       <div className="card rolagem">
         <table className="tab">
-          <thead><tr>{podeMover && <th style={{ width: 36 }}><input type="checkbox" aria-label="Selecionar os moradores desta página" checked={paginaToda} onChange={(e) => alternarSelecao(ordenada.map((p) => p.id), e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></th>}{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Morador")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
+          <thead><tr>{podeMover && <th style={{ width: 36 }}><input type="checkbox" aria-label="Selecionar os clientes desta página" checked={paginaToda} onChange={(e) => alternarSelecao(ordenada.map((p) => p.id), e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></th>}{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Cliente")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>
             {ordenada.map((p) => {
               const pend = pendencias(db, p);
@@ -2494,7 +2494,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
               const n = nucleoDe(db, p.nucleoId);
               return (
                 <tr key={p.id} className="clic" tabIndex={0} onClick={() => abrir(p)} onKeyDown={(e) => { if (e.key === "Enter") abrir(p); }} style={!ativo(p) ? { opacity: 0.7 } : undefined}>
-                  {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "morador sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
+                  {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "cliente sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
                   <td style={{ whiteSpace: "nowrap" }}><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong>{unidadesDe(p).length > 1 && <div className="ajuda" style={{ margin: 0 }}>{unidadesDe(p).length} unidades</div>}</td>
                   <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente?.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge?.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
                     <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
@@ -2511,11 +2511,11 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
                 </tr>
               );
             })}
-            {!lista.length && <tr><td colSpan={(mostrarNucleo ? 7 : 6) + (podeMover ? 1 : 0)} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum morador com esses filtros." : "Nenhum morador cadastrado aqui ainda."}</td></tr>}
+            {!lista.length && <tr><td colSpan={(mostrarNucleo ? 7 : 6) + (podeMover ? 1 : 0)} style={{ color: "var(--muted)" }}>{ps.length ? "Nenhum cliente com esses filtros." : "Nenhum cliente cadastrado aqui ainda."}</td></tr>}
           </tbody>
         </table>
       </div>
-      {faixa.paginas > 1 && <nav className="metas-paginacao" aria-label="Páginas de moradores">
+      {faixa.paginas > 1 && <nav className="metas-paginacao" aria-label="Páginas de clientes">
         <span className="ajuda" aria-live="polite">{textoDaFaixa(faixa)}</span>
         <button className="btn btn-sm" disabled={faixa.atual === 0} onClick={() => setPagina(faixa.atual - 1)}><ChevronLeft size={16} />Anterior</button>
         <button className="btn btn-sm" disabled={faixa.atual === faixa.paginas - 1} onClick={() => setPagina(faixa.atual + 1)}>Próxima<ChevronRight size={16} /></button>
@@ -2552,7 +2552,7 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
               );
             })}
             {restantes > 0 && <button type="button" className="btn btn-sm" style={{ marginTop: 8, width: "100%" }} onClick={() => setMostrados((x) => ({ ...x, [c.i]: proximoLoteQuadro(x[c.i]) }))}>Ver mais {Math.min(restantes, LOTE_QUADRO_ETAPAS)} (faltam {restantes})</button>}
-            {!itens.length && <div style={{ fontSize: 13, color: "var(--muted)", padding: "12px 2px 4px" }}>Nenhum morador</div>}
+            {!itens.length && <div style={{ fontSize: 13, color: "var(--muted)", padding: "12px 2px 4px" }}>Nenhum cliente</div>}
                     <div style={{ marginTop: "auto", paddingTop: 12 }}><BotaoArquivo colecao="processos" remessaId={remessaId} nucleoId={nucleoId} etapaCliente={c.i} /></div>
           </div>
         );
@@ -2859,7 +2859,7 @@ function PaginaCampo({ db, usuario, nucleoId, processoId, ir, mutar, setToast, o
           {ps.map((x) => <option key={x.id} value={x.id}>{x.codigo} {x.requerente.nome}{campoCompleto(db, x) ? " (completo)" : ""}</option>)}
         </select>
       </div>
-      {!ps.length ? <Aviso>Nenhum morador ativo neste núcleo.</Aviso> : (
+      {!ps.length ? <Aviso>Nenhum cliente ativo neste núcleo.</Aviso> : (
         <div className="layout-campo">
           <aside className="card lista-unidades" aria-label="Unidades do núcleo">
             {ps.map((x) => {
@@ -2949,7 +2949,7 @@ function PaginaPRF({ db, usuario, nucleoId, ir, mutar, setToast, onArquivoAgente
           <h1>{documentoCompleto ? "PRF completo" : "Prévia do PRF"}, {nomeNucleo(n)}</h1>
           <p>O sistema encontra os espaços em branco do modelo e coloca cada dado do cadastro no lugar certo. Revise a correspondência antes de baixar.</p>
         </div>
-        <span className="flex flex-wrap gap-2">{modeloProprio && <Tag tipo="ok"><Building2 size={12} />Modelo deste município</Tag>}<Tag tipo={documentoCompleto ? "ok" : "pend"}>{documentoCompleto ? <Check size={12} /> : null}{pronto.prontos} de {pronto.ativos} moradores na etapa Projeto</Tag></span>
+        <span className="flex flex-wrap gap-2">{modeloProprio && <Tag tipo="ok"><Building2 size={12} />Modelo deste município</Tag>}<Tag tipo={documentoCompleto ? "ok" : "pend"}>{documentoCompleto ? <Check size={12} /> : null}{pronto.prontos} de {pronto.ativos} clientes na etapa Projeto</Tag></span>
       </div>
       {perm.prf&&<AjustesPRFTeste usuario={usuario} nucleo={n} dados={dados} modelo={modelo} pedidoInicial={pedidoAgente} chamarIA={chamarIA} aplicar={(html,nome)=>{setModelo(html);setNomeModelo(nome);const ajustado=prepararModeloPRF(html,dados);setMapaSalvo({modelo:ajustado.html,valores:mapearPorPalavras(ajustado.html?encontrarLacunas(ajustado.html):[])});setOrigemMapa('agente pessoal / dados oficiais');mutar(d=>d,'PRF personalizado preparado',log);}}/>}
       <Secao titulo="Dados que faltam antes de gerar">
@@ -2958,8 +2958,8 @@ function PaginaPRF({ db, usuario, nucleoId, ir, mutar, setToast, onArquivoAgente
       </Secao>
       <div style={{ marginBottom: 14 }}>
         {pronto.completo
-          ? <Aviso tipo="info">Todos os moradores ativos chegaram à etapa Projeto e os memoriais estão preenchidos: dá para gerar o PRF completo do núcleo.</Aviso>
-          : <Aviso>Ainda dá para gerar uma prévia, mas o PRF completo precisa de: {[pronto.faltando.length && `${pronto.faltando.length} morador(es) chegando à etapa Projeto (${pronto.faltando.slice(0, 3).map((p) => p.codigo).join(", ")}${pronto.faltando.length > 3 ? " e outros" : ""})`, pronto.semMemorial.length && `memorial de ${pronto.semMemorial.slice(0, 3).join(", ")}${pronto.semMemorial.length > 3 ? " e outras unidades" : ""}`, !pronto.memorialNucleo && "memorial descritivo do núcleo"].filter(Boolean).join("; ")}.</Aviso>}
+          ? <Aviso tipo="info">Todos os clientes ativos chegaram à etapa Projeto e os memoriais estão preenchidos: dá para gerar o PRF completo do núcleo.</Aviso>
+          : <Aviso>Ainda dá para gerar uma prévia, mas o PRF completo precisa de: {[pronto.faltando.length && `${pronto.faltando.length} cliente(s) chegando à etapa Projeto (${pronto.faltando.slice(0, 3).map((p) => p.codigo).join(", ")}${pronto.faltando.length > 3 ? " e outros" : ""})`, pronto.semMemorial.length && `memorial de ${pronto.semMemorial.slice(0, 3).join(", ")}${pronto.semMemorial.length > 3 ? " e outras unidades" : ""}`, !pronto.memorialNucleo && "memorial descritivo do núcleo"].filter(Boolean).join("; ")}.</Aviso>}
       </div>
       {!perm.prf ? <Aviso>Só o setor Projeto e a Diretoria geram o PRF.</Aviso> : carregando ? <p><Loader2 size={16} className="girando" /> Carregando modelo</p> : !modelo ? (
         <Aviso tipo="info" acao={<span className="flex gap-2">{perm.modeloPRF && <button className="btn btn-sm" onClick={() => ir({ pag: "config", aba: "campos", sub: "prf" })}>Cadastrar modelo</button>}<button className="btn btn-sm btn-primario" onClick={usarExemplo}>Usar modelo de exemplo</button></span>}>Nenhum modelo de PRF cadastrado. Cadastre o modelo da Integral em Campos do cadastro, aba Modelo de PRF.</Aviso>
@@ -3544,7 +3544,7 @@ function useCampoOffline({ db, usuario, mutar, setToast, online, carregarMunicip
           if (!un.alterado || un.conflito) continue;
           const loaded=await carregarMunicipio(un.municipioId);
           const p = loaded.processos.find((x) => x.id === un.id);
-          if (!p) { un.conflito = { motivo: "Este morador não está mais no sistema.", sistema: null }; conf++; continue; }
+          if (!p) { un.conflito = { motivo: "Este cliente não está mais no sistema.", sistema: null }; conf++; continue; }
           const dataSistema = p.campo?.data || "";
           if ((dataSistema && dataSistema !== un.versaoBase && dataSistema !== un.campo.data) || conflitoConfrontantes(p, un)) {
             un.conflito = { motivo: "O levantamento ou os confrontantes do cadastro foram alterados no sistema depois do pré-carregamento. Confira antes de substituir.", sistema: campoComConfrontantes(p) };
@@ -4284,9 +4284,9 @@ function ModalAndamento({ db, n, usuario, mutar, setToast, onFechar, protocolado
       <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="anst">Status do andamento</label><select id="anst" className="inp" value={f.status || ""} onChange={(e) => set("status", e.target.value)}><option value="">Etapa a definir</option>{opcoesStatusAndamento(protocolado ? etapaPrefeitura(n) : etapaProcesso(n)).map((s) => <option key={s} value={s}>{s}{s === (protocolado ? etapaPrefeitura(n) : etapaProcesso(n)) ? " (etapa atual)" : ""}</option>)}</select></div>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="anpv">Previsão</label><input id="anpv" type="date" className="inp" value={f.previsao} onChange={(e) => set("previsao", e.target.value)} /></div>
-        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="ands">O que contar ao morador</label><textarea id="ands" className="inp" rows={3} value={f.descricaoCliente} onChange={(e) => set("descricaoCliente", e.target.value)} placeholder="Texto em linguagem simples, que pode ser repassado." /></div>
+        <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="ands">O que contar ao cliente</label><textarea id="ands" className="inp" rows={3} value={f.descricaoCliente} onChange={(e) => set("descricaoCliente", e.target.value)} placeholder="Texto em linguagem simples, que pode ser repassado." /></div>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="anob">Observação interna</label><textarea id="anob" className="inp" rows={2} value={f.observacao} onChange={(e) => set("observacao", e.target.value)} placeholder="Fica no histórico interno do núcleo, com autor e data." /></div>
-        <div style={{ gridColumn: "1 / -1" }}><label className="flex items-center gap-2"><input type="checkbox" checked={f.visivelIA} onChange={e => set("visivelIA", e.target.checked)} />Disponibilizar andamento ao agente IA do Chatwoot</label><p className="ajuda">A IA consulta o texto para o morador quando o atendimento do núcleo está autorizado. Observações internas ficam no histórico da equipe.</p></div>
+        <div style={{ gridColumn: "1 / -1" }}><label className="flex items-center gap-2"><input type="checkbox" checked={f.visivelIA} onChange={e => set("visivelIA", e.target.checked)} />Disponibilizar andamento ao agente IA do Chatwoot</label><p className="ajuda">A IA consulta o texto para o cliente quando o atendimento do núcleo está autorizado. Observações internas ficam no histórico da equipe.</p></div>
       </div>
     </Modal>
   );
@@ -5486,7 +5486,7 @@ function ModalProcesso({ db, n, usuario, mutar, setToast, ir, onFechar, protocol
         <Tag tipo="neutra"><IconeEtapa id={ICONE_ETAPA_PROCESSO[etapaDe(atual)]} tamanho={13} cor="currentColor" corCheck="currentColor" />{etapaDe(atual) || "Etapa a definir"}</Tag>
         <Tag tipo={TAG_PRIORIDADE[atual.prioridade || "Normal"]}>{atual.prioridade || "Normal"}</Tag>
         {diasNaEtapa(atual, protocolado) !== null && <span className="ajuda" style={{ margin: 0 }}><Clock size={12} /> {diasNaEtapa(atual, protocolado)} dia(s) nesta etapa</span>}
-        <span className="ajuda" style={{ margin: 0 }}>{ativos.length} morador(es) ativo(s)</span>
+        <span className="ajuda" style={{ margin: 0 }}>{ativos.length} cliente(s) ativo(s)</span>
       </div>
       {podeMover && (
         <>
@@ -5557,7 +5557,7 @@ function PaginaProcessos({ db, usuario, ir, mutar, setToast }) {
           <strong style={{ color: "var(--titulo)" }}>{n.codigo}{n.nome ? ` ${n.nome}` : ""}</strong>
           {n.prioridade && n.prioridade !== "Normal" && <Tag tipo={TAG_PRIORIDADE[n.prioridade]}><Flag size={11} />{n.prioridade}</Tag>}
         </span>
-        <span className="ajuda" style={{ margin: 0, display: "block" }}>{ativos.length} morador(es){n.responsavel ? `, ${n.responsavel}` : ", sem responsável atribuído"}</span>
+        <span className="ajuda" style={{ margin: 0, display: "block" }}>{ativos.length} cliente(s){n.responsavel ? `, ${n.responsavel}` : ", sem responsável atribuído"}</span>
         {a && <span className="flex flex-wrap gap-1" style={{ marginTop: 5 }}><Tag>{a.status}</Tag><Tag tipo={a.operacional === "Concluído" ? "ok" : a.operacional === "Pausado" ? "bloq" : "pend"}>{a.operacional}</Tag></span>}
         {n.pendencia && <span style={{ fontSize: 12.5, color: "var(--warning)", display: "block", marginTop: 4 }}>{n.pendencia}</span>}
         <span className="flex flex-wrap items-center gap-2 ajuda" style={{ margin: "6px 0 0" }}>
@@ -6612,7 +6612,7 @@ export default function App() {
       {janela && <JanelaChat db={db} usuario={usuario} conversaId={janela.id} minimizada={janela.minimizada} mutar={mutar}
         onMinimizar={() => setJanela((j) => ({ ...j, minimizada: !j.minimizada }))} onFechar={() => setJanela(null)} onAbrirChat={(id) => { setJanela(null); ir({ pag: "chat", id }); }} />}
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
-      {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
+      {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando clientes de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
       {avisoOcioso && <div className="toast toast-erro" role="alertdialog" aria-label="Sessão prestes a encerrar" style={{ bottom: 150, alignItems: "center", width: "min(520px, calc(100vw - 32px))" }}><span style={{ flex: 1 }}>{avisoOcioso}</span><button type="button" className="btn btn-sm" onClick={() => { ultimoUso.current = Date.now(); avisoOciosoVisivel.current = false; setAvisoOcioso(""); }}>Continuar</button></div>}
       {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}

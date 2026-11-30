@@ -69,12 +69,12 @@ export async function carregarTodasQualificacoes(carregarPagina, consulta, { lim
   let totalEsperado;
   for (let offset = 0; ; offset += limite) {
     const pagina = await carregarPagina({ ...consulta, offset, limit: limite });
-    if (!Array.isArray(pagina?.items) || !Number.isInteger(pagina.total) || pagina.total < 0) throw new Error('Não foi possível confirmar a lista completa de moradores. Atualize e tente novamente.');
+    if (!Array.isArray(pagina?.items) || !Number.isInteger(pagina.total) || pagina.total < 0) throw new Error('Não foi possível confirmar a lista completa de clientes. Atualize e tente novamente.');
     if (totalEsperado === undefined) totalEsperado = pagina.total;
-    if (pagina.total !== totalEsperado) throw new Error('A lista de moradores mudou durante a consulta. Atualize e tente novamente.');
+    if (pagina.total !== totalEsperado) throw new Error('A lista de clientes mudou durante a consulta. Atualize e tente novamente.');
     if (totalEsperado > maximo) throw new Error('Há muitos resultados. Refine a busca para copiar as qualificações.');
     for (const p of pagina.items) {
-      if (!p.id || ids.has(p.id)) throw new Error('A consulta retornou moradores repetidos. Atualize a lista.');
+      if (!p.id || ids.has(p.id)) throw new Error('A consulta retornou clientes repetidos. Atualize a lista.');
       ids.add(p.id); itens.push(p);
     }
     if (itens.length === totalEsperado) return itens;

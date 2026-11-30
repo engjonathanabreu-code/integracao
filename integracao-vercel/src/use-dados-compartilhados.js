@@ -473,7 +473,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     const gen=generation.current;
     const job=(async()=>{
       if(!temSessao()){
-        if(!municipios.current.has(chave)&&(server.current?.base._moradoresResumo||current.current?.processos.some(p=>p.municipioId===id&&p._resumo)))throw new Error('Conecte-se para baixar os moradores deste município.');
+        if(!municipios.current.has(chave)&&(server.current?.base._moradoresResumo||current.current?.processos.some(p=>p.municipioId===id&&p._resumo)))throw new Error('Conecte-se para baixar os clientes deste município.');
         if(!individual)municipios.current.add(id);return current.current;
       }
       const started=Date.now();
@@ -502,8 +502,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(!pending.current)retentativas.current=0;
     const next=fn(copy(current.current));
     const previousSummaries=new Map(current.current.processos.filter(p=>p._resumo).map(p=>[p.id,p]));
-    for(const p of next.processos||[])if(previousSummaries.has(p.id)){if(JSON.stringify(p)!==JSON.stringify(previousSummaries.get(p.id)))throw new Error('Abra o município antes de alterar este morador.');previousSummaries.delete(p.id);}
-    if(previousSummaries.size)throw new Error('Abra o município antes de remover moradores.');
+    for(const p of next.processos||[])if(previousSummaries.has(p.id)){if(JSON.stringify(p)!==JSON.stringify(previousSummaries.get(p.id)))throw new Error('Abra o município antes de alterar este cliente.');previousSummaries.delete(p.id);}
+    if(previousSummaries.size)throw new Error('Abra o município antes de remover clientes.');
     if(entry)next.auditoria=[entry,...(next.auditoria||[])].slice(0,2000);
     const antes=current.current;publish(next);pending.current=true;setStatus('Guardando alterações neste aparelho…');
     if(usarDiario){

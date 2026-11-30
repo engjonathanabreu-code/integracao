@@ -25,7 +25,7 @@ test('pré-carga só aceita moradores completos e ativos no núcleo solicitado',
  db.processos[0]._resumo=true;
  assert.throws(()=>dadosParaPacoteOffline(db,'n'),/por completo/);
  for(const processos of [[],[{id:'p',nucleoId:'outro',situacao:'Ativo'}],[{id:'p',nucleoId:'n',situacao:'Inativo'}],[{id:'p',nucleoId:'n',situacao:'Ativo',...arquivo}]]){
-  assert.throws(()=>dadosParaPacoteOffline({...base(),processos},'n'),/não tem moradores ativos/);
+  assert.throws(()=>dadosParaPacoteOffline({...base(),processos},'n'),/não tem clientes ativos/);
  }
 });
 test('dados indisponíveis/arquivados não geram pacote vazio nem substituem dados locais',()=>{

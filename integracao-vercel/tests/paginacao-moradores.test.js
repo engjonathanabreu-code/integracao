@@ -26,7 +26,7 @@ test('página fora do intervalo é ajustada e lista curta ou vazia tem uma pági
 });
 
 test('texto da faixa informa posição, total e página', () => {
-  assert.equal(textoDaFaixa(faixaDaPagina(1017, 1)), '101–200 de 1017 moradores · Página 2 de 11');
+  assert.equal(textoDaFaixa(faixaDaPagina(1017, 1)), '101–200 de 1017 clientes · Página 2 de 11');
   assert.equal(textoDaFaixa(faixaDaPagina(0, 0)), '');
 });
 
@@ -38,5 +38,5 @@ test('tabela de moradores pagina depois de filtrar e ordenar, e volta à primeir
   assert.match(tabela, /const ordenada = ordem\.ordenar\(lista, \{[^}]*\}\)\.slice\(faixa\.inicio, faixa\.fim\);/);
   assert.match(tabela, /\{ordenada\.map\(/);
   assert.match(tabela, /useEffect\(\(\) => \{ setPagina\(0\); \}, \[busca, etapa, situacao\]\);/);
-  assert.match(tabela, /faixa\.paginas > 1 && <nav className="metas-paginacao" aria-label="Páginas de moradores">/);
+  assert.match(tabela, /faixa\.paginas > 1 && <nav className="metas-paginacao" aria-label="Páginas de clientes">/);
 });

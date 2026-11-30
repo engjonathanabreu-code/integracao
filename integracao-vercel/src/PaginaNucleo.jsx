@@ -65,7 +65,7 @@ function PainelEtapaNucleo({ db, n, usuario, mutar, setToast, setModal }) {
     setToast(prox < TOTAL_NUCLEO ? `${n.codigo} seguiu para ${proxNome}. Os setores foram notificados.` : `${n.codigo} concluído.`);
   };
   const retroceder = () => setModal({
-    tipo: "motivo", titulo: `Voltar o núcleo para ${NUCLEO_ETAPAS[n.etapa - 1].nome}`, texto: "Os moradores não mudam de etapa. Use quando algo do núcleo precisa ser refeito.", rotuloBotao: "Voltar etapa do núcleo",
+    tipo: "motivo", titulo: `Voltar o núcleo para ${NUCLEO_ETAPAS[n.etapa - 1].nome}`, texto: "Os clientes não mudam de etapa. Use quando algo do núcleo precisa ser refeito.", rotuloBotao: "Voltar etapa do núcleo",
     onConfirmar: (motivo) => { mutar((d) => { {const q=d.nucleos.find((x) => x.id === n.id);q.etapa=n.etapa-1;q.reaberturaFluxo={de:n.etapa,para:n.etapa-1,motivo:motivo.trim()};} return d; }, `Etapa do núcleo reaberta: ${NUCLEO_ETAPAS[n.etapa - 1].nome}`, { ...log, detalhe: `${n.codigo}: ${motivo}` }); setModal(null); setToast("Etapa do núcleo reaberta."); },
   });
   return (
@@ -107,7 +107,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
   const metasAbertas = n ? (db.metas || []).filter((mt) => (mt.nucleos || []).includes(n.id) && mt.status !== "Concluído").length : 0;
   const ABAS = n
     ? [
-      ["moradores", "Moradores", Users, at.length],
+      ["moradores", "Clientes", Users, at.length],
       ["quadro", "Quadro", Columns3, 0],
       ["pendencias", "Pendências", AlertTriangle, pendenciasNucleo(db, n).length],
       ["andamentos", "Andamentos", ListTodo, (n.andamentos || []).length],
@@ -121,11 +121,11 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
       ["dadosNui", "Dados NUI", ClipboardList, 0],
       ["historico", "Histórico", History, 0],
     ]
-    : [["moradores", "Moradores", Users, 0], ["quadro", "Quadro", Columns3, 0], ["pendencias", "Pendências", AlertTriangle, 0]];
+    : [["moradores", "Clientes", Users, 0], ["quadro", "Quadro", Columns3, 0], ["pendencias", "Pendências", AlertTriangle, 0]];
   const temMapa = !!(n?.geo?.poligonos?.length || n?.levantamentoGeoJSON?.feicoes?.length);
   const abaAtual = ABAS.some(([id]) => id === aba) ? aba : temMapa ? "mapa" : "moradores";
   const setAba = (a) => ir(n ? { pag: "nucleo", id: n.id, aba: a } : { pag: "nucleo", semNucleo, aba: a });
-  const titulo = n ? nomeNucleo(n) : "Moradores sem núcleo";
+  const titulo = n ? nomeNucleo(n) : "Clientes sem núcleo";
   const comCampo = at.filter((p) => campoCompleto(db, p)).length;
   const prontoPRF = n ? prontidaoPRF(db, n) : { ativos: 0, prontos: 0, completo: false };
   const estacoes = n ? NUCLEO_ETAPAS.map((e, i) => {
@@ -142,7 +142,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
       <div className="cabeca">
         <div>
           <h1>{titulo}</h1>
-          <p>{r ? nomeRemessa(db, r) : `${m.nome}, sem remessa`}, {x.ativos} {x.ativos === 1 ? "morador ativo" : "moradores ativos"}{x.ativos ? `, ${x.comPend} com pendência` : ""}{ps.length - at.length ? `, ${ps.length - at.length} fora do processo` : ""}</p>
+          <p>{r ? nomeRemessa(db, r) : `${m.nome}, sem remessa`}, {x.ativos} {x.ativos === 1 ? "cliente ativo" : "clientes ativos"}{x.ativos ? `, ${x.comPend} com pendência` : ""}{ps.length - at.length ? `, ${ps.length - at.length} fora do processo` : ""}</p>
           {n && (
             <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
               <Tag tipo={teto ? "neutra" : "pend"}>Teto REURB-S: {teto ? `${moeda(teto)}${sm ? ` (${qtdSalarios(teto, sm)} SM)` : ""}` : "não definido"}</Tag>
@@ -167,7 +167,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
           <button className="acao-grande" onClick={() => setCronogramaAberto(true)} disabled={n.etapa < 2}><span className="acao-icone"><CalendarDays size={22}/></span><span><strong>Cronograma Físico</strong><span>{n.etapa < 2 ? "Disponível na etapa Projeto" : "Obras e prazos do PRF"}</span></span></button>
           <button className="acao-grande" onClick={() => ir({ pag: "campo", nucleoId: n.id })} disabled={!at.length}>
             <span className="acao-icone"><Camera size={22} /></span>
-            <span><strong>Top. Campo</strong><span>{at.length ? `${comCampo} de ${at.length} unidades com campo completo` : "Sem moradores ativos"}</span></span>
+            <span><strong>Top. Campo</strong><span>{at.length ? `${comCampo} de ${at.length} unidades com campo completo` : "Sem clientes ativos"}</span></span>
           </button>
           {perm.cadastro && (() => {
             const pkc = (comercial?.pacotes || {})[n?.remessaId] || null;
@@ -184,7 +184,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
           {perm.prf && (
             <button className="acao-grande" onClick={() => ir({ pag: "prf", nucleoId: n.id })}>
               <span className="acao-icone"><ScrollText size={22} /></span>
-              <span><strong>{prontoPRF.completo ? "Gerar PRF completo" : "Gerar prévia do PRF"}</strong><span>{prontoPRF.ativos ? `${prontoPRF.prontos} de ${prontoPRF.ativos} moradores na etapa Projeto` : "Sem moradores ativos"}</span></span>
+              <span><strong>{prontoPRF.completo ? "Gerar PRF completo" : "Gerar prévia do PRF"}</strong><span>{prontoPRF.ativos ? `${prontoPRF.prontos} de ${prontoPRF.ativos} clientes na etapa Projeto` : "Sem clientes ativos"}</span></span>
             </button>
           )}
           <button className="acao-grande" onClick={() => setAba("metas")}>
@@ -197,11 +197,11 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
       {n && !n.remessaId && (
         <div style={{ marginBottom: 14 }}>
           <Aviso tipo="info" acao={perm.estrutura && db.remessas.some((x2) => x2.municipioId === m.id) ? <button className="btn btn-sm" onClick={() => cad.abrir({ tipo: "vincular", nucleo: n })}><Link2 size={13} />Pôr em remessa</button> : null}>
-            Este núcleo ainda não está em uma remessa. Para cadastrar moradores, coloque-o em uma remessa{db.remessas.some((x2) => x2.municipioId === m.id) ? "" : " (o município ainda não tem nenhuma)"}.
+            Este núcleo ainda não está em uma remessa. Para cadastrar clientes, coloque-o em uma remessa{db.remessas.some((x2) => x2.municipioId === m.id) ? "" : " (o município ainda não tem nenhuma)"}.
           </Aviso>
         </div>
       )}
-      {!n && <div style={{ marginBottom: 14 }}><Aviso>Moradores sem núcleo não passam do Documental. Defina o núcleo na ficha de cada morador.</Aviso></div>}
+      {!n && <div style={{ marginBottom: 14 }}><Aviso>Clientes sem núcleo não passam do Documental. Defina o núcleo na ficha de cada cliente.</Aviso></div>}
       {n && n.situacaoDescricao && <div className="card" style={{ padding: "10px 14px", marginBottom: 14 }}><div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 600 }}>Situação do núcleo</div><div style={{ whiteSpace: "pre-wrap" }}>{n.situacaoDescricao}</div></div>}
 
       {n && <div className="card" style={{ padding: "22px 14px 18px", marginBottom: 16 }}><Trilha estacoes={estacoes} rotulo="Etapas do núcleo" /></div>}
@@ -241,7 +241,7 @@ function PaginaNucleo({ db, usuario, nucleoId, semNucleo, aba, ir, mutar, setToa
             {abaAtual === "memorial" && n && <AbaMemorialNucleo db={db} n={n} usuario={usuario} mutar={mutar} setToast={setToast} />}
             {abaAtual === "metas" && n && <AbaMetasNucleo db={db} n={n} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} />}
             {abaAtual === "dadosNui" && n && <DadosNUI usuario={usuario} key={n.id} n={n} municipio={m} unidades={ps.flatMap(p=>unidadesDe(p).map(u=>({id:u.id,nome:`${p.codigo} · ${p.requerente.nome} · ${u.loteQuadra || u.codigo || "Unidade"}`})))} perm={perm} mutar={mutar} setToast={setToast} objetos={OBJETOS_REURB} instrumentos={INSTRUMENTOS_REURB}/>}
-            {abaAtual === "historico" && n && <Secao titulo="Histórico do núcleo" nota="Inclui as ações nos moradores deste núcleo."><ListaHistorico itens={db.auditoria.filter((a) => a.nucleoId === n.id || ps.some((p) => p.id === a.processoId))} vazio="Nenhuma ação registrada." /></Secao>}
+            {abaAtual === "historico" && n && <Secao titulo="Histórico do núcleo" nota="Inclui as ações nos clientes deste núcleo."><ListaHistorico itens={db.auditoria.filter((a) => a.nucleoId === n.id || ps.some((p) => p.id === a.processoId))} vazio="Nenhuma ação registrada." /></Secao>}
           </div>
         </div>
         {n && <aside className="lateral"><PainelEtapaNucleo db={db} n={n} usuario={usuario} mutar={mutar} setToast={setToast} setModal={setModal} /></aside>}
@@ -308,7 +308,7 @@ function AbaAndamentos({ db, n, usuario, mutar, setToast }) {
   const perm = permissoes(usuario);
   const lista = n.andamentos || [];
   return (
-    <Secao titulo="Andamentos do processo" nota="Mesmo registro do kanban de processos do ERP: o que foi feito, a situação e o que contar ao morador."
+    <Secao titulo="Andamentos do processo" nota="Mesmo registro do kanban de processos do ERP: o que foi feito, a situação e o que contar ao cliente."
       acao={acessoCRM(usuario).pos && <button className="btn btn-sm btn-primario" onClick={() => setNovo(true)}><Plus size={14} />Novo andamento</button>}>
       {!lista.length && <p className="ajuda" style={{ margin: 0 }}>Nenhum andamento registrado.</p>}
       {lista.map((a, i) => (
@@ -405,15 +405,15 @@ function AbaComercialNucleo({ db, n, usuario, mutar, setToast }) {
   return (
     <div className="flex flex-col gap-3">
       <FormaDeVenda titulo="Forma de venda do núcleo" pode={pode} bloqueada={envio.bloqueada}
-        nota="Vale para todos os moradores deste núcleo. Cada morador pode ter uma condição diferente, e o contrato dele muda junto."
+        nota="Vale para todos os clientes deste núcleo. Cada cliente pode ter uma condição diferente, e o contrato dele muda junto."
         valor={condicaoVendaRegistrada(n)} onSalvar={(f) => {
           envio.executar((d) => { const q = d.nucleos.find((x) => x.id === n.id); gravarCondicaoVenda(q, f, { atualizadoEm: new Date().toISOString(), por: usuario.nome }); return d; },
             "Forma de venda do núcleo definida", { nucleoId: n.id, remessaId: n.remessaId || undefined, municipioId: n.municipioId, detalhe: `${n.codigo}: ${resumoCondicoes(f)}` },
             "Forma de venda salva. Gravação confirmada. Os contratos passam a sair com ela.");
         }}
-        rodape={<><EstadoConfirmacaoEdicao envio={envio} /><p className="ajuda" style={{ marginTop: 10 }}>{condicaoVendaRegistrada(n) ? `Definida por ${condicaoVendaRegistrada(n).por} em ${dataBR(condicaoVendaRegistrada(n).atualizadoEm)}. ${ativos.length - proprios.length} de ${ativos.length} moradores seguem esta regra.` : "Ainda não definida. Sem ela o contrato sai com os campos de pagamento em branco."}</p></>} />
+        rodape={<><EstadoConfirmacaoEdicao envio={envio} /><p className="ajuda" style={{ marginTop: 10 }}>{condicaoVendaRegistrada(n) ? `Definida por ${condicaoVendaRegistrada(n).por} em ${dataBR(condicaoVendaRegistrada(n).atualizadoEm)}. ${ativos.length - proprios.length} de ${ativos.length} clientes seguem esta regra.` : "Ainda não definida. Sem ela o contrato sai com os campos de pagamento em branco."}</p></>} />
       {proprios.length > 0 && (
-        <Secao titulo={`Moradores com condição própria (${proprios.length})`} nota="Estes não seguem a regra do núcleo.">
+        <Secao titulo={`Clientes com condição própria (${proprios.length})`} nota="Estes não seguem a regra do núcleo.">
           {proprios.map((p, i) => (
             <div key={p.id} className="flex flex-wrap items-center justify-between gap-2" style={{ padding: "9px 0", borderTop: i ? "1px solid var(--line2)" : "none" }}>
               <span><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong> {p.requerente.nome}</span>
@@ -744,7 +744,7 @@ function AbaMapaNucleo({ db, n, usuario, ir, mutar, setToast }) {
   return (
     <div className="flex flex-col gap-3" ref={caixaRef}>
       <ImportadorGeoJSON onMemoriais={()=>ir({pag:"nucleo",id:n.id,aba:"memoriais"})} db={db} n={n} perm={perm} mutar={mutar.confirmado} por={usuario.nome} setToast={setToast} onVer={f=>{setCentro({lng:f.poligono.reduce((s,p)=>s+p[0],0)/f.poligono.length,lat:f.poligono.reduce((s,p)=>s+p[1],0)/f.poligono.length});setZoom(19);}} />
-      <Secao titulo="Área do núcleo" nota="Importe o perímetro e confira os contornos antes de salvar. Os pinos identificam os moradores no mapa."
+      <Secao titulo="Área do núcleo" nota="Importe o perímetro e confira os contornos antes de salvar. Os pinos identificam os clientes no mapa."
         acao={geo&&<button className="btn btn-sm" onClick={baixarKML}><Download size={13} />Baixar KML</button>}>
         {podeImportar&&<ImportadorPerimetro n={n} podeImportar={podeImportar&&!removendoGeo&&!removerGeo?.retentar} mutar={mutar.confirmado} por={usuario.nome} setToast={setToast} extrairKMZ={extrairKMLdoKMZ} />}
         {geo ? (
@@ -765,7 +765,7 @@ function AbaMapaNucleo({ db, n, usuario, ir, mutar, setToast }) {
           {Object.entries(CAMADAS).map(([k, c]) => <button key={k} className={`btn btn-sm${camada === k ? " btn-primario" : ""}`} onClick={() => setCamada(k)}>{c.nome}</button>)}
         </span>
         {geo && <button className="btn btn-sm" onClick={() => { setCentro(geo.centro); setZoom(zoomParaLimites(geo.limites, caixaRef.current?.clientWidth || 900, 460)); }}><Search size={13} />Enquadrar o núcleo</button>}
-        <span className="ajuda" style={{ margin: 0, marginLeft: "auto" }}>{pinos.length} de {ativos.length} moradores marcados</span>
+        <span className="ajuda" style={{ margin: 0, marginLeft: "auto" }}>{pinos.length} de {ativos.length} clientes marcados</span>
       </div>
 
       {alvo && <Aviso tipo="info">Clique no mapa para marcar onde fica {alvo.codigo}, {alvo.requerente.nome || "sem nome"}. <button className="btn-link" onClick={() => setModoPino("")}>Cancelar</button></Aviso>}
@@ -773,10 +773,10 @@ function AbaMapaNucleo({ db, n, usuario, ir, mutar, setToast }) {
       <Mapa centro={centro} zoom={zoom} camada={camada} aneis={poligonosParaMapa(geo)} feicoes={n.levantamentoGeoJSON?.feicoes || []} pinos={pinos} modoPino={!!modoPino}
         onMover={setCentro} onZoom={setZoom} onClicarMapa={colocarPino} onClicarPino={(p) => ir({ pag: "processo", id: p.id })} />
 
-      <Secao titulo="Moradores no mapa" nota="Clique em Marcar e depois no ponto onde fica a unidade. O pino abre a ficha do morador.">
+      <Secao titulo="Clientes no mapa" nota="Clique em Marcar e depois no ponto onde fica a unidade. O pino abre a ficha do cliente.">
         <div className="rolagem">
           <table className="tab">
-            <thead><tr><th>Código</th><th>Morador</th><th>Endereço</th><th>Coordenadas</th><th><span className="sr-only">Ações</span></th></tr></thead>
+            <thead><tr><th>Código</th><th>Cliente</th><th>Endereço</th><th>Coordenadas</th><th><span className="sr-only">Ações</span></th></tr></thead>
             <tbody>
               {ativos.map((p) => (
                 <tr key={p.id}>
@@ -793,7 +793,7 @@ function AbaMapaNucleo({ db, n, usuario, ir, mutar, setToast }) {
                   </td>
                 </tr>
               ))}
-              {!ativos.length && <tr><td colSpan={5} style={{ color: "var(--muted)" }}>Nenhum morador ativo neste núcleo.</td></tr>}
+              {!ativos.length && <tr><td colSpan={5} style={{ color: "var(--muted)" }}>Nenhum cliente ativo neste núcleo.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -802,7 +802,7 @@ function AbaMapaNucleo({ db, n, usuario, ir, mutar, setToast }) {
 
       {removerGeo?.aberto && <Modal titulo="Remover a delimitação?" onFechar={fecharRemocao}
         rodape={<><button className="btn" disabled={removendoGeo} onClick={fecharRemocao}>Voltar</button><button className="btn btn-perigo" disabled={removendoGeo} onClick={removerDelimitacao}>{removendoGeo?"Confirmando...":removerGeo.retentar?"Confirmar remoção":"Remover"}</button></>}>
-        <p style={{margin:0,color:"var(--muted)"}}>O contorno de {removerGeo.arquivo} sai do mapa. Os pinos dos moradores continuam onde estão.</p>
+        <p style={{margin:0,color:"var(--muted)"}}>O contorno de {removerGeo.arquivo} sai do mapa. Os pinos dos clientes continuam onde estão.</p>
         {removerGeo.erro && <p className="msg-erro" role="alert">{removerGeo.erro}{removerGeo.retentar?" A remoção ainda aguarda confirmação; tentar novamente verifica a mesma solicitação.":""}</p>}
       </Modal>}
     </div>

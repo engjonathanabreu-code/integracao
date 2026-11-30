@@ -10,7 +10,7 @@ export function completarMoradorQualificacao(p) {
 export function criarCarregadorQualificacoes(enviar = requisicao) {
   return async ({ nucleoId, busca = '', ids = null, offset = 0, limit = 30 }) => {
     const r = await enviar('rpc/integracao_qualificacoes_nucleo', { method: 'POST', body: JSON.stringify({ p_nucleo: nucleoId, p_busca: busca, p_ids: ids, p_inicio: offset, p_limite: limit }) });
-    if (!Array.isArray(r?.items) || !Number.isInteger(r.total)) throw new Error('Não foi possível carregar a lista completa de moradores.');
+    if (!Array.isArray(r?.items) || !Number.isInteger(r.total)) throw new Error('Não foi possível carregar a lista completa de clientes.');
     return { ...r, items: r.items.map(completarMoradorQualificacao) };
   };
 }

@@ -176,7 +176,7 @@ function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline,
               <div className="flex flex-wrap gap-2">
                 <select className="inp" style={{ flex: "1 1 260px", minHeight: 48, fontSize: 16 }} value={escolha} onChange={(e) => setEscolha(e.target.value)} aria-label="Núcleo para pré-carregar">
                   <option value="">Escolha o núcleo que vai visitar</option>
-                  {encontrados.map((n) => <option key={n.id} value={n.id} disabled={!!pacotes[n.id]}>{rotuloNucleo(db, n)}{n.nomeIntegrado || n.nome ? `, ${n.nomeIntegrado || n.nome}` : ""}{pacotes[n.id] ? " — já baixado" : n.etapa === 1 ? " (em Topografia)" : ""}{(contagensCampo.get(n.id) || 0) > 0 ? ` · ${(contagensCampo.get(n.id) || 0)} moradores` : ""}</option>)}
+                  {encontrados.map((n) => <option key={n.id} value={n.id} disabled={!!pacotes[n.id]}>{rotuloNucleo(db, n)}{n.nomeIntegrado || n.nome ? `, ${n.nomeIntegrado || n.nome}` : ""}{pacotes[n.id] ? " — já baixado" : n.etapa === 1 ? " (em Topografia)" : ""}{(contagensCampo.get(n.id) || 0) > 0 ? ` · ${(contagensCampo.get(n.id) || 0)} clientes` : ""}</option>)}
                 </select>
                 <button className="btn btn-primario" style={{ minHeight: 48 }} disabled={!escolha || baixando} onClick={async () => { setBaixando(true); try { const n = nucleoDe(db, escolha); if (await offline.baixar(n)) { setEscolha(""); ir({ pag: "campoOffline", nucleoId: n.id }); } else { setEscolha(""); } } catch(e) { setToast(e.message || "Não foi possível salvar o núcleo no aparelho. Tente novamente."); } finally { setBaixando(false); } }}>
                   {baixando ? <Loader2 size={16} className="girando" /> : <HardDriveDownload size={18} />}Pré-carregar

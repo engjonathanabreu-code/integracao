@@ -277,7 +277,7 @@ export async function lerMoradoresMunicipio(municipio) {
   return lerCargaMunicipio({
     pagina:(inicio,paginado)=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})}),
     semParametro:e=>e?.code==='PGRST202',conferir:()=>scope.conferir(),
-    alterada:()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'}),
+    alterada:()=>Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'}),
   });
 }
 // agrupado: só as contagens por município, remessa e núcleo (VIZ-C7), sem uma linha por morador.

@@ -58,7 +58,7 @@ const assert=require('node:assert/strict');
     const antes=await page.evaluate(()=>JSON.stringify([window.baseFixture.processos_kanban,window.baseFixture.fin_receb_clientes,window.baseFixture.integracao_moradores,window.baseFixture.integracao_nucleos]));
     await select.selectOption('00000000-0000-4000-8000-000000000998');
     await page.getByRole('button',{name:'Pré-carregar',exact:true}).click();
-    await page.getByText(/Este registro não tem moradores ativos vinculados/).waitFor();
+    await page.getByText(/Este registro não tem clientes ativos vinculados/).waitFor();
     assert.equal(await select.locator('option[value="00000000-0000-4000-8000-000000000998"]').count(),0);
     assert.equal(await page.getByText('Nenhum núcleo pré-carregado ainda.',{exact:true}).count(),1);
     assert.equal(await page.evaluate(()=>JSON.stringify([window.baseFixture.processos_kanban,window.baseFixture.fin_receb_clientes,window.baseFixture.integracao_moradores,window.baseFixture.integracao_nucleos])),antes);
