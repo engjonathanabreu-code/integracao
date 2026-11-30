@@ -33,6 +33,8 @@ import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtua
 // estadoSessao (C2) may be absent until the session work is integrated.
 import * as sessaoCompartilhada from './dados-compartilhados.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
+import {lerHistoricoMetas,substituirEscopo} from './dados-compartilhados.js';
+import {juntarHistoricoMetas,metasDasEdicoes,historicoMetaNaBase,registrarHistoricoMetas} from './historico-metas.js';
 
 export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}) {
   const diario=useRef(null),[pendencias,setPendencias]=useState([]),[previaPendencia,setPreviaPendencia]=useState(null);
@@ -75,7 +77,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const releituraDispensada=()=>dispensaReleituraCompleta({tempoReal:estadoTempoReal.current,conectadoDesde:conectadoDesde.current,ultimaCompletaEm:completaIniciadaEm.current,agora:Date.now()});
   const estadoDoTempoReal=estado=>{if(estado==='conectado'&&estadoTempoReal.current!=='conectado')conectadoDesde.current=Date.now();estadoTempoReal.current=estado;setTempoReal(estado);};
   const conferirGeracao=gen=>{if(gen!==generation.current)throw Object.assign(new Error('Sessão encerrada.'),{code:'SESSAO_ALTERADA'});};
-  const carregarBase=async(seed,grupos=null,{fichasAvulsas=true,semCache=false,escopo=null}={})=>{
+  const carregarBase=async(seed,grupos=null,{fichasAvulsas=true,semCache=false,escopo=null,historicoMetas=[]}={})=>{
     const gen=generation.current,iniciadaEm=Date.now();
     if(escopo)grupos=null;
     const completa=!grupos&&!escopo,tabelas=escopo?tabelasCompletasDoEscopo(escopo):grupos?tabelasDosGrupos(grupos):null;
@@ -83,8 +85,9 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     // Within one queue pass, consecutive items reuse the same complete read for
     // a few seconds, until any write is sent or another tab reports one.
     const passagem=completa&&semCache?leituraPassagem.current:null,chave=JSON.stringify(lista);
-    const emCache=passagem?.base&&passagem.chave===chave&&Date.now()-passagem.em<VALIDADE_LEITURA_PASSAGEM_MS?structuredClone(passagem.base):null;
-    const base=emCache||await lerBase({municipios:lista,tabelas,anterior:completa?null:server.current?.base,semCache,escopo});
+    // USO-M4: a cached complete read serves only if it has the whole history of these metas.
+    const emCache=passagem?.base&&passagem.chave===chave&&Date.now()-passagem.em<VALIDADE_LEITURA_PASSAGEM_MS&&(!usarDiario||historicoMetas.every(id=>historicoMetaNaBase(passagem.base,id)))?structuredClone(passagem.base):null;
+    const base=emCache||await lerBase({municipios:lista,tabelas,anterior:completa?null:server.current?.base,semCache,escopo,historicoSobDemanda:usarDiario,historicoMetas:usarDiario?juntarHistoricoMetas(server.current?.base?._historicoMetas,historicoMetas):[]});
     conferirGeracao(gen);
     if(completa&&!emCache){baseCompletaEm.current=Date.now();completaIniciadaEm.current=iniciadaEm;if(passagem)Object.assign(passagem,{base:structuredClone(base),chave,em:Date.now()});}
     if(server.current&&(completa||grupos?.includes('clientes'))){
@@ -163,7 +166,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
         // one complete read (renewing it); unmapped ones keep groups or full read.
         const mapeado=baseCompleta(server.current?.base)?escopoDaIntencao({edicoes},{}):null;
         const escopo=mapeado&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS?mapeado:null;
-        const base=await carregarBase(seed,mapeado&&!escopo?null:gruposDeLeituraDaIntencao(edicoes),{fichasAvulsas:false,semCache:true,escopo});conferirGeracao(gen);
+        // USO-M4: the whole history of this intention's metas is always read.
+        const base=await carregarBase(seed,mapeado&&!escopo?null:gruposDeLeituraDaIntencao(edicoes),{fichasAvulsas:false,semCache:true,escopo,historicoMetas:metasDasEdicoes(edicoes)});conferirGeracao(gen);
         const clientes=await hidratarFichasDiario(base,edicoes,gen);
         return filtrarFichasDiario(projetarRemoto(base,seed,server.current.db),clientes);
       },
@@ -677,6 +681,20 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       return gen===generation.current&&base===server.current?.base&&fichaMudouNoServidor(base,carga,ficha);
     };
     registrarAdiadas({conferirFicha,aplicar:async()=>{for(let i=0;i<20&&(busy.current||opening.current);i++)await new Promise(r=>setTimeout(r,250));return processarAvisos({forcar:true});}});
+    // USO-M4: the whole history of a meta is read when it is opened. Only the
+    // history rows of that meta change in the server base; a later read that
+    // started earlier may drop them, and the screen then asks again.
+    const carregarHistoricoMeta=async id=>{
+      if(!usarDiario||!server.current||historicoMetaNaBase(server.current.base,id))return true;
+      if(!actor.current||!temSessao()||!temConexao())return false;
+      const gen=generation.current,rows=await lerHistoricoMetas([id]);conferirGeracao(gen);
+      if(!server.current)return false;
+      const anterior=server.current.base;
+      const base={...anterior,meta_historico:substituirEscopo('meta_historico',anterior.meta_historico||[],'meta_id',[String(id)],rows),_historicoMetas:juntarHistoricoMetas(anterior._historicoMetas,[id])};
+      const state=projetarRemoto(base,server.current.db);
+      server.current=state;publish(diario.current?diario.current.materializar(state.db):state.db);await saveDraft();return true;
+    };
+    registrarHistoricoMetas({completo:id=>!usarDiario||!server.current||historicoMetaNaBase(server.current.base,id),carregar:carregarHistoricoMeta});
     // C5: transient/session items become eligible again on these signals; the
     // queue (retomarTransitorias, A1) never touches items that need review.
     const sessaoInvalida=()=>typeof sessaoCompartilhada.estadoSessao==='function'&&sessaoCompartilhada.estadoSessao()==='invalida';
@@ -723,7 +741,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     window.addEventListener('integracao:arquivo-pendente',filePending);
     window.addEventListener('integracao:sessao',sessao);
     window.addEventListener('integracao:conexao',online);window.addEventListener('online',online);window.addEventListener('offline',online);window.addEventListener('focus',foco);window.addEventListener('visibilitychange',foco);
-    return()=>{registrarAdiadas();definirAdiadas(null);clearTimeout(releituraTimer);observador?.disconnect();window.removeEventListener('focusout',retomarReleitura);generation.current++;diario.current?.fechar();rejeitarConfirmacoes('A tela de sincronização foi encerrada antes da confirmação.','TELA_ENCERRADA');vivo.current?.fechar();clearTimeout(avisoTimer.current);window.removeEventListener('offline',online);window.removeEventListener('visibilitychange',foco);window.removeEventListener('beforeunload',protegerSaida);clearInterval(tick);clearTimeout(timer.current);window.removeEventListener('integracao:arquivo-pendente',filePending);window.removeEventListener('integracao:sessao',sessao);window.removeEventListener('integracao:conexao',online);window.removeEventListener('online',online);window.removeEventListener('focus',foco);};
+    return()=>{registrarAdiadas();registrarHistoricoMetas();definirAdiadas(null);clearTimeout(releituraTimer);observador?.disconnect();window.removeEventListener('focusout',retomarReleitura);generation.current++;diario.current?.fechar();rejeitarConfirmacoes('A tela de sincronização foi encerrada antes da confirmação.','TELA_ENCERRADA');vivo.current?.fechar();clearTimeout(avisoTimer.current);window.removeEventListener('offline',online);window.removeEventListener('visibilitychange',foco);window.removeEventListener('beforeunload',protegerSaida);clearInterval(tick);clearTimeout(timer.current);window.removeEventListener('integracao:arquivo-pendente',filePending);window.removeEventListener('integracao:sessao',sessao);window.removeEventListener('integracao:conexao',online);window.removeEventListener('online',online);window.removeEventListener('focus',foco);};
   },[]);
   const abrirPendencia=async id=>{const gen=generation.current;try{const previa=await diario.current.previa(id);conferirGeracao(gen);setPreviaPendencia(previa);}catch(e){if(gen===generation.current)setError(e.message);}};
   const resolverPendencia=async(escolhas,opcoes)=>{const gen=generation.current;try{await diario.current.resolver(previaPendencia.id,escolhas,opcoes);conferirGeracao(gen);setPreviaPendencia(null);await flush();}catch(e){if(gen===generation.current)setError(e.message);}};

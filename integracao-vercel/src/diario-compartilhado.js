@@ -14,6 +14,7 @@ import {referenciasIdentidades,remapearIdentidades} from './aliases-tipados.js';
 import {igualSemantico} from './igualdade-semantica.js';
 import {alteracoesConfirmadas} from './confirmacao-mutacoes.js';
 import {edicaoSomenteLocal} from './intencoes-locais.js';
+import {recursosComAnexosMetas} from './anexos-metas-fila.js';
 import {arquivosDaIntencao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
 import {arquivoPresenteIdentico,confirmarArquivos} from './arquivos-compartilhados.js';
 import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.js';
@@ -53,8 +54,11 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    !(e.colecao==='notificacoes'&&e.id&&e.antes?.existe===true&&e.antes.valor?.id===e.id&&e.depois?.existe===false));
   const id=opcoes.id||crypto.randomUUID();
   if(!edicoes.length&&!Object.keys(arquivos).length&&!opcoes.legado)return Promise.resolve(null);
-  const recursos=[...recursosIntencao(edicoes),...Object.keys(arquivos).map(k=>'arquivo:'+k)];
-  const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasIdentidades(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
+  // SYNC-M3: an attachment-only meta edit gets its own unit and runs after
+  // (apos) the meta's queued data edits; later data edits do not wait on it.
+  const meta=recursosComAnexosMetas(edicoes,recursosIntencao(edicoes));
+  const recursos=[...meta.recursos,...Object.keys(arquivos).map(k=>'arquivo:'+k)];
+  const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,...(meta.apos.length?{apos:meta.apos}:{}),modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasIdentidades(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
   if(opcoes.substituirId)payload.substituirId=opcoes.substituirId;
   volateis.set(id,payload);
   // Serialization stays local to this controller; the database also orders other tabs.

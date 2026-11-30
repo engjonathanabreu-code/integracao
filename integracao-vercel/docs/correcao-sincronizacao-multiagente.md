@@ -156,3 +156,25 @@ remove a restauração do pacote em outro aparelho.
   fichas abertas citadas (`lerFichaCliente`) e não marca os municípios como desatualizados. Qualquer outra tabela
   do módulo na mesma transação, falha ao identificar, criação/remoção de cliente ou cliente antigo sem a coluna:
   releitura do grupo como antes. A releitura de confirmação da fila não muda.
+
+## Adendo — pente fino, onda 4 de sincronização (01/12/2026)
+
+- **Unidades da fila, anexo de meta (SYNC-M3):** a intenção que só acrescenta anexos ainda não enviados a uma meta
+  existente (e o registro "Arquivo enviado" no histórico) deixa a unidade `["metas",id]` e passa a ter unidade e
+  recursos próprios, `anexo-meta:[metaId,anexoId]` (`src/anexos-metas-fila.js`). Ela continua depois das gravações
+  de dados da meta já enfileiradas (`original.apos`, dependências capturadas na mesma transação do enfileiramento),
+  mas comentários, checklist e as demais gravações seguintes da meta não esperam por ela. Uma gravação que muda o
+  anexo (remoção) ou o cita fora da lista de anexos recebe o mesmo recurso e espera por ele. Criação de meta com
+  anexo e o formulário que mistura dados e anexos continuam na unidade da meta, como antes. Garantias 1–5, a
+  ordem entre gravações de dados da mesma meta e a releitura de confirmação não mudam.
+- **C3, histórico de metas sob demanda (USO-M4):** com o diário, `lerBase` nunca lê `meta_historico` inteiro
+  (`historicoSobDemanda`). No lugar da tabela inteira vêm as linhas de conclusão (`acao ilike *conclus*`, usadas
+  pelas contagens de recusas) e o histórico inteiro, por `meta_id`, das metas listadas em `base._historicoMetas`
+  (abertas neste aparelho, relidas por escopo ou pedidas pela fila; até 100, as mais recentes ficam). A meta
+  aberta lê o próprio histórico (`lerHistoricoMetas`) e a janela mostra "Carregando histórico…" até ele chegar.
+  A preparação, a releitura de confirmação e a prova de "já presente" da fila sempre leem o histórico inteiro das
+  metas da intenção: por escopo (como antes) ou, na leitura completa e na de grupo sem marca, por
+  `historicoMetas` (a leitura completa reaproveitada da mesma passagem só serve se já o tiver). Como o histórico
+  só recebe linhas novas (BD-M8), a conciliação por id entre histórico parcial e inteiro não apaga nem reenvia
+  linhas. A leitura incremental por grupo (BD-M8) não muda. Base salva antes desta versão, sem
+  `_historicoMetas`, continua tratada como inteira.
