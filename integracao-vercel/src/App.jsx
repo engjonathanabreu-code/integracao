@@ -3666,7 +3666,7 @@ function TabelaNucleos({ db, nucleos, ir, perm, onEditar, onVincular, semNucleo 
         <thead><tr>{ordem.cabecalho("codigo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa do núcleo")}{ordem.cabecalho("moradores", "Moradores")}{ordem.cabecalho("pendencias", "Com pendência")}{ordem.cabecalho("teto", "Teto REURB-S")}{ordem.cabecalho("andamento", "Andamento das unidades")}{ordem.cabecalho("origem", "Origem")}<th><span className="sr-only">Ações</span></th></tr></thead>
         <tbody>
           {ordem.ordenar(nucleos, { codigo:n=>n.codigo, etapa:n=>n.etapa, moradores:n=>resumos.get(n.id).ativos, pendencias:n=>resumos.get(n.id).ativos ? resumos.get(n.id).comPend : null, teto:n=>criterioNucleo(n, db).teto, andamento:n=>{const x=resumos.get(n.id);return x.ativos ? x.cont.reduce((s,n,i)=>s+n*i,0)/x.ativos : null;}, origem:n=>(n.origem || []).join(", ") }).map((n) => {
-            const rs = resumoMoradores(db, db.processos.filter((p) => p.nucleoId === n.id));
+            const rs = resumos.get(n.id);
             const { teto, sm } = criterioNucleo(n, db);
             return (
               <tr key={n.id} className="clic" tabIndex={0} onClick={() => ir({ pag: "nucleo", id: n.id })} onKeyDown={(e) => { if (e.key === "Enter") ir({ pag: "nucleo", id: n.id }); }}>
