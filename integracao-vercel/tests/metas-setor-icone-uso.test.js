@@ -12,12 +12,13 @@ import {checklistModeloMeta} from '../src/metas-checklist-modelo.js';
 import {resumoAntesDeSalvarMeta} from '../src/metas-resumo-salvar.js';
 import {setoresUnicos} from '../src/metas-organizacao.js';
 import {errosConversaoPlano} from '../src/planejamento-metas.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 // USO-M10: 16 metas estavam sem setor e nenhuma das 180 escolheu ícone.
 // O formulário rola até o primeiro erro depois de tentar salvar.
 globalThis.document??={querySelector:()=>null};
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const trecho=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+const trecho=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const compilado=transformSync(trecho,{loader:'jsx',jsx:'transform'}).code;
 
 function formulario({setoresMeta,setor=''}){

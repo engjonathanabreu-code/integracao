@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resumoAntesDeSalvarMeta} from '../src/metas-resumo-salvar.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const form=app.slice(app.indexOf('function ModalMetaERP('),app.indexOf('function ModalDetalheMeta('));
+const form=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const nomes={u1:'Ana',u2:'Bruno',u3:'Carla'},nome=id=>nomes[id]||id;
 const base={titulo:'Levantamento',prazo:'2026-11-13',semana_inicio:'2026-11-09',status:'Em andamento',setor:'Topografia',responsaveis:['u1','u2'],checklistItens:[{titulo:'GPS'}],devolutiva:false};
 

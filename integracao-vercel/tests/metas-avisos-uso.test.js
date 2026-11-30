@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {destinatariosPedidoConclusao,agruparAvisosPorMeta} from '../src/metas-avisos.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
-const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+const app=lerApp();
 const sino=readFileSync(new URL('../src/NotificacoesUsuario.jsx',import.meta.url),'utf8');
 
 test('USO-M5: pedido de conclusão vai para quem pode aprovar, não para o setor inteiro',()=>{

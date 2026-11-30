@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {prazoSugeridoMeta,PRAZO_SUGERIDO_DIAS} from '../src/metas-uso.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('USO-M1: a meta nova sugere prazo de duas semanas a partir do dia civil operacional',()=>{
  assert.equal(PRAZO_SUGERIDO_DIAS,14);
@@ -17,7 +18,7 @@ test('USO-M1: a meta nova sugere prazo de duas semanas a partir do dia civil ope
 
 test('USO-M1: só a criação usa a sugestão; a edição mantém o prazo gravado, inclusive vazio',()=>{
  const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- const modal=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+ const modal=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  const estado=modal.slice(modal.indexOf('useState(() => nova'),modal.indexOf('const set = '));
  const [criacao,edicao]=estado.split('\n').filter(l=>l.includes('prazo:'));
  assert.match(criacao,/prazo: prazoSugeridoMeta\(\),/);

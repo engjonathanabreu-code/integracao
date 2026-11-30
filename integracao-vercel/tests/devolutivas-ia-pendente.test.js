@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, conferirEtapa1Devolutiva, origemAnaliseDevolutiva } from '../src/devolutivas-ia-validacao.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 // A IA é sempre simulada: nenhum teste chama a IA nem a rede.
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 
 test('IA-M2: marca análise pendente preservando a análise anterior e sem guardar texto sem limite', () => {
   const m = marcarAnalisePendenteDevolutiva({ etapa1: { resumo: 'anterior' }, etapa2: null }, new Error('o serviço respondeu com código 503'), '2026-11-25T12:00:00.000Z');

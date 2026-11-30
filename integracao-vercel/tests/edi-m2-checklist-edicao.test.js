@@ -58,7 +58,7 @@ test('EDI-M2: a fila recebe só a alteração do item editado (formato das opera
 });
 
 test('EDI-M2: o formulário da meta usa a mescla e não regrava a lista inteira',()=>{
- const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const app=lerApp();
  assert.match(app,/mesclarChecklistEditado\(antesChecklist, fi\.checklistItens, itens/);
  assert.doesNotMatch(lerApp(),/q\.checklist = itens\.map\(/);
 });

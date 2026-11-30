@@ -10,8 +10,9 @@ import {confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEdi
 import {checklistModeloMeta} from '../src/metas-checklist-modelo.js';
 import {comAutoriaChecklist} from '../src/metas-checklist.js';
 import {resumoAntesDeSalvarMeta} from '../src/metas-resumo-salvar.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const code=source.slice(source.indexOf('function ModalMetaERP('),source.indexOf('function ModalDetalheMeta('));
+const code=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const compiled=transformSync(code,{loader:'jsx',jsx:'transform'}).code;
 function harness({meta=null}={}){
  const states=[],refs=[];let si=0,ri=0,seq=0;

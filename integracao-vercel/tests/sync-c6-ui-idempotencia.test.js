@@ -44,13 +44,13 @@ test('C6: repetir aguardar com o mesmo idOperacao retoma a mesma confirmação e
  assert.equal((await p3).recibo.pedido,'unico');
 });
 
-// Análise estática de App.jsx (técnica de tests/app-confirmacao-handlers.test.js), sem montar a App.
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+// Análise estática do formulário de meta (técnica de tests/app-confirmacao-handlers.test.js), sem montar a App.
+const fonte=readFileSync(new URL('../src/ModalMetaERP.jsx',import.meta.url),'utf8');
 const ast=parse(fonte,{sourceType:'module',plugins:['jsx']});
 const no=ast.program.body.find(n=>n.type==='FunctionDeclaration'&&n.id?.name==='ModalMetaERP');
 
 test('C6: salvar da edição de meta (ModalMetaERP) não copia o formulário inteiro com Object.assign(q, base)',()=>{
- assert.ok(no,'ModalMetaERP não encontrada em App.jsx');
+ assert.ok(no,'ModalMetaERP não encontrada em src/ModalMetaERP.jsx');
  const corpo=fonte.slice(no.start,no.end);
  const i=corpo.indexOf('"Meta editada"');assert.ok(i>0,'ramo de edição ("Meta editada") não encontrado');
  const ramo=corpo.slice(corpo.lastIndexOf('criarConfirmacaoMeta',i),i);

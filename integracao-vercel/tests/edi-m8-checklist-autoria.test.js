@@ -5,9 +5,10 @@ import {mesclarChecklistEditado,comAutoriaChecklist} from '../src/metas-checklis
 import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
 import {fixture,blank,id} from './fixture.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const formulario=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const detalhe=fonte.slice(fonte.indexOf('function ModalDetalheMeta('),fonte.indexOf('<section className="bloco-modal historico">'));
 const autoria={por:'Ana',em:'2026-11-30T12:00:00.000Z'};
 

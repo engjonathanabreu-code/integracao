@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {prazoAntesDaSemana,erroPrazoSemanaMeta,ERRO_PRAZO_ANTES_DA_SEMANA} from '../src/metas-edicao.js';
 import {CAMPO_DO_ERRO_META,errosVisiveisMeta} from '../src/interface-regras.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const formulario=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 
 test('EDI-M6: prazo antes da segunda-feira da semana é recusado; no mesmo dia ou depois, aceito',()=>{
  assert.equal(prazoAntesDaSemana('2026-11-29','2026-11-30'),true);

@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {descreverMudancasMeta} from '../src/metas-edicao.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const formulario=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const nomes={u1:'Ana',u2:'Bruno',u3:'Carla'};
 const nomeUsuario=id=>nomes[id]||'usuário removido';
 const antes={titulo:'Levantar matrícula',status:'Em andamento',prazo:'2026-12-01',semana_inicio:'2026-11-23',setor:'Projetos',responsaveis:['u1','u2'],observacoes:'',associacao_tipo:'avulsa',associacao_id:'',devolutiva:null};

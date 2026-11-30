@@ -70,7 +70,8 @@ test('COD-M11: formulário da meta, edição e análise usam a mesma regra de ti
  assert.equal(arquivoDevolutivaAceito({name:'falso.pdf',type:'text/html'},ext),false);
  const {readFileSync}=await import('node:fs');
  const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- const campoMeta=app.slice(app.indexOf('<input id="mtda"'),app.indexOf('setArquivosDev(atuais =>'));
+ const formMeta=readFileSync(new URL('../src/ModalMetaERP.jsx',import.meta.url),'utf8');
+ const campoMeta=formMeta.slice(formMeta.indexOf('<input id="mtda"'),formMeta.indexOf('setArquivosDev(atuais =>'));
  assert.match(campoMeta,/accept=\{EXTENSOES_ACEITAS\}/);assert.match(campoMeta,/validarLoteDevolutiva\(/);
  const analise=app.slice(app.indexOf('const validarArquivos = (lista, juntos = [])'),app.indexOf('const rodarEtapa1 = async'));
  assert.match(analise,/arquivoDevolutivaAceito\(/);

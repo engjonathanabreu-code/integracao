@@ -17,7 +17,7 @@ test('UI-M1: no celular a grade de formulário vira uma coluna mesmo com colunas
  // As janelas definem as colunas no atributo style; só !important vence esse estilo.
  assert.equal(regra[1],'grid-template-columns:1fr!important');
  assert.equal(regra[2],'grid-column:auto!important');
- const formulario=trecho('function ModalMetaERP(','function ModalDetalheMeta(');
+ const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  assert.match(formulario,/className="fg" style=\{\{ gridTemplateColumns: "1fr 1fr" \}\}/,'o formulário de meta usa a grade .fg coberta pela regra');
 });
 
@@ -31,7 +31,7 @@ test('UI-M2: erro de meta só aparece no campo tocado ou depois de tentar salvar
  assert.deepEqual(errosVisiveisMeta(undefined),{});
 });
 test('UI-M2: toda validação do formulário de meta tem campo na tela, e Salvar não fica apagado por erro',()=>{
- const formulario=trecho('function ModalMetaERP(','function ModalDetalheMeta(');
+ const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  const mensagens=[...formulario.matchAll(/erros\.push\("([^"]+)"\)/g)].map(m=>m[1]);
  assert.ok(mensagens.length>=11,'validações localizadas no formulário');
  for(const m of mensagens)assert.ok(CAMPO_DO_ERRO_META[m],`mensagem sem campo: ${m}`);

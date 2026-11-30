@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {segundaDaMeta,semanaAoSalvar,metaNaSemana} from '../src/metas-semana.js';
 import {lerApp} from './helpers/fonte-src.mjs';
-const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+const fonte=lerApp();
 test('qualquer dia escolhido vira a segunda-feira da mesma semana',()=>{
  // 2026-11-23 é segunda-feira.
  for(const dia of ['2026-11-23','2026-11-24','2026-11-25','2026-11-26','2026-11-27','2026-11-28','2026-11-29'])assert.equal(segundaDaMeta(dia),'2026-11-23',dia);

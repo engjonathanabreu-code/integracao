@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {opcoesResponsaveisMeta} from '../src/metas-edicao.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const formulario=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const usuarios=[
  {id:'u1',nome:'Ana',ativo:true,setor:'projeto'},
  {id:'u2',nome:'Bruno',ativo:false,setor:'projeto'},

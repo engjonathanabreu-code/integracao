@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {checklistModeloMeta,LIMITE_ITENS_MODELO} from '../src/metas-checklist-modelo.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const form=app.slice(app.indexOf('function ModalMetaERP('),app.indexOf('function ModalDetalheMeta('));
+const form=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const meta=(id,mud={})=>({id,titulo:'Meta '+id,setor:'Topografia',associacao_tipo:'nucleo',semana_inicio:'2026-11-02',checklist:[{id:'c'+id,titulo:'Item de '+id,concluido:true}],...mud});
 
 test('USO-M6: o modelo é o checklist da meta mais recente de mesmo título; sem ela, do mesmo setor e associação',()=>{

@@ -76,7 +76,7 @@ test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título 
  assert.doesNotMatch(detalhe,/>Concluir(<| sem revisão)/);
  const cartao=trecho('function CartaoMeta(','function PaginaMetas(');
  assert.match(cartao,/const acao = podeSolicitarConclusao\(m, usuario\) \? "Enviar para aprovação" :/);
- const formulario=trecho('function ModalMetaERP(','function ModalDetalheMeta(');
+ const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
  assert.match(formulario,/htmlFor="mtt">Título da meta \(obrigatório\)<\/label>/,'vale para criar e para editar');
  assert.doesNotMatch(formulario,/Título da nova meta/);
  assert.match(formulario,/rodape=\{<><button className="btn" disabled=\{salvando\} onClick=\{fechar\}>Cancelar<\/button><button className="btn btn-primario"/);
