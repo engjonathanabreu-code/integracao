@@ -30,7 +30,7 @@ sem autorização explícita. A migration/PR 97 não é tocada.
 | `validacao` | P0001 (exceto registro indisponível), 400/404/422, SQLSTATE 22*/23*, INTENCAO_SEM_OPERACOES | `bloqueado_validacao` (revisão), com mensagem de campo/regra quando conhecida. |
 | `permissao` | 403, 42501 | `bloqueado_validacao` (revisão), como hoje. |
 | `registro_indisponivel` | P0001 "Registro indisponível ou sem permissão" / registro apagado ou oculto | Novo: `bloqueado_validacao` com `erro.categoria='registro_indisponivel'`; UI oferece recriar ou descartar. |
-| `leitura` | LEITURA_DIVERGENTE | Mantém regras atuais de releitura limitada; a edição continua visível enquanto aguarda (ver C4). |
+| `leitura` | LEITURA_DIVERGENTE | Com recibo e as imagens de comparação (PEND-04): **nunca** `MAX_SAFE_INTEGER` e nunca revisão; só a leitura é repetida, com espera `1000·2^falhas·(0,5–1)` até 30 min e depois a cada 6 h, antecipada por aviso do tempo real do mesmo grupo, foco e reconexão (piso de 5 min após a última comparação). A tela mostra "Gravado; conferindo". Sem recibo ou sem as imagens, mantém a releitura limitada anterior. A edição continua visível enquanto aguarda (ver C4). |
 | `armazenamento` | PERSISTENCIA_*, QuotaExceededError, InvalidStateError | Como hoje. |
 
 Migração de itens antigos (ao abrir a fila, idempotente): item não terminal com `proximaTentativa === MAX_SAFE_INTEGER`
@@ -113,9 +113,10 @@ Causas levantadas pelo diagnóstico agregado dos aparelhos e corrigidas nesta en
   da qual depende um pedido de dados que carrega o mesmo arquivo permanece na cadeia (sem espera circular).
 - **Arquivo sem gravação necessária / já presente no servidor:** encerram como `dispensado` com prova, em vez de
   revisão. "Manter minha versão" usa o ponteiro do servidor exibido na prévia.
-- **Regras por versão (`VERSAO_REGRAS_CONFIRMACAO`):** itens antigos com leitura divergente ganham uma nova
-  comparação por versão de regras (sem reenvio); conflitos detectados antes do envio ganham uma nova preparação
-  por versão; se persistirem, continuam em revisão.
+- **Regras por versão (`VERSAO_REGRAS_CONFIRMACAO`):** conflitos detectados antes do envio ganham uma nova
+  preparação por versão; se persistirem, continuam em revisão. Itens antigos com leitura divergente parados por
+  versão anterior são reabertos sem limite por versão (PEND-04, sem reenvio) e seguem a espera longa da
+  categoria `leitura` (C1).
 - **Adaptador `instante`:** o mesmo instante em formatos diferentes não é conflito (etapas de núcleo, horários de
   evento e conclusão de checklist).
 - **Corte local de notificações:** remoção nunca enviada conta como satisfeita na confirmação.

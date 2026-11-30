@@ -14,8 +14,8 @@ const divergente=(i,extra={})=>Object.assign(i,{estado:'confirmado_aguardando_le
  erro:{status:409,codigo:'LEITURA_DIVERGENTE',categoria:'leitura',rejeicaoConfirmada:false,fase:'releitura'}},extra);
 const sessao={conta:CONTA,dono:'d',sessaoAtual:()=>true,travas:null};
 
-test('B1: marcador gasto na versão anterior ganha uma única releitura, sem reenvio; nova divergência volta à revisão',async()=>{
- const {fila,editar,ler}=novaFila(),it=await enfileirarMeta(fila);
+test('B1: marcador gasto na versão anterior ganha nova releitura, sem reenvio; nova divergência fica agendada, sem revisão (PEND-04)',async()=>{
+ const {fila,editar,ler,relogio}=novaFila(),it=await enfileirarMeta(fila);
  await editar(it.id,i=>divergente(i,{releituraDivergenteVerificada:true}));
  assert.equal(await fila.reabrirReleiturasTemporarias(CONTA),1);
  assert.equal((await ler(it.id)).releituraRegrasVersao,VERSAO_REGRAS_CONFIRMACAO);
@@ -24,9 +24,10 @@ test('B1: marcador gasto na versão anterior ganha uma única releitura, sem ree
   reler:async()=>{leituras++;throw erroCom('diverge',{code:'LEITURA_DIVERGENTE',status:409});}}),{code:'LEITURA_DIVERGENTE'});
  assert.deepEqual([envios,leituras],[0,1]);
  const d=await ler(it.id);
- assert.deepEqual([d.estado,d.proximaTentativa,d.pedido,d.payload.length],['confirmado_aguardando_leitura',MAX,it.id,1]);
- assert.equal(await fila.reabrirReleiturasTemporarias(CONTA),0,'uma vez por versão');
- assert.equal(await fila.reservar(CONTA,{dono:'d'}),null);
+ // PEND-04: com recibo, a leitura divergente não estaciona; fica com espera longa (aleatorio=()=>1: 2^6 s na 6ª falha).
+ assert.deepEqual([d.estado,d.proximaTentativa,d.pedido,d.payload.length],['confirmado_aguardando_leitura',relogio.agora+64000,it.id,1]);
+ assert.equal(await fila.reabrirReleiturasTemporarias(CONTA),0,'nada estacionado para reabrir');
+ assert.equal(await fila.reservar(CONTA,{dono:'d'}),null,'antes do prazo nada é lido');
 });
 test('B1: a releitura que agora confere confirma com o mesmo recibo',async()=>{
  const {fila,editar,ler}=novaFila(),it=await enfileirarMeta(fila);

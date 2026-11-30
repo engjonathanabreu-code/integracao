@@ -1,6 +1,7 @@
 import {restricaoDaFalha,orientacaoRestricao,regraDaFalha,orientacaoRegra} from './diagnostico-validacao.js';
+import {gruposDasOperacoes} from './sincronizacao-regras.js';
 export const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
-export const requerRevisaoFila=i=>!terminal(i)&&(i.estado.startsWith('bloqueado')||['persistencia_falhou','legado_revisao'].includes(i.estado)||i.proximaTentativa===Number.MAX_SAFE_INTEGER);
+export const requerRevisaoFila=i=>!terminal(i)&&(i.estado.startsWith('bloqueado')||['persistencia_falhou','legado_revisao'].includes(i.estado)||i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!leituraDivergenteComRecibo(i));
 // Network/transport failures carry no server verdict, so they never require review.
 const NOMES_TRANSPORTE=['AbortError','TimeoutError','NetworkError'];
 const redeTypeError=e=>e?.name==='TypeError'&&/fetch|network|load failed|conex/i.test(String(e.message||''));
@@ -51,6 +52,29 @@ export const atrasoRetentativa=(falhas,retryAfterMs=0,aleatorio=Math.random)=>
  Math.max(Number(retryAfterMs)||0,Math.min(300000,1000*2**Math.min(Math.max(falhas||0,0),9))*(.5+aleatorio()*.5));
 // UI hint only: a long transient streak is late, never a review requirement.
 export const itemAtrasado=i=>!terminal(i)&&!requerRevisaoFila(i)&&(i.falhas||0)>=8;
+// PEND-04: a write that has a receipt and both comparison snapshots, and whose
+// read-back differs, is "written, still checking". It is never parked and never
+// asks for review: only the read is repeated, never the write.
+export const leituraDivergenteComRecibo=i=>i?.estado==='confirmado_aguardando_leitura'&&!!i.recibo&&
+ Array.isArray(i.payload)&&i.payload.length>0&&i.preparado?.antes!=null&&i.preparado?.depois!=null&&
+ i.erro?.fase==='releitura'&&i.erro.categoria==='leitura';
+// Wait before the next comparison: the usual doubling up to 30 min, then every 6 h.
+export const ESPERA_RELEITURA_TETO_MS=1800000,ESPERA_RELEITURA_LONGA_MS=21600000,PISO_RELEITURA_MS=300000;
+export function atrasoReleituraDivergente(falhas,aleatorio=Math.random){
+ const n=Math.max(Number(falhas)||0,0),base=1000*2**Math.min(n,11);
+ return base<ESPERA_RELEITURA_TETO_MS?base*(.5+aleatorio()*.5):n>11?ESPERA_RELEITURA_LONGA_MS:ESPERA_RELEITURA_TETO_MS;
+}
+// A signal that the server may now show the written value (realtime notice of
+// one of the groups this request wrote to, focus, reconnection) may bring that
+// wait forward, never below PISO_RELEITURA_MS after the last comparison. Returns
+// the new time, or null when nothing changes. Unknown groups match any notice.
+// An entry parked by an older client is left to podeRetomarLeituraAutomaticamente.
+export function releituraAntecipada(i,agora,grupo=null){
+ if(!leituraDivergenteComRecibo(i)||i.leaseAte>agora||!(i.proximaTentativa>agora)||i.proximaTentativa===Number.MAX_SAFE_INTEGER)return null;
+ if(grupo){const grupos=gruposDasOperacoes(i.payload);if(grupos&&!grupos.includes(grupo))return null;}
+ const quando=Math.max(agora,(i.falhouEm||0)+PISO_RELEITURA_MS);
+ return quando<i.proximaTentativa?quando:null;
+}
 // Before phase tracking, a receipt failure could be mistaken for rejection.
 // A previously sent entry without proof remains uncertain, including old queues.
 export const revisaoDeRecusa=i=>['bloqueado_conflito','bloqueado_validacao'].includes(i.estado)&&i.erro?.rejeicaoConfirmada!==false&&i.erro?.categoria!=='sessao'&&!(i.enviadoEm&&i.erro&&!Object.hasOwn(i.erro,'rejeicaoConfirmada'));
@@ -172,14 +196,15 @@ export function podeRetomarReleituraDivergente(i,agora){
 // new evaluation per version, never a resend and never an automatic acceptance.
 export const VERSAO_REGRAS_CONFIRMACAO=2;
 const regrasAnteriores=v=>!(Number.isSafeInteger(v)&&v>=VERSAO_REGRAS_CONFIRMACAO);
-// Versioned form of podeRetomarReleituraDivergente, used by the automatic
-// resumption. The queue persists marcarReleituraDivergente() in the same
-// transaction that reopens the entry, so each version reopens it only once.
+// Form of podeRetomarReleituraDivergente used by the automatic resumption.
+// PEND-04: no longer limited to one comparison per rules version. An entry
+// parked by an older client is reopened whenever it is found; a new divergence
+// is then scheduled by atrasoReleituraDivergente instead of being parked again.
 export function podeRetomarReleituraDivergentePorVersao(i,agora){
  return i?.estado==='confirmado_aguardando_leitura'&&!!i.recibo&&
   Array.isArray(i.payload)&&i.payload.length>0&&
   i.preparado?.antes!=null&&i.preparado?.depois!=null&&
-  i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!(i.leaseAte>agora)&&regrasAnteriores(i.releituraRegrasVersao)&&
+  i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!(i.leaseAte>agora)&&
   i.erro?.fase==='releitura'&&i.erro.codigo==='LEITURA_DIVERGENTE'&&i.erro.categoria==='leitura';
 }
 export function marcarReleituraDivergente(i){i.releituraDivergenteVerificada=true;i.releituraRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;return i;}
@@ -214,6 +239,7 @@ export function orientacaoPendencia(i){
  if(categoria==='permissao')return 'Esta conta não tem permissão. Solicite revisão a um perfil autorizado; a regra de acesso continua válida.';
  if(i.estado.startsWith('bloqueado')&&!revisaoDeRecusa(i))return 'A recusa da gravação não foi comprovada. Retome o pedido original para consultar seu recibo.';
  if(categoria==='armazenamento'||i.estado==='persistencia_falhou')return 'O navegador não guardou a alteração. Baixe uma cópia antes de sair e verifique o armazenamento.';
+ if(leituraDivergenteComRecibo(i))return 'Esta alteração já foi gravada no servidor e tem recibo. O sistema continua conferindo a leitura sozinho, sem reenviar nada; nenhuma ação é necessária. Se preferir, abra a prévia para comparar os valores atuais.';
  if(i.recibo)return 'A gravação tem recibo. A retomada fará somente a leitura de confirmação. Se os valores atuais divergirem, confira a prévia antes de reconhecê-los; o original será preservado.';
  if(i.estado==='resultado_desconhecido')return 'O resultado ainda é desconhecido. A retomada consultará o recibo antes de repetir o mesmo pedido.';
  if(categoria==='conflito')return 'Compare a base original, sua alteração e o valor compartilhado antes de escolher.';
