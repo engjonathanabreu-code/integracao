@@ -49,17 +49,38 @@ function caso(patch={}){
  return c;
 }
 test('checagem acompanha o tique de 120 s da sincronização',()=>assert.equal(INTERVALO_VERSAO_MS,120000));
-test('fila vazia e sem edição: recarrega uma vez e registra a tentativa antes',async()=>{
+// A versão publicada só vale na segunda leitura seguida com o mesmo valor.
+const primeiraLeitura=async c=>{assert.equal(await c.verificador.passo(),'nada','a primeira leitura de uma versão diferente não decide nada');assert.equal(c.recargas,0);assert.deepEqual(c.avisos,[]);assert.equal(c.mem.m?.size??0,0);};
+test('fila vazia e sem edição: recarrega uma vez, na segunda leitura seguida da mesma versão, e registra a tentativa antes',async()=>{
  const c=caso();
+ await primeiraLeitura(c);
  assert.equal(await c.verificador.passo(),'recarregar');
  assert.equal(c.recargas,1);assert.deepEqual(c.avisos,[]);assert.deepEqual([...c.mem.m.values()],[B]);
  // A mesma aba volta com a versão antiga (recarga sem rede, por exemplo): não entra em laço.
  const depois=caso({mem:c.mem});
+ assert.equal(await depois.verificador.passo(),'nada');
  assert.equal(await depois.verificador.passo(),'avisar');assert.equal(depois.recargas,0);assert.deepEqual(depois.avisos,[{versao:B}]);
+});
+test('service worker antigo responde com a versão da checagem anterior: uma leitura só nunca recarrega nem avisa',async()=>{
+ // A aba já está em A (recarregada à mão) e o worker antigo ainda devolve o version.json guardado da publicação anterior, B.
+ const c=caso({publicada:B});
+ await primeiraLeitura(c);
+ // A checagem seguinte já vem atualizada pelo próprio worker: é a versão local.
+ c.publicada=A;assert.equal(await c.verificador.passo(),'nada');
+ assert.equal(c.recargas,0);assert.deepEqual(c.avisos,[null]);assert.equal(c.mem.m.size,0);
+ // Com pendência, a leitura isolada também não mostra o aviso de versão nova.
+ const p=caso({publicada:B,pendencias:3});
+ await primeiraLeitura(p);p.publicada=A;await p.verificador.passo();assert.deepEqual(p.avisos,[null]);
+ // Leituras que se alternam não contam; a mesma duas vezes seguidas conta, inclusive depois de uma falha de leitura.
+ const C='c0ffee1-20261203T0900Z',d=caso({publicada:B});
+ await primeiraLeitura(d);d.publicada=C;await primeiraLeitura(d);d.publicada=B;await primeiraLeitura(d);
+ d.publicada=null;assert.equal(await d.verificador.passo(),'nada');
+ d.publicada=B;assert.equal(await d.verificador.passo(),'recarregar');assert.equal(d.recargas,1);
 });
 test('com pendência ou edição o ponto de recarga nem é chamado',async()=>{
  for(const patch of [{pendencias:2},{editando:true},{pendencias:undefined}]){
   const c=caso(patch);
+  await primeiraLeitura(c);
   assert.equal(await c.verificador.passo(),'avisar');
   assert.equal(c.recargas,0);assert.deepEqual(c.avisos,[{versao:B}]);assert.equal(c.mem.m.size,0);
  }
@@ -67,6 +88,7 @@ test('com pendência ou edição o ponto de recarga nem é chamado',async()=>{
 test('ponto seguro que recusa ou falha vira aviso e permite nova tentativa automática',async()=>{
  for(const libera of [false,new Error('sessão alterada')]){
   const c=caso({libera});
+  await primeiraLeitura(c);
   assert.equal(await c.verificador.passo(),'recusada');
   assert.equal(c.recargas,0);assert.deepEqual(c.avisos,[{versao:B}]);assert.equal(c.mem.m.size,0,'nada foi recarregado: a tentativa não fica registrada');
   c.libera=true;assert.equal(await c.verificador.passo(),'recarregar');assert.equal(c.recargas,1);
@@ -74,30 +96,31 @@ test('ponto seguro que recusa ou falha vira aviso e permite nova tentativa autom
 });
 test('sem conseguir lembrar da tentativa não há recarga automática',async()=>{
  const semLeitura=caso({mem:{getItem:()=>{throw new DOMException('bloqueado','SecurityError');},setItem:()=>{},removeItem:()=>{}}});
+ await primeiraLeitura(semLeitura);
  assert.equal(await semLeitura.verificador.passo(),'avisar');assert.equal(semLeitura.recargas,0);
  const semGravacao=caso({mem:{getItem:()=>null,setItem:()=>{throw new DOMException('cota','QuotaExceededError');},removeItem:()=>{}}});
+ await primeiraLeitura(semGravacao);
  assert.equal(await semGravacao.verificador.passo(),'avisar');assert.equal(semGravacao.recargas,0);
 });
 test('sem rede, com a aba oculta ou sem resposta, nada muda e o aviso anterior fica',async()=>{
  const c=caso({pendencias:1});
- await c.verificador.passo();assert.deepEqual(c.avisos,[{versao:B}]);
- c.online=false;assert.equal(await c.verificador.passo(),'nada');assert.equal(c.leituras,1,'sem rede nem consulta');
- c.online=true;c.visivel=false;assert.equal(await c.verificador.passo(),'nada');assert.equal(c.leituras,1);
- c.visivel=true;c.publicada=null;assert.equal(await c.verificador.passo(),'nada');assert.equal(c.leituras,2);
+ await primeiraLeitura(c);await c.verificador.passo();assert.deepEqual(c.avisos,[{versao:B}]);
+ c.online=false;assert.equal(await c.verificador.passo(),'nada');assert.equal(c.leituras,2,'sem rede nem consulta');
+ c.online=true;c.visivel=false;assert.equal(await c.verificador.passo(),'nada');assert.equal(c.leituras,2);
+ c.visivel=true;c.publicada=null;assert.equal(await c.verificador.passo(),'nada');assert.equal(c.leituras,3);
  assert.deepEqual(c.avisos,[{versao:B}],'falha passageira não apaga o aviso');
 });
 test('aparelho já na versão publicada retira o aviso',async()=>{
- const c=caso({pendencias:1});await c.verificador.passo();
+ const c=caso({pendencias:1});await primeiraLeitura(c);await c.verificador.passo();
  c.publicada=A;assert.equal(await c.verificador.passo(),'nada');assert.deepEqual(c.avisos,[{versao:B},null]);
 });
 test('checagens sobrepostas não disparam duas recargas e nada roda depois de fechar',async()=>{
- const c=caso();
+ const c=caso();await primeiraLeitura(c);
  const [a,b]=await Promise.all([c.verificador.passo(),c.verificador.passo()]);
  assert.deepEqual([a,b].sort(),['nada','recarregar']);assert.equal(c.recargas,1);
  const f=caso();f.verificador.fechar();assert.equal(await f.verificador.passo(),'nada');assert.equal(f.leituras,0);
- const g=caso({pendencias:1});const pendente=g.verificador.passo();g.verificador.fechar();assert.equal(await pendente,'nada');assert.deepEqual(g.avisos,[]);
+ const g=caso({pendencias:1});await primeiraLeitura(g);const pendente=g.verificador.passo();g.verificador.fechar();assert.equal(await pendente,'nada');assert.deepEqual(g.avisos,[]);
 });
-
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 test('recarga automática usa o ponto seguro do suporte e repassa que é automática',async()=>{
  const sessao=()=>({owner:id(1),signal:new AbortController().signal,conferir:()=>{}});

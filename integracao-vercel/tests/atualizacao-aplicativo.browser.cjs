@@ -27,6 +27,9 @@ const assert=require('node:assert/strict');
 
   // Versão nova com alteração aguardando envio: só o aviso.
   publicada=nova;await page.evaluate(()=>{filaFixture.pendencias=[{id:'pendente'}];});
+  // A primeira leitura de uma versão diferente não decide nada (worker antigo pode
+  // devolver a cópia da checagem anterior); a segunda leitura seguida mostra o aviso.
+  await tique();await page.waitForTimeout(300);assert.equal(await aviso.count(),0,'uma leitura só não mostra o aviso');
   await tique();await aviso.waitFor();
   assert.match(await aviso.innerText(),/Há uma versão nova do Integração/);assert.equal(await chamadas(),0,'com pendência o ponto seguro nem é chamado');
   // O botão passa pelo mesmo ponto seguro e, recusado, explica o que fazer.
@@ -59,7 +62,7 @@ const assert=require('node:assert/strict');
   // Troca de conta descarta o aviso e o verificador anteriores.
   await page.evaluate(()=>{pontoSeguro.libera=false;filaFixture.pendencias=[{id:'pendente'}];renderizarAviso('outra-conta');});
   assert.equal(await aviso.count(),0);
-  await tique();await aviso.waitFor();assert.equal(await chamadas(),5);
+  await tique();await tique();await aviso.waitFor();assert.equal(await chamadas(),5);
   assert.deepEqual(errors,[]);await context.close();
  }
  // Ponto seguro real (gancho de sincronização), com uma alteração recusada parada na fila.

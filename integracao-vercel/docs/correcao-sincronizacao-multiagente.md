@@ -307,4 +307,7 @@ Casos em `tests/fase0-integracao.test.js`.
   inclusive arquivo aguardando envio (foto ou pacote do Campo sem rede, arquivo em conflito): o ponto seguro
   só exige que a fila de arquivos guardada (`integracao-fila-arquivos-<conta>`) seja exatamente a que está em
   memória (`arquivosPendentesGravados`). A recarga automática continua exigindo fila encerrada e nenhum arquivo
-  pendente.
+  pendente. A versão publicada só vale, para o aviso e para a recarga, quando duas leituras seguidas de
+  `/version.json` trazem a mesma: o service worker instalado antes desta publicação responde esse arquivo com a
+  cópia da checagem anterior até todas as abas fecharem, e uma leitura isolada fazia o aparelho recarregar
+  sozinho sem haver versão nova. O custo é um tique (120 s) a mais para perceber a publicação.

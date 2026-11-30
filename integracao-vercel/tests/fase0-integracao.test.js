@@ -295,6 +295,8 @@ test('(d) PEND-05 diante das outras frentes: pausa por versão, conferência, re
  const verificador=criarVerificadorAtualizacao({versaoLocal:VERSAO_CLIENTE,lerVersao:async()=>publicada,pendencias:()=>ativos(fila_).length,editando:()=>editando,
   recarregar:async()=>{recargas++;return filaPermiteAtualizar(fila_,false);},
   memoria:{getItem:k=>memoria.get(k)??null,setItem:(k,v)=>memoria.set(k,v),removeItem:k=>memoria.delete(k)},online:()=>true,visivel:()=>true,onAviso:a=>avisos.push(a)});
+ // A versão publicada só vale na segunda leitura seguida (worker antigo pode devolver a da checagem anterior).
+ assert.equal(await verificador.passo(),'nada');assert.deepEqual([recargas,avisos],[0,[]]);
  assert.equal(await verificador.passo(),'avisar');
  assert.deepEqual([recargas,avisos],[0,[{versao:publicada}]]);
  // Fila encerrada, mas com edição aberta: continua só avisando.
