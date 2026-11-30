@@ -5,8 +5,9 @@ import handler from '../api/ia.js';
 import { FORMATOS_IA, formatoRespostaIA } from '../server/formatos-ia.js';
 import { chamarOpenAI, configuracaoDocumentosIA } from '../server/openai.js';
 import { CATEGORIAS_DEVOLUTIVA_IA, STATUS_CONFERENCIA_DEVOLUTIVA, validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva } from '../src/devolutivas-ia-validacao.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 // Conferência mínima do modo estrito: todo objeto fecha as propriedades e exige todas.
 function estrito(s, onde = '') {
   if (s.type === 'object') {

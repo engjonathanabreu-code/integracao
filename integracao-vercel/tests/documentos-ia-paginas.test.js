@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { LIMITE_DOCUMENTO_IA, LIMITE_PAGINAS_PDF_IA, validarPaginasPDF, conferirPaginasPDF, transcreverPDFGrande } from '../src/documentos-ia-envio.js';
 import { LIMITE_PAGINAS_PDF_IA as LIMITE_SERVIDOR, contarPaginasPDF, limitarPaginasPDF, chamarOpenAI, ErroIA } from '../server/openai.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 // Nenhuma chamada real: o envio e o fetch são sempre simulados.
 const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
@@ -39,7 +40,7 @@ test('IA-C3: PDF pequeno também é contado antes do envio; falha ao abrir não 
   await assert.rejects(conferirPaginasPDF({}, async () => fora.pdf), /31 páginas/); assert.equal(fora.destruido(), true); assert.deepEqual(fora.abertas, []);
   assert.equal(await conferirPaginasPDF({}, async () => { throw new Error('PDF protegido'); }), null);
   // Na tela, a contagem acontece antes de ler o arquivo para envio.
-  const analisar = fonte.slice(fonte.indexOf('async function analisarDocumentoIA('), fonte.indexOf('const MAX_LOTE_DEVOLUTIVA'));
+  const analisar = declaracoes('App.jsx', 'analisarDocumentoIA');
   assert.ok(analisar.indexOf('if (!grande && arquivo.type === "application/pdf") await conferirPaginasPDF(arquivo);') > 0);
   assert.ok(analisar.indexOf('await conferirPaginasPDF(arquivo)') < analisar.indexOf('await lerBase64(arquivo)'));
   assert.ok(analisar.indexOf('await conferirPaginasPDF(arquivo)') < analisar.indexOf('transcreverPDFGrande('));

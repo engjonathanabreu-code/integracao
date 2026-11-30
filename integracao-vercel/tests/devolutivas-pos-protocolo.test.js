@@ -73,6 +73,7 @@ test('COD-M11: formulário da meta, edição e análise usam a mesma regra de ti
  const formMeta=readFileSync(new URL('../src/ModalMetaERP.jsx',import.meta.url),'utf8');
  const campoMeta=formMeta.slice(formMeta.indexOf('<input id="mtda"'),formMeta.indexOf('setArquivosDev(atuais =>'));
  assert.match(campoMeta,/accept=\{EXTENSOES_ACEITAS\}/);assert.match(campoMeta,/validarLoteDevolutiva\(/);
- const analise=app.slice(app.indexOf('const validarArquivos = (lista, juntos = [])'),app.indexOf('const rodarEtapa1 = async'));
+ const modalAnalise=readFileSync(new URL('../src/ModalAnaliseDevolutiva.jsx',import.meta.url),'utf8');
+ const analise=modalAnalise.slice(modalAnalise.indexOf('const validarArquivos = (lista, juntos = [])'),modalAnalise.indexOf('const rodarEtapa1 = async'));
  assert.match(analise,/arquivoDevolutivaAceito\(/);
 });
