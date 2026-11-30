@@ -159,6 +159,7 @@ import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
 import {importarIntegrado, validarPacote} from './importar-integrado.js';
+import {situacaoInatividade, textoAvisoInatividade} from './sessao-inatividade.js';
 import { useState, useEffect, useRef, Fragment, Component } from "react";
 import {
   Mail, Radio, FileText, Upload, Check, AlertTriangle, AlertCircle, MoreHorizontal, Eye, EyeOff, ChevronLeft, Search, Sparkles, History, LogOut, KeyRound, Paperclip, Reply, Smile,
@@ -11074,6 +11075,9 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   const erros = [];
   if (f.titulo.trim().length < 3) erros.push("Informe o título da meta");
   if (!f.responsaveis.length) erros.push("Selecione ao menos um responsável");
+  // USO-M10: 16 metas estavam sem setor; com setores cadastrados, a meta precisa de um.
+  const setoresAtivosMeta = setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false);
+  if (setoresAtivosMeta.length && !f.setor) erros.push("Selecione o setor da meta");
   if (f.associacao_tipo !== "avulsa" && !f.associacao_id) erros.push("Selecione o item que será associado à meta");
   if (f.devolutiva) {
     if (nova && !registroDev) erros.push("Cadastre a devolutiva em Metas > Devolutivas e selecione o registro acima");
@@ -11249,7 +11253,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         <div><label className="rot" htmlFor="mts">Semana</label><input id="mts" type="date" className="inp" value={f.semana_inicio} onChange={(e) => set("semana_inicio", e.target.value)} />{semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) !== f.semana_inicio && <div className="ajuda">A semana começa na segunda-feira: será gravada como {dataBR(semanaAoSalvar(f.semana_inicio, meta?.semana_inicio))}.</div>}</div>
         <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className="inp" value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}</div>
         <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div><label className="rot" htmlFor="mtse">Setor</label><select id="mtse" className="inp" value={f.setor} onChange={(e) => set("setor", e.target.value)}><option value="">Sem setor</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id}>{s.nome}</option>)}</select></div>
+        <div><label className="rot" htmlFor="mtse">{setoresAtivosMeta.length ? "Setor (obrigatório)" : "Setor"}</label><select id="mtse" className={`inp${ev.setor ? " erro" : ""}`} value={f.setor} aria-invalid={!!ev.setor} onBlur={() => tocar("setor")} onChange={(e) => { tocar("setor"); set("setor", e.target.value); }}><option value="">{setoresAtivosMeta.length ? "Selecione o setor" : "Sem setor"}</option>{setoresAtivosMeta.map((s) => <option key={s.id}>{s.nome}</option>)}</select>{ev.setor && <div className="msg-erro" role="alert">{ev.setor}</div>}</div>
         <div style={{ gridColumn: "1 / -1" }}>
           <label className="rot" htmlFor="mta">Associar meta a</label>
           <select id="mta" className="inp" value={f.associacao_tipo} onChange={(e) => { set("associacao_tipo", e.target.value); set("associacao_id", ""); }}>{ASSOC_TIPOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
@@ -11262,7 +11266,8 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           </div>
         )}
       </div>
-      <div style={{ marginTop: 14 }}><SeletorIcone valor={f.icone} sugestao={sugerirIcone(f.titulo)} onEscolher={(v) => set("icone", v)} /></div>
+      {/* USO-M10: nenhuma das 180 metas escolheu ícone; a escolha fica recolhida e o card usa o sugerido. */}
+      <details style={{ marginTop: 14 }} open={camposIniciais.current.icone ? true : undefined}><summary className="rot" style={{ cursor: "pointer", display: "list-item" }}>Ícone do card (opcional)</summary><SeletorIcone valor={f.icone} sugestao={sugerirIcone(f.titulo)} onEscolher={(v) => set("icone", v)} rotulo="Escolha um ícone ou deixe em auto (o card usa o sugerido)" /></details>
       <span className="rot" style={{ marginTop: 14 }}>Responsáveis (obrigatório)</span>
       <div className="flex flex-wrap gap-2">
         {(db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta").map((u) => (
@@ -11284,7 +11289,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   );
 }
 
-function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar }) {
+function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar, focarComentario = false }) {
   const [item, setItem] = useState("");
   const [comentario, setComentario] = useState("");
   const [excluir, setExcluir] = useState(false);
@@ -11297,6 +11302,9 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
   const [confirmarRevisao, setConfirmarRevisao] = useState(false);
   const [relatorioIA, setRelatorioIA] = useState(false);
   const entradaArquivo = useRef(null);
+  // USO-M12: aberta pelo "Comentar" do cartão, a meta já mostra a caixa de comentário com o cursor nela.
+  const campoComentario = useRef(null);
+  useEffect(() => { if (!focarComentario) return; const el = campoComentario.current; el?.scrollIntoView?.({ block: "center" }); el?.focus?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const envio = useConfirmacaoEdicao(mutar, setToast);
   // EDI-M5: com aviso adiado desta meta, Editar primeiro carrega a versão atual
   // (nenhum formulário está aberto ainda) e, se ela mudou, mostra o que mudou.
@@ -11470,7 +11478,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span></span><div style={{ marginTop: 2 }}>{c.texto}</div></div>)}
       {colabora && (
         <div className="flex gap-2" style={{ marginTop: 6 }}>
-          <input className="inp" value={comentario} placeholder="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
+          <input ref={campoComentario} className="inp" value={comentario} placeholder="Escreva um comentário" aria-label="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
           <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
         </div>
       )}
@@ -11536,6 +11544,8 @@ function CartaoMeta({ db, m, usuario, onAbrir, atrasada, acoesOrdem, compacto })
         {acao && !compacto && <span className={`acao-meta${acao === "Aguardando aprovação" ? " pendente" : ""}`}>{acao}</span>}
         {acao && compacto && <span className="meta-acao-compacta">{acao}</span>}
       </button>
+      {/* USO-M12: comentário e checklist são 45% das ações; o comentário fica a um toque no cartão. */}
+      {podeColaborarMeta(m, usuario) && <button type="button" className="meta-card-comentar" onClick={() => onAbrir(m, { comentar: true })} aria-label={`Comentar na meta ${m.titulo}`}><MessageSquare size={13} />Comentar{(m.comentarios || []).length ? ` (${m.comentarios.length})` : ""}</button>}
 
     </div>
   );
@@ -11577,7 +11587,8 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
-  const abrir = (m) => setDetalhe(m.id);
+  const [focoComentario, setFocoComentario] = useState(false);
+  const abrir = (m, opcoes) => { setFocoComentario(!!opcoes?.comentar); setDetalhe(m.id); };
   // A ordem é da coluna inteira da pessoa: com filtro de setor, a troca acontece entre as metas visíveis sem embaralhar as demais.
   const moverNaColuna = (u, lista, i, dir) => {
     const j = i + dir;
@@ -11806,7 +11817,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
         );
       })()}
 
-      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} onEditar={() => { const m = db.metas.find((x) => x.id === detalhe); setDetalhe(null); setEditando(m); }} onFechar={() => setDetalhe(null)} />}
+      {detalhe && <ModalDetalheMeta db={db} metaId={detalhe} usuario={usuario} ir={ir} mutar={mutar} setToast={setToast} focarComentario={focoComentario} onEditar={() => { const m = db.metas.find((x) => x.id === detalhe); setDetalhe(null); setFocoComentario(false); setEditando(m); }} onFechar={() => { setDetalhe(null); setFocoComentario(false); }} />}
       {editando && <ModalMetaERP db={db} meta={editando.id ? editando : null} prefill={editando === "nova" || editando.id ? null : editando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditando(null)} />}
       {analiseDevolutiva && <ModalAnaliseDevolutiva db={db} meta={analiseDevolutiva === "nova" ? null : analiseDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnaliseDevolutiva(null)} />}
       {cadastroDevolutiva && <ModalCadastroDevolutiva db={db} meta={cadastroDevolutiva === "nova" ? null : cadastroDevolutiva} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setCadastroDevolutiva(null)} />}
@@ -13065,21 +13076,26 @@ export default function App() {
     });
   };
 
+  // USO-C12: aviso 5 minutos antes de encerrar por falta de uso.
+  const [avisoOcioso, setAvisoOcioso] = useState(""), avisoOciosoVisivel = useRef(false);
   useEffect(() => {
     if (!usuarioId) return undefined;
     ultimoUso.current = Date.now();
-    const marcar = () => { ultimoUso.current = Date.now(); };
+    const marcar = () => { ultimoUso.current = Date.now(); if (avisoOciosoVisivel.current) { avisoOciosoVisivel.current = false; setAvisoOcioso(""); } };
     const eventos = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
     const iv = setInterval(async () => {
-      if (Date.now() - ultimoUso.current > LIMITE_OCIOSO_MS) {
-        clearInterval(iv);
+      const edicao = estadoEdicaoAtual();
+      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao });
+      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs, edicao)); }
+      if (fase === "encerrar") {
+        clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso("");
         if(!AMBIENTE.DEMO && temSessao()){try{await registrarAcesso("logout","inatividade");}catch{ /* A ausência do evento permanece explícita no relatório. */ }}
         mutar((d) => d, "Sessão encerrada por inatividade");
         compartilhado.close(); setUsuarioId(null); setAviso("Sessão encerrada depois de 2 horas sem uso. Entre de novo.");
       }
     }, 20000);
-    return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); };
+    return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso(""); };
   }, [usuarioId]); // eslint-disable-line
 
   // SYNC-M8: na tela de entrada, quantas alterações cada conta guarda aqui.
@@ -13327,6 +13343,7 @@ export default function App() {
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando moradores de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
+      {avisoOcioso && <div className="toast toast-erro" role="alertdialog" aria-label="Sessão prestes a encerrar" style={{ bottom: 150, alignItems: "center", width: "min(520px, calc(100vw - 32px))" }}><span style={{ flex: 1 }}>{avisoOcioso}</span><button type="button" className="btn btn-sm" onClick={() => { ultimoUso.current = Date.now(); avisoOciosoVisivel.current = false; setAvisoOcioso(""); }}>Continuar</button></div>}
       {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}
     </div>
   );

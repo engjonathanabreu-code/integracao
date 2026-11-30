@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {situacaoInatividade, textoAvisoInatividade, AVISO_OCIOSO_ANTES_MS} from '../src/sessao-inatividade.js';
+
+// USO-C12: a sessão era encerrada depois de 2 horas sem uso, sem aviso.
+const LIMITE=2*60*60*1000, MIN=60*1000;
+
+test('fases da inatividade: ativo, aviso nos 5 minutos finais e encerrar no limite',()=>{
+  assert.equal(AVISO_OCIOSO_ANTES_MS,5*MIN);
+  const em=ocioso=>situacaoInatividade({agora:ocioso,ultimoUso:0,limite:LIMITE});
+  assert.equal(em(0).fase,'ativo');
+  assert.equal(em(LIMITE-5*MIN-1).fase,'ativo');
+  assert.deepEqual(em(LIMITE-5*MIN),{fase:'aviso',restanteMs:5*MIN});
+  assert.deepEqual(em(LIMITE-30*1000),{fase:'aviso',restanteMs:30*1000});
+  assert.deepEqual(em(LIMITE),{fase:'encerrar',restanteMs:0});
+  assert.deepEqual(em(LIMITE*3),{fase:'encerrar',restanteMs:0});
+});
+
+test('no limite, uma gravação em andamento termina antes de encerrar',()=>{
+  const fim={agora:LIMITE+1,ultimoUso:0,limite:LIMITE};
+  assert.equal(situacaoInatividade({...fim,edicao:'enviando'}).fase,'aguardando-envio');
+  for(const edicao of ['rascunho','pendente',undefined])assert.equal(situacaoInatividade({...fim,edicao}).fase,'encerrar');
+});
+
+test('texto do aviso diz quanto falta e alerta só sobre rascunho não enviado',()=>{
+  assert.equal(textoAvisoInatividade(5*MIN),'A sessão será encerrada por falta de uso em 5 minutos. Mexa na tela ou toque em Continuar para seguir conectado.');
+  assert.match(textoAvisoInatividade(20*1000),/em 1 minuto\./);
+  assert.match(textoAvisoInatividade(4*MIN+1,'rascunho'),/em 5 minutos\. Há um formulário aberto com alterações não salvas: salve antes/);
+  assert.doesNotMatch(textoAvisoInatividade(4*MIN,'pendente'),/formulário aberto/,'pedido na fila não se perde');
+});
+
+test('App mostra o aviso com Continuar e usa a regra para encerrar',()=>{
+  const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+  assert.match(fonte,/import \{situacaoInatividade, textoAvisoInatividade\} from '\.\/sessao-inatividade\.js';/);
+  assert.match(fonte,/situacaoInatividade\(\{ agora: Date\.now\(\), ultimoUso: ultimoUso\.current, limite: LIMITE_OCIOSO_MS, edicao \}\)/);
+  assert.match(fonte,/if \(fase === "encerrar"\) \{/);
+  assert.match(fonte,/role="alertdialog" aria-label="Sessão prestes a encerrar"[^>]*><span style=\{\{ flex: 1 \}\}>\{avisoOcioso\}<\/span><button type="button" className="btn btn-sm" onClick=\{[^\n]*?\}>Continuar<\/button>/);
+  assert.doesNotMatch(fonte,/Date\.now\(\) - ultimoUso\.current > LIMITE_OCIOSO_MS/,'o encerramento passa pela regra única');
+});

@@ -6,6 +6,7 @@
 export const CAMPO_DO_ERRO_META = {
   "Informe o título da meta": "titulo",
   "Selecione ao menos um responsável": "responsaveis",
+  "Selecione o setor da meta": "setor",
   "Selecione o item que será associado à meta": "associacao",
   "Cadastre a devolutiva em Metas > Devolutivas e selecione o registro acima": "registroDev",
   "O núcleo deve ser o mesmo da devolutiva vinculada": "associacao",
