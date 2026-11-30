@@ -78,3 +78,18 @@ export function descreverMudancasMeta(antes = {}, depois = {}, { campos, nomeUsu
   if (mudou('devolutiva') && !antes.devolutiva !== !depois.devolutiva) linhas.push(depois.devolutiva ? 'marcada como devolutiva' : 'deixou de ser devolutiva (dados guardados)');
   return linhas;
 }
+
+/* ---------- EDI-M6: prazo antes do início da semana ---------- */
+export const ERRO_PRAZO_ANTES_DA_SEMANA = 'O prazo não pode ser antes do início da semana';
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+// Prazo (YYYY-MM-DD) anterior à segunda-feira em que a meta é gravada. Datas
+// incompletas (campo sendo apagado) não são julgadas aqui.
+export const prazoAntesDaSemana = (prazo, semana) => DATA_ISO.test(String(prazo || '')) && DATA_ISO.test(String(semana || '')) && prazo < semana;
+// Mensagem de erro do formulário, ou ''. `semana` é a segunda-feira que será
+// gravada. Na edição, só bloqueia se este formulário mexeu no prazo ou na
+// semana: meta antiga já incoerente continua editável nos outros campos.
+export function erroPrazoSemanaMeta({ prazo, semana, semanaDigitada = semana }, inicial = null) {
+  if (!prazoAntesDaSemana(prazo, semana)) return '';
+  if (inicial && prazo === inicial.prazo && semanaDigitada === inicial.semana_inicio) return '';
+  return ERRO_PRAZO_ANTES_DA_SEMANA;
+}

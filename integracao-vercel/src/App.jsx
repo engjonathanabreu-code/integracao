@@ -142,7 +142,7 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
-import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta } from './metas-edicao.js';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta } from './metas-edicao.js';
 import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
 import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
@@ -11065,6 +11065,8 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   if (f.titulo.trim().length < 3) erros.push("Informe o título da meta");
   if (!f.responsaveis.length) erros.push("Selecione ao menos um responsável");
   if (f.associacao_tipo !== "avulsa" && !f.associacao_id) erros.push("Selecione o item que será associado à meta");
+  // EDI-M6: prazo antes da segunda-feira da semana não é aceito (a devolutiva segue a regra da chegada).
+  if (!f.devolutiva && erroPrazoSemanaMeta({ prazo: f.prazo, semana: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), semanaDigitada: f.semana_inicio }, nova ? null : camposIniciais.current)) erros.push("O prazo não pode ser antes do início da semana");
   if (f.devolutiva) {
     if (nova && !registroDev) erros.push("Cadastre a devolutiva em Metas > Devolutivas e selecione o registro acima");
     if (registroDev && f.associacao_id !== registroDev.associacao_id) erros.push("O núcleo deve ser o mesmo da devolutiva vinculada");
@@ -11237,7 +11239,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           <div className="ajuda">Marque os que já estão feitos. O Enter cria o próximo item.</div>
         </div>
         <div><label className="rot" htmlFor="mts">Semana</label><input id="mts" type="date" className="inp" value={f.semana_inicio} onChange={(e) => set("semana_inicio", e.target.value)} />{semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) !== f.semana_inicio && <div className="ajuda">A semana começa na segunda-feira: será gravada como {dataBR(semanaAoSalvar(f.semana_inicio, meta?.semana_inicio))}.</div>}</div>
-        <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className="inp" value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}</div>
+        <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className={`inp${ev.prazo ? " erro" : ""}`} min={f.devolutiva ? undefined : semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) || undefined} value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onBlur={() => tocar("prazo")} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}{ev.prazo && <div className="msg-erro" role="alert">{ev.prazo}</div>}</div>
         <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div><label className="rot" htmlFor="mtse">Setor</label><select id="mtse" className="inp" value={f.setor} onChange={(e) => set("setor", e.target.value)}><option value="">Sem setor</option>{setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false).map((s) => <option key={s.id}>{s.nome}</option>)}</select></div>
         <div style={{ gridColumn: "1 / -1" }}>

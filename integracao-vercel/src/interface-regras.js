@@ -14,6 +14,7 @@ export const CAMPO_DO_ERRO_META = {
   "Informe a data de chegada da devolutiva": "chegadaDev",
   "Informe o prazo final para responder": "prazoDev",
   "O prazo não pode ser antes da chegada": "prazoDev",
+  "O prazo não pode ser antes do início da semana": "prazo",
   "Envie o arquivo da devolutiva": "arquivosDev",
 };
 
