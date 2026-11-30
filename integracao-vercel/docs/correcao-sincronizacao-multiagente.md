@@ -191,3 +191,51 @@ remove a restauração do pacote em outro aparelho.
 - **Consequência conhecida:** a prova periódica de conflito "já está no servidor" (a cada 120 s) deixa de pegar
   carona no relógio de 3 s quando há dependentes e passa a depender do tick de 120 s, como já acontecia com um
   conflito sem dependentes.
+
+## Adendo — pendências de 30/11/2026, Fase 0: classificação de erros (PEND-07)
+
+Auditoria em `docs/auditoria-pendencias-20261130/` (`A-fila.md` seção 4 e achado 7; `B-validacao.md` L10, L11 e L13).
+Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`.
+
+- **C1 `validacao`, classe 23 pelo SQLSTATE:** `23503` e `23505` chegam do PostgREST com HTTP 409 e eram
+  classificados como `conflito` (revisão de três versões sem campo para escolher). A classe 23 inteira passa a
+  ser decidida pelo SQLSTATE antes do status: `bloqueado_validacao`, em revisão. `PT409` e 409 sem código
+  continuam `conflito`.
+- **C1 `versao` (categoria nova) — alteração da garantia 5, explícita:** coluna, função ou tabela ausente
+  (`42703`, `42883`, `42P01`, `PGRST202`, `PGRST204`, `PGRST205`) é o cliente e o banco em versões diferentes,
+  não uma recusa do pedido. Mesmo com status recebido, o item **não** vai para revisão: fica em
+  `pendente_local`, `resultado_desconhecido` ou `confirmado_aguardando_leitura` (conforme já tenha payload ou
+  recibo), com `erro.categoria='versao'`, `erro.versaoCliente` e nova tentativa em 1, 2, 4, 8, 16 e depois a
+  cada 30 min. `retomarTransitorias` (foco, reconexão, sessão, tick) não encurta essa espera. Ao abrir a fila
+  em outra versão do aplicativo (`VERSAO_CLIENTE`), o item volta na hora; o que um cliente anterior deixou em
+  `bloqueado_validacao` por esses códigos é rearmado uma única vez. Garantias 1 a 4 não mudam: mesmo pedido,
+  consulta de `integracao_consultar_pedido` antes de qualquer reenvio, original preservado, e o pedido seguinte
+  da mesma unidade continua esperando. A pausa é do item (e de quem depende dele), não da fila inteira: toda
+  espera fica em `proximaTentativa`, visível para quem agenda as passagens.
+- **C1 `transitoria`, teto do tempo-limite do banco:** `57014` e `55P03` respondidos no envio, repetidos 5 vezes
+  ao longo de 10 min ou mais (mesmos contadores do 500 determinístico), marcam `erro.tempoLimiteRepetido`. O item
+  continua `resultado_desconhecido`, sem revisão, com uma tentativa por hora que `retomarTransitorias` não
+  adianta. A retomada pela tela (`retomar`) zera o teto. O 500 determinístico continua indo para revisão.
+- **Relato dos aparelhos:** códigos locais têm apelido de 5 caracteres (lista em
+  `src/diagnostico-sincronizacao.js`), `PGRSTnnn` vira `PGnnn`, o teto do tempo-limite é `TLREP` e o rascunho do
+  protocolo 1 importado como rejeitado (único `bloqueado_validacao` sem `erro`) é `LEGAD`, com orientação
+  própria. Nenhum estado nem motivo de espera novo: os validadores do banco não mudam por isso.
+
+  | Código no relato | Código guardado no item | O que é |
+  | --- | --- | --- |
+  | `SVINC` | `CLIENTE_SEM_VINCULO_CANONICO` | ficha sem vínculo confirmado com o cliente no servidor |
+  | `SEMOP` | `INTENCAO_SEM_OPERACOES` | a preparação não gerou nenhuma operação de gravação |
+  | `LOCSV` | `CADASTRO_LOCAL_SEM_VINCULO` | registro criado só no aparelho, sem identidade no banco |
+  | `MUNNE` | `MUNICIPIO_NAO_ENCONTRADO` | município da alteração não existe mais |
+  | `EDINV` | `EDICAO_LOCAL_INVALIDA` | edição que o ERP não aceita por esta via (conversas, mensagens) |
+  | `RECIN` / `RECIV` | `RECIBO_INCONCLUSIVO` / `RECIBO_INVALIDO` | consulta do recibo sem resposta útil / recibo que não cobre as operações |
+  | `CAMLI` / `CAMDP` | `CAMPO_COPIA_LEITURA_INCONCLUSIVA` / `CAMPO_COPIA_COM_DEPENDENTES` | cópia do pacote de Campo que não pôde ser encerrada |
+  | `REVNE` | `REVISAO_NECESSARIA` | o item mudou durante uma verificação |
+  | `CLIND` / `CARAL` | `CLIENTE_INDISPONIVEL` / `CARGA_ALTERADA` | leitura de cliente negada ou alterada no meio da carga |
+  | `STORD` / `STOUP` | `STORAGE_READ` / `STORAGE_UPLOAD` | leitura ou envio de arquivo recusado pelo armazenamento |
+  | `PGnnn` | `PGRSTnnn` | código do PostgREST (por exemplo `PG202`, função ausente) |
+  | `TLREP` | `57014` ou `55P03` com `tempoLimiteRepetido` | tempo-limite do banco repetido, no teto de uma tentativa por hora |
+  | `LEGAD` | (sem erro guardado) | rascunho do protocolo 1 importado como rejeitado |
+- **Módulo `notificacoes`:** continua relatado como `outros`. O SQL que o inclui no validador está preparado,
+  **não aplicado**, em `supabase/operacoes/pendencias-20261130/20261201080000_diagnostico_modulo_notificacoes.sql`;
+  a lista do cliente só muda depois dele.

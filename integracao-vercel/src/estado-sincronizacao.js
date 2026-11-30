@@ -8,6 +8,10 @@ const redeTypeError=e=>e?.name==='TypeError'&&/fetch|network|load failed|conex/i
 // is a legacy number (TimeoutError=23, AbortError=20), never a SQLSTATE.
 const codigoTexto=e=>typeof e?.code==='string'&&e.code?e.code:undefined;
 const REGISTRO_INDISPONIVEL=/registro indispon[ií]vel/i;
+// PEND-07 `versao`: a missing column, function or table means that this client
+// and the database are at different versions. That is a failure of the system,
+// not a verdict on the request: the entry pauses and resumes by itself.
+export const CODIGOS_VERSAO_SISTEMA=Object.freeze(['42703','42883','42P01','PGRST202','PGRST204','PGRST205']);
 export function classificarFalha(e){
  const restricao=restricaoDaFalha(e),regra=regraDaFalha(e)?.regra;
  const vistos=new Set(),nomes=new Set(),mensagens=[];let status,codigo,rede=false;
@@ -22,8 +26,12 @@ export function classificarFalha(e){
   :status===403||codigo==='42501'?'permissao'
   :codigo.startsWith('PERSISTENCIA')||['QuotaExceededError','InvalidStateError'].some(n=>nomes.has(n))?'armazenamento'
   :codigo==='LEITURA_DIVERGENTE'?'leitura'
+  :CODIGOS_VERSAO_SISTEMA.includes(codigo)?'versao'
   :codigo==='P0001'&&mensagens.some(m=>REGISTRO_INDISPONIVEL.test(m))?'registro_indisponivel'
-  :['P0001','23514','23P01','INTENCAO_SEM_OPERACOES'].includes(codigo)?'validacao'
+  // PEND-07: integrity violations (class 23) are decided by SQLSTATE before the
+  // HTTP status. PostgREST answers 23503/23505 with 409, which is not an edit
+  // conflict: there are no fields to choose between.
+  :['P0001','INTENCAO_SEM_OPERACOES'].includes(codigo)||/^23/.test(codigo)?'validacao'
   :status===409||codigo==='PT409'?'conflito'
   :rede&&!Number.isFinite(status)?'transitoria'
   :[400,404,422].includes(status)||/^(22|23)/.test(codigo)?'validacao':'transitoria';
@@ -35,6 +43,9 @@ export function classificarFalha(e){
 // 58, internal XX) may be treated as deterministic once it repeats unchanged for
 // long enough. A 500 without SQLSTATE (gateway, auth, empty body) never is.
 export const erroServidorDeterministico=(status,codigo)=>status===500&&/^[0-9A-Z]{5}$/.test(String(codigo||''))&&!/^(08|25|40|53|55|57|58|XX)/.test(String(codigo));
+// PEND-07: a database timeout answered by the server (statement 57014, lock
+// 55P03). Transient, but the same one repeated on the write gets a ceiling.
+export const tempoLimiteBanco=(status,codigo)=>Number.isFinite(status)&&['57014','55P03'].includes(String(codigo||''));
 // C1 backoff, based on consecutive failures (also before any send).
 export const atrasoRetentativa=(falhas,retryAfterMs=0,aleatorio=Math.random)=>
  Math.max(Number(retryAfterMs)||0,Math.min(300000,1000*2**Math.min(Math.max(falhas||0,0),9))*(.5+aleatorio()*.5));
@@ -43,6 +54,10 @@ export const itemAtrasado=i=>!terminal(i)&&!requerRevisaoFila(i)&&(i.falhas||0)>
 // Before phase tracking, a receipt failure could be mistaken for rejection.
 // A previously sent entry without proof remains uncertain, including old queues.
 export const revisaoDeRecusa=i=>['bloqueado_conflito','bloqueado_validacao'].includes(i.estado)&&i.erro?.rejeicaoConfirmada!==false&&i.erro?.categoria!=='sessao'&&!(i.enviadoEm&&i.erro&&!Object.hasOwn(i.erro,'rejeicaoConfirmada'));
+// PEND-07: the only bloqueado_validacao without an error is a protocol-1 draft
+// imported as rejected (fila-intencoes, `legado.rejeitada`); its old message
+// was not carried over. Derived, so the stored entry keeps its format.
+export const legadoRecusadoSemErro=i=>i?.estado==='bloqueado_validacao'&&!i.erro;
 // C1/C5: a transient or session failure without a server refusal may become
 // eligible again. Old clients stored 401 as a "confirmed" rejection; a session
 // failure is never a business refusal. Leases, receipts and payloads are kept.
@@ -50,10 +65,30 @@ export function retomavelTransitoria(i,agora){
  const categoria=i?.erro?.categoria;
  return !!i&&!terminal(i)&&!(i.leaseAte>agora)&&['transitoria','sessao'].includes(categoria)&&
   !['persistencia_falhou','legado_revisao'].includes(i.estado)&&!revisaoDeRecusa(i)&&
-  (categoria==='sessao'||i.erro.rejeicaoConfirmada!==true);
+  (categoria==='sessao'||i.erro.rejeicaoConfirmada!==true)&&
+  // PEND-07: past the timeout ceiling no signal brings the retry forward.
+  !i.erro.tempoLimiteRepetido;
 }
 // Eligible state for a resumed item: same identity, payload, receipt and phase.
 export const estadoRetomado=i=>i.estado.startsWith('bloqueado')?i.recibo?'confirmado_aguardando_leitura':i.payload?'resultado_desconhecido':'pendente_local':i.estado;
+// PEND-07: pause after a version failure, 1 min doubling up to 30 min. Focus,
+// reconnection and the periodic tick do not shorten it (retomavelTransitoria
+// ignores this category); a different client version reopens it at once.
+export const atrasoFalhaVersao=falhas=>Math.min(1800000,60000*2**Math.min(Math.max((Number(falhas)||1)-1,0),5));
+export const pausaDeVersao=i=>!!i&&!terminal(i)&&i.erro?.categoria==='versao'&&!i.estado.startsWith('bloqueado');
+// When the queue opens: (a) an entry paused by a version failure recorded under
+// another client version, or (b) the same failure parked for review by a client
+// from before this category. Id, payload, receipt, original and counters are
+// kept; a sent entry still goes through the request lookup before any resend.
+export function podeRetomarFalhaVersao(i,versaoAtual,agora){
+ if(!i||terminal(i)||i.leaseAte>agora)return false;
+ if(i.erro?.categoria==='versao')return pausaDeVersao(i)&&i.proximaTentativa>agora&&i.erro.versaoCliente!==versaoAtual;
+ return i.estado==='bloqueado_validacao'&&!i.recibo&&CODIGOS_VERSAO_SISTEMA.includes(i.erro?.codigo);
+}
+export function marcarRetomadaVersao(i,versaoAtual,agora){
+ i.estado=estadoRetomado(i);i.proximaTentativa=agora;i.atualizadoEm=agora;
+ i.erro={...i.erro,categoria:'versao',rejeicaoConfirmada:false,versaoCliente:versaoAtual};return i;
+}
 // C5: why a non-terminal item is waiting on another one. Follows replacements,
 // explicit dependencies and earlier entries of the same unit down to the root.
 export function motivoEspera(item,items=[]){
@@ -148,6 +183,9 @@ export const podeReprepararConflito=(i,agora)=>conflitoPreEnvio(i)&&!(i.leaseAte
 export function marcarConflitoRepreparado(i){i.estado='pendente_local';i.fase='preparacao';i.proximaTentativa=0;i.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;return i;}
 export const podeRetomarLeituraAutomaticamente=(i,agora)=>podeRetomarReleitura(i,agora)||podeRetomarReleituraDivergentePorVersao(i,agora);
 export function orientacaoPendencia(i){
+ if(pausaDeVersao(i))return 'O servidor e este aparelho estão em versões diferentes do sistema (uma coluna ou função ainda não existe de um dos lados). Esta alteração não foi recusada: continua guardada neste aparelho e será enviada sozinha depois da atualização. Se aparecer um aviso de nova versão, atualize o aplicativo; fora isso, nenhuma ação é necessária.';
+ if(legadoRecusadoSemErro(i))return 'Este rascunho antigo foi recusado pelo servidor antes da atualização do sistema, e o motivo da recusa não foi guardado. Ele não será reenviado sozinho: revise esta alteração para enviá-la de novo ou descarte-a. O original continua preservado.';
+ if(i.erro?.tempoLimiteRepetido)return 'O banco demorou além do limite várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e ainda não foi confirmada. O sistema tenta de novo sozinho, cerca de uma vez por hora, e o caso aparece no diagnóstico do suporte. Nenhuma revisão é necessária.';
  if(i.erro?.repetida)return 'O servidor devolveu o mesmo erro interno várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e não foi confirmada. Tente retomar mais tarde; se o erro persistir, informe o suporte antes de descartar.';
  if(i.erro?.codigo==='CLIENTE_SEM_VINCULO_CANONICO')return 'Este cadastro não tem vínculo confirmado no servidor. A alteração não foi enviada nesta tentativa e continua neste aparelho. Confira o cadastro com a equipe autorizada antes de retomar; não crie outra ficha.';
  if(i.erro?.codigo==='CADASTRO_LOCAL_SEM_VINCULO')return 'Este registro foi criado só neste aparelho e ainda não tem identidade no banco compartilhado. Nada foi enviado; o original continua preservado para revisão.';
@@ -155,6 +193,9 @@ export function orientacaoPendencia(i){
  if(i.erro?.codigo==='INTENCAO_SEM_OPERACOES')return 'A preparação não produziu operações de gravação verificáveis. Não há confirmação do servidor para esta alteração; o original permanece preservado para revisão.';
  if(!i.recibo&&i.erro?.categoria==='registro_indisponivel')return 'O registro foi apagado ou não está disponível para esta conta. Recrie o registro ou descarte esta alteração; o original continua preservado.';
  if(!i.recibo&&orientacaoRegra(i.erro?.regra))return orientacaoRegra(i.erro.regra)+' O original continua preservado; corrija e confirme somente nesta alteração.';
+ // PEND-07: by code, so entries stored as "conflito" by older clients get the same text.
+ if(!i.recibo&&i.estado.startsWith('bloqueado')&&i.erro?.codigo==='23505')return 'O banco recusou esta gravação porque já existe outro registro com o mesmo valor único (por exemplo, o mesmo código). Não é um conflito de edição: revise o cadastro e troque o valor repetido. O original continua preservado.';
+ if(!i.recibo&&i.estado.startsWith('bloqueado')&&i.erro?.codigo==='23503')return 'O banco recusou esta gravação porque ela cita um registro que não existe mais ou não está disponível (por exemplo, um responsável ou vínculo removido). Revise os vínculos desta alteração. O original continua preservado.';
  if(!i.recibo&&['23514','23P01','P0001'].includes(i.erro?.codigo)&&!orientacaoRestricao(i.erro?.restricao))return 'Este pedido exige revisão. A recusa '+i.erro.codigo+' não identifica a regra ou o campo exato. O original continua preservado.';
  if(falhaPreparacaoSemEnvio(i))return 'O sistema falhou antes de enviar esta alteração. O rascunho continua preservado neste aparelho.';
  if(i.estado==='legado_revisao')return 'O rascunho antigo precisa de análise. Baixe o original preservado; ele não será reenviado automaticamente.';

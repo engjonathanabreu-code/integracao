@@ -13,6 +13,9 @@ import {validarReciboOperacoes} from './recibo-operacoes.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
+import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco} from './estado-sincronizacao.js';
+// PEND-07: retry interval once the same database timeout reached its ceiling.
+const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -96,6 +99,13 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // recorded again as bloqueado_conflito, with the marker, and stays in review.
     if(podeReprepararConflito(i,tempo)){
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-07: a version failure (missing column/function) resumes by itself
+    // when this client's version changes; one parked for review by an older
+    // client is reopened once. Same request, with the receipt lookup first.
+    if(podeRetomarFalhaVersao(i,VERSAO_CLIENTE,tempo)){
+     marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
     if(i.proximaTentativa!==Number.MAX_SAFE_INTEGER||!retomavelTransitoria(i,tempo))continue;
@@ -358,6 +368,16 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    // A short pause only: a path that cannot invalidate the session must not spin.
    if(!(atual.proximaTentativa>agora()+PAUSA_SESSAO_MS))atual.proximaTentativa=agora()+PAUSA_SESSAO_MS;
    soltar(atual);return;}
+  // PEND-07 `versao`: the client and the database are at different versions. The
+  // server answered, but not about this request: it never becomes a review
+  // block. It waits (1 to 30 min) and goes back through the receipt lookup; the
+  // recorded client version lets the queue reopen it as soon as that changes.
+  if(categoria==='versao'){
+   atual.estado=atual.recibo?'confirmado_aguardando_leitura':atual.payload?'resultado_desconhecido':'pendente_local';
+   atual.fase=fase;atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
+   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();atual.repeticoesEnvio=0;atual.repeticoesDesde=null;
+   atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhas);
+   soltar(atual);return;}
   const rejeicaoConfirmada=['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
   // Only statuses received from the server prove rejection. A lost response does not.
   if(atual.recibo)atual.estado='confirmado_aguardando_leitura';
@@ -373,7 +393,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();
   // The server answered the write itself with the same 5xx error repeatedly: a
   // deterministic failure (not a timeout/overload) needs review, not endless resends.
-  const mesma=categoria==='transitoria'&&fase==='envio'&&erroServidorDeterministico(status,codigo);
+  const mesma=categoria==='transitoria'&&fase==='envio'&&(erroServidorDeterministico(status,codigo)||tempoLimiteBanco(status,codigo));
   const continua=mesma&&anterior?.fase==='envio'&&anterior.status===status&&anterior.codigo===codigo&&atual.repeticoesEnvio>0;
   atual.repeticoesEnvio=continua?atual.repeticoesEnvio+1:mesma?1:0;
   if(!continua)atual.repeticoesDesde=mesma?agora():null;
@@ -387,6 +407,10 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   if(['permissao','validacao','registro_indisponivel'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
   // Review without a proven refusal: the same request can still be resumed by
   // the user (with the receipt lookup first); automatic resumption skips it.
+  // PEND-07 exception, checked first: a database timeout repeated that long is
+  // not a matter for the user. Ceiling of one attempt per hour, reported to the
+  // diagnostics (TLREP), and no review.
+  if(tempoLimiteBanco(status,codigo)&&atual.repeticoesEnvio>=LIMITE_ERRO_SERVIDOR_REPETIDO&&agora()-atual.repeticoesDesde>=JANELA_ERRO_SERVIDOR_REPETIDO_MS&&!atual.recibo){atual.erro={...atual.erro,tempoLimiteRepetido:true};atual.proximaTentativa=agora()+ESPERA_TEMPO_LIMITE_REPETIDO_MS;soltar(atual);return;}
   if(atual.repeticoesEnvio>=LIMITE_ERRO_SERVIDOR_REPETIDO&&agora()-atual.repeticoesDesde>=JANELA_ERRO_SERVIDOR_REPETIDO_MS&&!atual.recibo){atual.estado='bloqueado_validacao';atual.erro={...atual.erro,categoria:'validacao',rejeicaoConfirmada:false,repetida:true};atual.proximaTentativa=Number.MAX_SAFE_INTEGER;}
   soltar(atual);
  });
