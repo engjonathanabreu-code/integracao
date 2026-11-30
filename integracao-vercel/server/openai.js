@@ -39,10 +39,10 @@ function statusTentativa(resposta,dados){
  if(dados?.status==='completed'&&Array.isArray(dados.output)&&dados.output.some(x=>x?.type==='message'&&Array.isArray(x.content)&&x.content.some(b=>b?.type==='refusal')))return 'refused';
  return ['completed','incomplete','failed','cancelled','queued','in_progress'].includes(dados?.status)?dados.status:'unknown';
 }
-function registrarUsageSeguro(registro,onUsage){
+function registrarUsageSeguro(registro,onUsage,rotulo='[documentos_ia_usage]'){
  // Falha no destino de telemetria nunca muda o resultado nem provoca retry da API.
  try{
-  const resultado=typeof onUsage==='function'?onUsage({...registro}):console.info('[documentos_ia_usage]',{...registro});
+  const resultado=typeof onUsage==='function'?onUsage({...registro}):console.info(rotulo,{...registro});
   if(resultado&&typeof resultado.catch==='function')resultado.catch(()=>{});
  }catch{}
 }
@@ -98,10 +98,14 @@ export async function chamarOpenAI({messages,system='',max_tokens=4000,formato=n
  const configuracao=documental?configuracaoDocumentosIA():null;
  const model=documental?(stage==='ocr'?configuracao.ocr_model:configuracao.model):modeloIA();
  const tentativas=[];
+ // IA-M10: as mesmas contagens valem para todas as finalidades (devolutivas, ofícios, agentes).
+ // Fora da análise documental o registro leva a finalidade e vai para [ia_usage]; o retorno não muda.
+ const rotuloSeguro=v=>typeof v==='string'&&/^[a-z0-9_]{1,40}$/.test(v)?v:null;
  const registrar=(status,usage,modeloResposta)=>{
-  if(!documental)return;
-  const registro=tentativaDocumental({attempt:tentativas.length+1,model:modeloResposta,requested_model:model,stage,status,usage});
-  tentativas.push(registro);registrarUsageSeguro(registro,onUsage);
+  const registro=tentativaDocumental({attempt:tentativas.length+1,model:modeloResposta,requested_model:model,stage:documental?stage:rotuloSeguro(stage),status,usage});
+  tentativas.push(registro);
+  if(documental)registrarUsageSeguro(registro,onUsage);
+  else registrarUsageSeguro({purpose:rotuloSeguro(purpose)||'geral',...registro},onUsage,'[ia_usage]');
  };
  const usageDocumental=()=>({usage_total:resumoUsage(tentativas),usage_attempts:tentativas.map(t=>({...t}))});
  try{
@@ -116,7 +120,7 @@ export async function chamarOpenAI({messages,system='',max_tokens=4000,formato=n
  for(let tentativa=0;tentativa<3;tentativa++){
  const restante=prazo-Date.now();if(restante<=0)throw new ErroIA('O tempo da análise terminou. Seus dados foram preservados; tente um conjunto menor.',504);
  try{resposta=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:`Bearer ${chave}`,'Content-Type':'application/json'},body:JSON.stringify(pedido),signal:AbortSignal.timeout(restante)});dados=await resposta.json();}catch(e){const timeout=e.name==='TimeoutError'||e.name==='AbortError';registrar(timeout?'timeout':'connection_error');throw new ErroIA(timeout?'O tempo da análise terminou. Seus dados foram preservados.':'Falha de conexão. Seus dados foram preservados; tente novamente.',timeout?504:503);}
- if(documental)registrar(statusTentativa(resposta,dados),dados?.usage,dados?.model);
+ registrar(statusTentativa(resposta,dados),dados?.usage,dados?.model);
  const transitorio=(resposta.status===429&&dados?.error?.code!=='insufficient_quota')||resposta.status>=500;
  if(transitorio&&tentativa<2){const retry=resposta.headers.get('retry-after');const espera=retry?(Number.isFinite(Number(retry))?Number(retry)*1000:Date.parse(retry)-Date.now()):1000*2**tentativa+Math.random()*250;if(espera>=0&&espera+1000<prazo-Date.now()){await new Promise(r=>setTimeout(r,espera));continue;}}
  // IA-M7: modelo que não aceita o formato estruturado recebe o mesmo pedido sem ele (o formato segue pedido no texto).

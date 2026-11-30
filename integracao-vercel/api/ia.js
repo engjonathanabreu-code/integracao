@@ -23,7 +23,7 @@ export default async function handler(req,res){
   if(documental&&['model','ocr_model','version'].some(k=>corpo.document_config?.[k]!==configuracao[k]))throw new ErroIA('A configuração da IA mudou. Tente novamente para usar a configuração atual.',409);
   const formato=documental?null:formatoRespostaIA(corpo?.formato);
   await consumirCotaIA(acesso);
-  const resultado=await chamarOpenAI({messages:corpo?.messages,formato,max_tokens:Math.min(8000,Math.max(16,Number(corpo?.max_tokens)||1000))},documental?{purpose:'documentos_cliente',stage:corpo.stage}:undefined);
+  const resultado=await chamarOpenAI({messages:corpo?.messages,formato,max_tokens:Math.min(8000,Math.max(16,Number(corpo?.max_tokens)||1000))},documental?{purpose:'documentos_cliente',stage:corpo.stage}:{purpose:formato?.name||'geral'});
   return res.status(200).json(resultado);
  }catch(e){return res.status(e instanceof ErroIA?e.status:503).json({erro:e instanceof ErroIA?e.message:'Não foi possível concluir a análise. Seus arquivos foram preservados; tente novamente.',...(documental&&e instanceof ErroIA&&e.usage_attempts?{model:e.model,usage_total:e.usage_total,usage_attempts:e.usage_attempts}:{})});}
 }

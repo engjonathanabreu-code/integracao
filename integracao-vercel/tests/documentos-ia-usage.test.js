@@ -137,13 +137,19 @@ test('chamadas genéricas ignoram propósito/modelo no payload e preservam model
  global.fetch=async(url,options)=>{pedidos.push(JSON.parse(options.body));return Response.json(concluida());};
  const r=await chamarOpenAI({...entrada,purpose:'documentos_cliente',stage:'ocr',model:'modelo-cliente'});
  assert.equal(pedidos[0].model,'gpt-6-global');assert.deepEqual(r.usage,usage());
- assert.ok(!('usage_total' in r));assert.ok(!('usage_attempts' in r));assert.deepEqual(logs,[]);
- let chamouCallback=false;
- await chamarOpenAI(entrada,{purpose:'outro',stage:'ocr',onUsage:()=>{chamouCallback=true;}});
- assert.equal(pedidos[1].model,'gpt-6-global');assert.equal(chamouCallback,false);
+ assert.ok(!('usage_total' in r));assert.ok(!('usage_attempts' in r));
+ // IA-M10: chamadas genéricas também registram consumo, em [ia_usage] e com a finalidade.
+ assert.equal(logs.length,1);assert.equal(logs[0][0],'[ia_usage]');
+ assert.deepEqual(logs[0][1],{purpose:'geral',attempt:1,model:'gpt-6-astra',requested_model:'gpt-6-global',stage:null,status:'completed',input_tokens:100,output_tokens:20,total_tokens:120,cached_tokens:40,reasoning_tokens:5});
+ const eventos=[];
+ await chamarOpenAI(entrada,{purpose:'devolutiva_teor',stage:'ocr',onUsage:e=>eventos.push(e)});
+ assert.equal(pedidos[1].model,'gpt-6-global');assert.equal(eventos.length,1);
+ assert.equal(eventos[0].purpose,'devolutiva_teor');assert.equal(eventos[0].stage,'ocr');assert.equal(eventos[0].total_tokens,120);
+ await chamarOpenAI(entrada,{purpose:'Finalidade com espaço',onUsage:e=>eventos.push(e)});assert.equal(eventos[1].purpose,'geral');
  global.fetch=async()=>Response.json({error:{code:'insufficient_quota'}},{status:429});
  await assert.rejects(()=>chamarOpenAI(entrada),e=>e.status===429&&!('usage_total' in e)&&!('usage_attempts' in e));
- assert.deepEqual(logs,[]);
+ assert.equal(logs.length,2);assert.equal(logs[1][1].status,'http_error');
+ assert.ok(!JSON.stringify(logs).includes('privad'));assert.ok(!JSON.stringify(logs).includes('secret-test-only'));
 });
 
 test('telemetria padrão usa somente metadados permitidos; callback com falha não altera resultado',async t=>{

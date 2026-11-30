@@ -20,6 +20,16 @@ campo, devolutivas e agentes continuam no contrato e modelo global anteriores.
 - Uma alteração na Vercel só vale para o deployment que incorporar o código e
   essa configuração. Não há chave de API ou escolha livre de modelo no browser.
 
+## Consumo de todas as finalidades (IA-M10)
+
+- Cada tentativa paga à OpenAI gera um registro com as mesmas contagens
+  (`input_tokens`, `output_tokens`, `total_tokens`, `cached_tokens`,
+  `reasoning_tokens`, modelo e situação). A análise de documento do cliente
+  continua em `[documentos_ia_usage]`; as demais finalidades vão para
+  `[ia_usage]` com o campo `purpose` (`devolutiva_teor`,
+  `devolutiva_conferencia`, `oficios_analisar`, `oficios_gerar` ou `geral`).
+  O registro nunca leva conteúdo do pedido nem a chave.
+
 ## Permissão e limite diário (IA-M6)
 
 - `/api/ia` confere no servidor a sessão e o perfil ativo. A análise de documento
