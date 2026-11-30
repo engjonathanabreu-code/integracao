@@ -38,6 +38,7 @@ import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { criarSessaoDocumentosIA, obterConfiguracaoDocumentosIA, regrasDocumentoCliente, validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_DOCUMENTO_IA, LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
 import { marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from "./documentos-ia-plausibilidade.js";
+import { criarCacheAnaliseDevolutiva, AVISO_ANALISE_REAPROVEITADA } from "./devolutivas-ia-cache.js";
 import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO, origemAnaliseDevolutiva, textoOrigemAnaliseDevolutiva } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
@@ -1090,6 +1091,7 @@ Orientações:
   return processamento ? { ...resultado, metaIA: { model: dados.model, usage_total: dados.usage_total } } : resultado;
 }
 const MAX_LOTE_DEVOLUTIVA = 6;
+const cacheAnaliseDevolutiva = criarCacheAnaliseDevolutiva(); // IA-M9: mesmo material não paga outra análise
 const CATEGORIAS_ANALISE_DEVOLUTIVA = { pessoas: "Dados de pessoas", areas: "Áreas", memoriais: "Memoriais descritivos", lei: "Lei", decreto: "Decreto", tabela_planta: "Tabela dentro de planta", vertices: "Vértices dentro de planta", nome_lote: "Nome de lote dentro de planta", outro: "Outro" };
 async function blocosDeArquivosIA(arquivos) {
   const blocos = [];
@@ -8856,7 +8858,8 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
     setErro(""); setCarregando("etapa1");
     try {
       const originais = arquivosEtapa1.length ? arquivosEtapa1 : await carregarOriginais();
-      const resultado = await analisarTeorDevolutivaIA(originais, textoLivre);
+      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "teor", arquivos: originais, texto: textoLivre }, () => analisarTeorDevolutivaIA(originais, textoLivre));
+      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
       setEtapa1({ ...origemAnaliseDevolutiva("teor", resultado, usuario), resumo: resultado.resumo || "", itens: (resultado.itens || []).map((it) => ({ ...it, id: uid("iv") })), naoIdentificado: resultado.naoIdentificado || [], arquivosAnalisados: arquivosEtapa1.length ? arquivosEtapa1.map((a) => ({ nome: a.name })) : anexosOriginais().map(a=>({id:a.id,nome:a.nome,chave:a.chave})) });
       setEtapa2(null);
     } catch (e) { setErro(e.message); } finally { setCarregando(false); }
@@ -8879,7 +8882,8 @@ function ModalAnaliseDevolutiva({ db, meta, usuario, mutar, setToast, onFechar }
       let arquivosOriginais = arquivosEtapa1;
       if (!arquivosOriginais.length && meta) arquivosOriginais = await carregarOriginais();
       const textoOriginal = textoLivre.trim() || (arquivosOriginais.length ? "" : (meta?.observacoes || ""));
-      const resultado = await analisarRespostaDevolutivaIA({ itensEtapa1: etapa1?.itens || [], arquivosOriginais, textoOriginal, arquivosResposta: arquivosEtapa2 });
+      const { resultado, reaproveitado } = await cacheAnaliseDevolutiva.executar({ usuarioId: usuario.id, etapa: "conferencia", arquivos: [...arquivosOriginais, ...arquivosEtapa2], grupos: [arquivosOriginais.length, arquivosEtapa2.length], texto: textoOriginal, itens: etapa1?.itens || [] }, () => analisarRespostaDevolutivaIA({ itensEtapa1: etapa1?.itens || [], arquivosOriginais, textoOriginal, arquivosResposta: arquivosEtapa2 }));
+      if (reaproveitado) setToast(AVISO_ANALISE_REAPROVEITADA);
       const itens = resultado.itens || [];
       const pendencias = resultado.pendencias || [];
       const pronto = prontoParaReenviarDevolutiva(resultado, etapa1?.itens || []);
