@@ -224,11 +224,11 @@ test('falha de versão: um aviso único, texto próprio e nenhum pedido de revis
  const aviso=avisoAguardandoEnvio([pausado(1),pausado(2),pausado(3)]);
  assert.match(aviso,/^3 alterações guardadas neste aparelho/);
  assert.equal(aviso.match(/versões diferentes/g)?.length,1,'um aviso para a fila inteira');
- assert.match(aviso,/recomeça sozinho/);
+ assert.match(aviso,/recomeça sozinho depois dela\. Se aparecer um aviso de nova versão, atualize o aplicativo/);
  assert.doesNotMatch(avisoAguardandoEnvio([{...pausado(1),erro:{status:503,codigo:'TRANSPORTE',categoria:'transitoria'}}]),/versões diferentes/);
  assert.match(avisoAguardandoEnvio([pausado(1)],{online:false}),/Sem internet/);
  assert.match(orientacaoPendencia(pausado(1)),/versões diferentes/);
- assert.match(orientacaoPendencia(pausado(1)),/será enviada sozinha/);
+ assert.match(orientacaoPendencia(pausado(1)),/será enviada sozinha depois da atualização\. Se aparecer um aviso de nova versão, atualize o aplicativo/);
  assert.equal(requerRevisaoFila(pausado(1)),false);
 });
 

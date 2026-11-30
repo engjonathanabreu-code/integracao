@@ -10,6 +10,6 @@ export function avisoAguardandoEnvio(pendencias,{online=true,sessao=true}={}){
  if(!online)return `${quantas}. Sem internet: o envio começa quando a conexão voltar, com o app aberto.`;
  if(!sessao)return `${quantas}. Entre de novo nesta conta, conectado, para enviar.`;
  // PEND-07: um aviso só para a fila, qualquer que seja o número de itens em pausa.
- if((pendencias||[]).some(pausaDeVersao))return `${quantas}. O servidor e este aparelho estão em versões diferentes do sistema: o envio do que depende da atualização fica em pausa e recomeça sozinho. Nada foi perdido.`;
+ if((pendencias||[]).some(pausaDeVersao))return `${quantas}. O servidor e este aparelho estão em versões diferentes do sistema: o envio do que depende da atualização fica em pausa e recomeça sozinho depois dela. Se aparecer um aviso de nova versão, atualize o aplicativo. Nada foi perdido.`;
  return `${quantas}. Mantenha o app aberto até a confirmação.`;
 }
