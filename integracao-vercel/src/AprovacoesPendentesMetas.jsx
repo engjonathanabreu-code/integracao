@@ -28,7 +28,7 @@ export default function AprovacoesPendentesMetas({metas,usuarios,hoje,podeAprova
   return (
     <section className="card" style={{padding:18,marginBottom:12}} aria-label="Aguardando minha aprovação">
       <div className="flex items-center justify-between gap-2 flex-wrap" style={{marginBottom:10}}>
-        <div><strong>Aguardando minha aprovação ({fila.length})</strong><p className="ajuda" style={{margin:0}}>Pedidos de conclusão, do mais antigo para o mais novo. Para recusar, abra a meta.</p></div>
+        <div><strong>Aguardando minha aprovação ({fila.length})</strong><p className="ajuda" style={{margin:0}}>Pedidos de conclusão, do mais antigo para o mais novo. Qualquer pessoa da Diretoria pode aprovar; a meta sai desta lista assim que alguém decide. Para recusar, abra a meta.</p></div>
         {fila.length>0&&<div className="flex items-center gap-2 flex-wrap">
           <label className="flex items-center gap-2 ajuda" style={{margin:0}}><input type="checkbox" checked={todas} disabled={enviando} onChange={()=>setMarcadas(todas?new Set():new Set(fila.map(m=>m.id)))}/>Selecionar todas</label>
           <button className="btn btn-sm btn-primario" disabled={enviando||!escolhidas.length} onClick={aprovarEscolhidas}><Check size={14}/>{enviando?'Aprovando…':`Aprovar selecionadas (${escolhidas.length})`}</button>

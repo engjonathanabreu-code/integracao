@@ -114,7 +114,7 @@ import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
 import {acessoCRM, ETAPAS_CRM} from './crm-regras.js';
-import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
+import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta, aprovaConclusaoMetas} from './recusas-metas.js';
 import { anexoMetaPendente } from './anexos-metas-fila.js';
 import { historicoMetaCompleto, carregarHistoricoMeta } from './historico-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
@@ -11088,7 +11088,7 @@ const ASSOC_TIPOS = [["plano", "Plano de Trabalho"], ["nucleo", "Processo"], ["o
 // No ERP quem gerencia e aprova metas são Administrador, Diretor Técnico, Diretor de Projetos e Pós-protocolo
 // A gerência geral de Metas não inclui a edição específica de devolutivas.
 const gerenciaMetas = (u) => u.setor === "diretoria";
-const aprovaMetas = (u) => acaoPermitida(u,"metas","aprovar",gerenciaMetas(u));
+const aprovaMetas = aprovaConclusaoMetas; // USO-M3: qualquer diretor ativo aprova qualquer meta
 const gerenciaOS = (u) => ["diretoria", "posprotocolo"].includes(u.setor);
 const respMeta = responsavelMeta;
 const vePendenteAprovacao = (m) => m.status === "Aguardando aprovação";
@@ -13298,9 +13298,10 @@ export default function App() {
     const eventos = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
     const iv = setInterval(async () => {
-      const edicao = estadoEdicaoAtual();
-      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao });
-      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs, edicao)); }
+      const edicao = estadoEdicaoAtual(), rascunho = !!document.querySelector('[data-estado-edicao="rascunho"]');
+      const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao, rascunho });
+      if (fase === "adiado") { ultimoUso.current = Date.now(); if (avisoOciosoVisivel.current) { avisoOciosoVisivel.current = false; setAvisoOcioso(""); } }
+      if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs)); }
       if (fase === "encerrar") {
         clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso("");
         if(!AMBIENTE.DEMO && temSessao()){try{await registrarAcesso("logout","inatividade");}catch{ /* A ausência do evento permanece explícita no relatório. */ }}
