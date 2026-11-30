@@ -410,7 +410,8 @@ const processoVazio = (municipioId, remessaId, codigo) => ({
   numeroCliente: 0, unidades: [{ id: uid("un"), area: "", memorial: "", loteQuadra: "" }],
 });
 const SECOES = ["requerente", "conjuge", "corequerentes", "ocupantes", "endereco", "enderecoImovel", "imovel", "social", "remessaId", "nucleoId", "extras"];
-const PADRAO_SECAO = { extras: () => ({}), corequerentes: () => [], ocupantes: () => [], enderecoImovel: enderecoVazio, endereco: enderecoVazio };
+// COD-C10: cadastro antigo sem requerente ou cônjuge abre a ficha com o bloco vazio, sem inventar dados.
+const PADRAO_SECAO = { requerente: () => ({}), conjuge: () => ({}), extras: () => ({}), corequerentes: () => [], ocupantes: () => [], enderecoImovel: enderecoVazio, endereco: enderecoVazio };
 const extrair = (p) => { const o = {}; SECOES.forEach((k) => { o[k] = clone(p[k] ?? (PADRAO_SECAO[k] ? PADRAO_SECAO[k]() : "")); }); return o; };
 
 
@@ -511,16 +512,16 @@ const pendenciasNucleo = (db, n) => (n.etapa >= TOTAL_NUCLEO ? [] : requisitosNu
 
 function alertasDados(p, ctx) {
   const a = [];
-  const r = p.requerente;
+  const r = p.requerente || {}, cj = p.conjuge || {}, social = p.social || {};
   if (ehPJ(r)) {
     if (r.cnpj && !cnpjValido(r.cnpj)) a.push("CNPJ do requerente inválido");
     if (!r.representante) a.push("Pessoa jurídica sem representante legal informado");
   } else {
     if (r.cpf && !cpfValido(r.cpf)) a.push("CPF do requerente inválido");
-    if (p.conjuge.cpf && !cpfValido(p.conjuge.cpf)) a.push("CPF do cônjuge inválido");
+    if (cj.cpf && !cpfValido(cj.cpf)) a.push("CPF do cônjuge inválido");
     if (!r.estadoCivil && r.dataUniao) a.push("Data da união preenchida, mas estado civil não informado");
-    if (COM_CONJUGE.includes(r.estadoCivil) && !p.conjuge.nome) a.push(`Estado civil "${r.estadoCivil}" sem cônjuge cadastrado`);
-    if (p.conjuge.nome && r.estadoCivil && !COM_CONJUGE.includes(r.estadoCivil)) a.push("Cônjuge cadastrado, mas o estado civil não indica união");
+    if (COM_CONJUGE.includes(r.estadoCivil) && !cj.nome) a.push(`Estado civil "${r.estadoCivil}" sem cônjuge cadastrado`);
+    if (cj.nome && r.estadoCivil && !COM_CONJUGE.includes(r.estadoCivil)) a.push("Cônjuge cadastrado, mas o estado civil não indica união");
     const i = idade(r.nascimento);
     if (i !== null && (i < 18 || i > 110)) a.push(`Idade calculada fora do esperado (${i} anos)`);
   }
@@ -532,8 +533,8 @@ function alertasDados(p, ctx) {
   });
   (p.ocupantes || []).forEach((o) => { if (o.pessoa?.cpf && !cpfValido(o.pessoa.cpf)) a.push(`CPF de ${o.pessoa.nome || "ocupante"} inválido`); });
   const qtdPessoas = 1 + (p.conjuge?.nome ? 1 : 0) + (p.corequerentes || []).length + (p.ocupantes || []).length;
-  if (parseNum(p.social.ocupantes) !== null && parseNum(p.social.ocupantes) < qtdPessoas) a.push(`Pessoas no imóvel (${p.social.ocupantes}) menor que as pessoas cadastradas (${qtdPessoas})`);
-  const ri = parseNum(r.renda), rf = parseNum(p.social.rendaFamiliar);
+  if (parseNum(social.ocupantes) !== null && parseNum(social.ocupantes) < qtdPessoas) a.push(`Pessoas no imóvel (${social.ocupantes}) menor que as pessoas cadastradas (${qtdPessoas})`);
+  const ri = parseNum(r.renda), rf = parseNum(social.rendaFamiliar);
   if (ri !== null && rf !== null && ri > rf) a.push("Renda individual maior que a renda familiar");
   if (ctx.duplicado) a.push(`Possível duplicidade com ${ctx.duplicado.codigo} (mesmo ${ctx.duplicado.motivo})`);
   if (!p.nucleoId) a.push("Morador sem núcleo definido");
@@ -3711,7 +3712,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
     if (situacao === "outros" && ativo(p)) return false;
     if (etapa !== "" && String(p.etapa) !== etapa) return false;
     if (!b) return true;
-    return normalizar(`${p.codigo} ${p.requerente.nome} ${p.conjuge.nome}`).includes(b) || (bd.length >= 3 && (so(p.requerente.cpf).includes(bd) || so(p.conjuge.cpf).includes(bd)));
+    return normalizar(`${p.codigo} ${p.requerente?.nome || ""} ${p.conjuge?.nome || ""}`).includes(b) || (bd.length >= 3 && (so(p.requerente?.cpf).includes(bd) || so(p.conjuge?.cpf).includes(bd)));
   });
   const naoAtivos = ps.filter((p) => !ativo(p)).length;
   const [pagina, setPagina] = useState(0);
@@ -3734,7 +3735,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
         <table className="tab">
           <thead><tr>{ordem.cabecalho("codigo", "Código")}{ordem.cabecalho("nome", "Morador")}{ordem.cabecalho("cpf", "CPF")}{mostrarNucleo && ordem.cabecalho("nucleo", "Núcleo")}{ordem.cabecalho("etapa", "Etapa")}{ordem.cabecalho("pendencias", "Pendências")}<th><span className="sr-only">Ações</span></th></tr></thead>
           <tbody>
-            {ordem.ordenar(lista, { codigo:p=>p.codigo, nome:p=>p.requerente.nome, cpf:p=>so(p.requerente.cpf), nucleo:p=>nucleoDe(db,p.nucleoId)?.codigo, etapa:p=>p.etapa, pendencias:p=>ativo(p) && p.etapa < TOTAL ? pendencias(db,p).length : null }).slice(faixa.inicio, faixa.fim).map((p) => {
+            {ordem.ordenar(lista, { codigo:p=>p.codigo, nome:p=>p.requerente?.nome, cpf:p=>so(p.requerente?.cpf), nucleo:p=>nucleoDe(db,p.nucleoId)?.codigo, etapa:p=>p.etapa, pendencias:p=>ativo(p) && p.etapa < TOTAL ? pendencias(db,p).length : null }).slice(faixa.inicio, faixa.fim).map((p) => {
               const pend = pendencias(db, p);
               const ctx = contexto(db, p);
               const alertas = alertasDados(p, ctx);
@@ -3743,9 +3744,9 @@ function TabProcessos({ db, ps, ir, mostrarNucleo }) {
               return (
                 <tr key={p.id} className="clic" tabIndex={0} onClick={() => abrir(p)} onKeyDown={(e) => { if (e.key === "Enter") abrir(p); }} style={!ativo(p) ? { opacity: 0.7 } : undefined}>
                   <td style={{ whiteSpace: "nowrap" }}><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong>{unidadesDe(p).length > 1 && <div className="ajuda" style={{ margin: 0 }}>{unidadesDe(p).length} unidades</div>}</td>
-                  <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
-                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
-                  <td style={{ whiteSpace: "nowrap" }}>{fmtCPF(p.requerente.cpf)}</td>
+                  <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente?.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge?.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
+                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmtCPF(p.requerente?.cpf)}</td>
                   {mostrarNucleo && <td>{n ? n.codigo : <Tag tipo="pend">Sem núcleo</Tag>}</td>}
                   <td><EtapaTag p={p} /></td>
                   <td>
@@ -4950,12 +4951,12 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       <Migalhas itens={caminho(db, { municipioId: p.municipioId, remessaId: p.remessaId, nucleoId: p.nucleoId || null, semNucleo: p.nucleoId ? null : p.remessaId, final: p.codigo })} ir={irComCuidado} />
       <div className="cabeca">
         <div>
-          <h1>{p.codigo} {p.requerente.nome || "Novo morador"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
-          <p>{nomeRemessa(db, r)}, {n ? nomeNucleo(n) : "sem núcleo"}{p.conjuge.nome ? `, com ${p.conjuge.nome}` : ""}{unidadesDe(p).length > 1 ? `. ${unidadesDe(p).length} unidades: ${codigosUnidades(p).join(", ")}` : ""}</p>
+          <h1>{p.codigo} {p.requerente?.nome || "Novo morador"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
+          <p>{nomeRemessa(db, r)}, {n ? nomeNucleo(n) : "sem núcleo"}{p.conjuge?.nome ? `, com ${p.conjuge.nome}` : ""}{unidadesDe(p).length > 1 ? `. ${unidadesDe(p).length} unidades: ${codigosUnidades(p).join(", ")}` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {p.requerente.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}
-          {p.requerente.statusFinanceiro && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}
+          {p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}
+          {p.requerente?.statusFinanceiro && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}
           {perm.situacao ? <button className={`btn btn-sm${cancelado ? " btn-perigo" : ""}`} onClick={() => setModal({ tipo: "situacao" })}>Situação: {p.situacao}</button> : <Tag tipo={cancelado ? "bloq" : "ok"}>{p.situacao}</Tag>}
           <BotaoArquivar colecao="processos" registro={p} />
         </div>
@@ -9072,6 +9073,7 @@ function resumoCondicoes(c) {
     return `${reais(total / 100)}, entrada de ${reais(entrada / 100)} em ${itens.length}x e saldo de ${reais(saldo / 100)}`;
   }
   if (c.modalidade === "À vista") return `À vista, ${reais(c.valorTotal)}`;
+  if (!c.modalidade) return "Sem condição definida";
   if (c.modalidade.startsWith("Isento") || c.modalidade.startsWith("Custeado")) return c.modalidade;
   const partes = [];
   if (numeroDinheiro(c.entrada) > 0) partes.push(`entrada de ${reais(c.entrada)}`);
