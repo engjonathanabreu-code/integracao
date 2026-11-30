@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, conferirEtapa1Devolutiva } from '../src/devolutivas-ia-validacao.js';
+import { marcarAnalisePendenteDevolutiva, analisePendenteDevolutiva, AVISO_ANALISE_PENDENTE, etapa1ConferidaDevolutiva, conferirEtapa1Devolutiva, origemAnaliseDevolutiva } from '../src/devolutivas-ia-validacao.js';
 
 // A IA é sempre simulada: nenhum teste chama a IA nem a rede.
 const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
@@ -36,7 +36,7 @@ function modalAnalise({ ia, meta = null, etapa1 = null, arquivos = [], texto = '
     envio: { executar: async (fn, acao, dados, mensagem, aoConfirmar) => { envios.push({ acao, mensagem }); fn(db); aoConfirmar?.(); } },
     registrarHistoricoMeta: (_d, m, acao, textoHistorico) => { (m.historico ||= []).push({ acao, texto: textoHistorico }); },
     resumoEtapa2: () => ({ pronto: false, pendentes: 0, contagem: {} }), onFechar() { estado.fechou = true; },
-    conferido, edicaoItem, etapa1ConferidaDevolutiva, conferirEtapa1Devolutiva,
+    conferido, edicaoItem, etapa1ConferidaDevolutiva, conferirEtapa1Devolutiva, origemAnaliseDevolutiva,
   };
   const salvar = new Function(...Object.keys(d), `${corpo}; return salvar;`)(...Object.values(d));
   return { salvar, db, guardados, envios, estado };
