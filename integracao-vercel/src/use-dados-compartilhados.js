@@ -25,7 +25,7 @@ import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
-import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
+import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {podeRetomarLeituraAutomaticamente,requerRevisaoFila} from './estado-sincronizacao.js';
@@ -807,12 +807,16 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const prepararAtualizacaoSuporte=async({automatica=false,comPendencias=false}={})=>{
     const gen=generation.current,d=diario.current,conta=actor.current?.erpRef;
     if(!conta||!d||busy.current||opening.current||!current.current||!server.current)return false;
-    const seguro=()=>gen===generation.current&&actor.current?.erpRef===conta&&!opening.current&&!temEdicaoEmAndamento()&&!edicaoVisivelParaAtualizar()&&!arquivosPendentes()&&filaPermiteAtualizar(d.itens(),comPendencias);
+    const semEdicao=()=>gen===generation.current&&actor.current?.erpRef===conta&&!opening.current&&!temEdicaoEmAndamento()&&!edicaoVisivelParaAtualizar()&&filaPermiteAtualizar(d.itens(),comPendencias);
+    const seguro=()=>semEdicao()&&!arquivosPendentes();
     busy.current=true;
     try{
-      await d.esperar();conferirGeracao(gen);await d.atualizar();conferirGeracao(gen);if(!seguro())return false;
+      await d.esperar();conferirGeracao(gen);await d.atualizar();conferirGeracao(gen);
       // PEND-05: com pendências, a própria fila gravada é a recuperação; sem cópia extra.
-      if(comPendencias){await saveDraft();conferirGeracao(gen);await d.esperar();conferirGeracao(gen);return seguro();}
+      // Arquivo aguardando envio também é pendência gravada: basta a fila de arquivos
+      // guardada no aparelho ser exatamente a que está em memória.
+      if(comPendencias){if(!semEdicao())return false;await saveDraft();conferirGeracao(gen);await d.esperar();conferirGeracao(gen);const gravados=!arquivosPendentes()||await arquivosPendentesGravados();conferirGeracao(gen);return gravados&&semEdicao();}
+      if(!seguro())return false;
       const diarioPreservado=await d.exportar();conferirGeracao(gen);
       return await prepararRecuperacaoAtualizacao({conta,storage,automatica,snapshot:()=>({protocolo:1,conta,dados:current.current,base:server.current,diario:diarioPreservado}),seguro,conferir:()=>conferirGeracao(gen),esperar:async()=>{await d.esperar();await saveDraft();}});
     }catch{return false;}finally{if(gen===generation.current){busy.current=false;if(pending.current){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}

@@ -206,7 +206,8 @@ Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`
   (`42703`, `42P01`, `PGRST202`, `PGRST204`, `PGRST205`, e `42883` só quando o texto do servidor diz que uma
   função não existe) é o cliente e o banco em versões diferentes, não uma recusa do pedido. `42883` de operador
   ("operator does not exist", "could not identify an equality operator") depende do dado enviado e continua
-  sendo recusa (`validacao`, em revisão). Mesmo com status recebido, o item **não** vai para revisão: fica em
+  sendo recusa (`validacao`, em revisão). Na falha de versão, mesmo com status recebido, o item **não** vai
+  para revisão: fica em
   `pendente_local`, `resultado_desconhecido` ou `confirmado_aguardando_leitura` (conforme já tenha payload ou
   recibo), com `erro.categoria='versao'`, `erro.versaoCliente` e nova tentativa (contada em `falhasVersao`, não em `falhas`) em 1, 2, 4, 8, 16 e depois a
   cada 30 min. `retomarTransitorias` (foco, reconexão, sessão, tick) não encurta essa espera. Ao abrir a fila
@@ -302,4 +303,8 @@ Casos em `tests/fase0-integracao.test.js`.
 - **Versão do aplicativo (PEND-05 com PEND-07):** `VERSAO_CLIENTE` é o identificador de cada build. A pausa por
   falha de versão guarda esse valor e retoma ao abrir a fila em outro build. Item em pausa, em conferência,
   rearmado ou aguardando encerramento é pendência: com qualquer um deles o aparelho não recarrega sozinho, só
-  mostra o aviso com "Atualizar agora".
+  mostra o aviso com "Atualizar agora". O botão aceita o que já está gravado no aparelho,
+  inclusive arquivo aguardando envio (foto ou pacote do Campo sem rede, arquivo em conflito): o ponto seguro
+  só exige que a fila de arquivos guardada (`integracao-fila-arquivos-<conta>`) seja exatamente a que está em
+  memória (`arquivosPendentesGravados`). A recarga automática continua exigindo fila encerrada e nenhum arquivo
+  pendente.

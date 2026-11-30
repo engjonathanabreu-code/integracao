@@ -20,6 +20,15 @@ export async function abrirArquivos(actor,base,storage) {
 export function fecharArquivos(){geracao++;context=null;}
 const copiaConferida=(c,id,arquivo)=>!!arquivo&&c.copiasConferidas.get(id)?.version===arquivo.version&&c.copiasConferidas.get(id)?.value===arquivo.value;
 export const arquivosPendentes=()=>!!context&&Object.entries(context.queue).some(([id,a])=>!copiaConferida(context,id,a));
+// PEND-05: every file still awaiting upload is in this device's stored file
+// queue, the copy that is read back when the app opens again. Waits for a write
+// in progress; a failed write or a different stored copy is not proof.
+export async function arquivosPendentesGravados(){
+ const c=context;if(!c)return true;
+ await (c.corrente||Promise.resolve()).catch(()=>{});
+ let gravada;try{gravada=await c.storage.get(queueKey(c.owner));}catch{return false;}
+ return context===c&&(gravada||'{}')===JSON.stringify(c.queue);
+}
 export async function agendarArquivo(key,value) {
   const c=context;if(!c||!recognized.test(key))return;
   return serializar(c,async()=>{

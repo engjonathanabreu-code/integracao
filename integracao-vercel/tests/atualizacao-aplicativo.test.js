@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {decidirAtualizacao,lerVersaoPublicada,criarVerificadorAtualizacao,INTERVALO_VERSAO_MS} from '../src/atualizacao-aplicativo.js';
 import {atualizarSuporteComSeguranca} from '../src/suporte-remoto-executor.js';
 import {prepararRecuperacaoAtualizacao,filaPermiteAtualizar} from '../src/suporte-remoto-local.js';
+import {abrirArquivos,fecharArquivos,agendarArquivo,arquivosPendentes,arquivosPendentesGravados} from '../src/arquivos-compartilhados.js';
 
 const A='12eb153-20261201T0312Z',B='9b745c4-20261202T1105Z';
 const base={versaoLocal:A,versaoPublicada:B,pendencias:0,editando:false,tentada:null};
@@ -129,6 +130,31 @@ test('fila: sozinha só atualiza encerrada; pelo botão basta estar toda gravada
  for(const comPendencias of [false,true])assert.equal(filaPermiteAtualizar([...encerrada,{estado:'persistencia_falhou'}],comPendencias),false,'alteração que o aparelho não gravou nunca é recarregada');
 });
 
+test('botão com arquivo aguardando envio: libera quando a fila de arquivos gravada no aparelho é a que está em memória',async()=>{
+ const dados=new Map(),chave='integracao-prf-modelo-v4',chaveFila='integracao-fila-arquivos-a';let falhar=false,segurar=null;
+ const storage={get:async k=>dados.get(k),set:async(k,v)=>{if(falhar&&k===chaveFila)throw new DOMException('cota','QuotaExceededError');if(segurar&&k===chaveFila)await segurar;dados.set(k,v);}};
+ try{
+  assert.equal(await arquivosPendentesGravados(),true,'sem conta aberta não há arquivo pendente');
+  await abrirArquivos({erpRef:'a'},{integracao_arquivos:[]},storage);
+  assert.deepEqual([arquivosPendentes(),await arquivosPendentesGravados()],[false,true]);
+  // Foto ou pacote sem rede: fica na fila de arquivos até a confirmação do envio.
+  await agendarArquivo(chave,'conteúdo aguardando envio');
+  assert.deepEqual([arquivosPendentes(),await arquivosPendentesGravados()],[true,true],'pendente, mas já guardado: a recarga lê a mesma fila ao abrir');
+  // Gravação em curso: espera terminar antes de responder.
+  let soltar;segurar=new Promise(r=>soltar=r);
+  const agendando=agendarArquivo(chave,'segunda versão'),resposta=arquivosPendentesGravados();
+  let respondeu=false;resposta.then(()=>{respondeu=true;});await new Promise(r=>setTimeout(r,5));
+  assert.equal(respondeu,false);soltar();segurar=null;await agendando;assert.equal(await resposta,true);
+  assert.equal(JSON.parse(dados.get(chaveFila))[chave].value,'segunda versão');
+  // O aparelho não conseguiu guardar a versão nova: o botão não recarrega.
+  falhar=true;await assert.rejects(()=>agendarArquivo(chave,'terceira versão'),{name:'QuotaExceededError'});falhar=false;
+  assert.deepEqual([arquivosPendentes(),await arquivosPendentesGravados()],[true,false]);
+  // Cópia guardada diferente da memória (outra aba regravou a chave) também não é prova.
+  await agendarArquivo(chave,'quarta versão');assert.equal(await arquivosPendentesGravados(),true);
+  dados.set(chaveFila,'{}');assert.equal(await arquivosPendentesGravados(),false);
+ }finally{fecharArquivos();}
+});
+
 const fonte=nome=>readFileSync(new URL(`../src/${nome}`,import.meta.url),'utf8');
 test('aviso de versão nova é montado uma vez, fora do modo demo, e recarrega só pelo ponto seguro',()=>{
  const app=fonte('App.jsx'),tela=fonte('AtualizacaoAplicativo.jsx'),gancho=fonte('use-dados-compartilhados.js');
@@ -140,7 +166,9 @@ test('aviso de versão nova é montado uma vez, fora do modo demo, e recarrega s
  assert.equal(tela.match(/atualizarSuporteComSeguranca\(/g)?.length,2);
  assert.match(tela,/sync\?\.pendencias\?\.length/);assert.match(tela,/temEdicaoEmAndamento\(\)\|\|edicaoVisivelParaAtualizar\(\)/);
  assert.match(gancho,/prepararAtualizacaoSuporte=async\(\{automatica=false,comPendencias=false\}=\{\}\)=>/);
- assert.match(gancho,/&&!temEdicaoEmAndamento\(\)&&!edicaoVisivelParaAtualizar\(\)&&!arquivosPendentes\(\)&&filaPermiteAtualizar\(d\.itens\(\),comPendencias\);/,'edição e arquivo sem cópia impedem a recarga nos dois modos');
- assert.match(gancho,/if\(comPendencias\)\{await saveDraft\(\);conferirGeracao\(gen\);await d\.esperar\(\);conferirGeracao\(gen\);return seguro\(\);\}/);
+ assert.match(gancho,/const semEdicao=\(\)=>[^;]*&&!temEdicaoEmAndamento\(\)&&!edicaoVisivelParaAtualizar\(\)&&filaPermiteAtualizar\(d\.itens\(\),comPendencias\);/,'edição impede a recarga nos dois modos');
+ assert.match(gancho,/const seguro=\(\)=>semEdicao\(\)&&!arquivosPendentes\(\);/,'sozinha, arquivo aguardando envio impede a recarga');
+ assert.match(gancho,/if\(comPendencias\)\{if\(!semEdicao\(\)\)return false;await saveDraft\(\);conferirGeracao\(gen\);await d\.esperar\(\);conferirGeracao\(gen\);const gravados=!arquivosPendentes\(\)\|\|await arquivosPendentesGravados\(\);conferirGeracao\(gen\);return gravados&&semEdicao\(\);\}\n\s+if\(!seguro\(\)\)return false;/,
+  'botão: arquivo aguardando envio só libera com a fila de arquivos gravada no aparelho');
  assert.match(gancho,/prepararRecuperacaoAtualizacao\(\{conta,storage,automatica,snapshot:/);
 });
