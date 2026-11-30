@@ -96,7 +96,7 @@ import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
 import {acessoCRM, ETAPAS_CRM} from './crm-regras.js';
-import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
+import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasMeta, totalRecusasUsuario, recusasPorUsuario, podeSolicitarConclusaoMeta} from './recusas-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
 import {faixaDaPagina, textoDaFaixa} from './paginacao.js';
@@ -11566,6 +11566,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
   const noIndicador = (m) => metaNoIndicador(m, filtroIndicador, hoje);
   const alternarIndicador = (f) => setFiltroIndicador((x) => (x === f ? "" : f));
   const metasDe = (id) => visiveis.filter((m) => respMeta(m, {id}));
+  const recusasDe = (id) => recusasPorUsuario(db.metas, db.usuarios).get(id) || 0;
   const equipe = (gerencia ? (db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta") : [usuario]).filter(Boolean);
   const abrir = (m) => setDetalhe(m.id);
   // A ordem é da coluna inteira da pessoa: com filtro de setor, a troca acontece entre as metas visíveis sem embaralhar as demais.
@@ -11673,7 +11674,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
                 <button key={u.id} className="card" style={{ padding: 14, textAlign: "left", font: "inherit", color: "inherit", cursor: "pointer" }} onClick={() => setColaborador(u)}>
                   <strong style={{ color: "var(--titulo)" }}>{u.nome}</strong>
                   <div className="ajuda" style={{ margin: "2px 0 6px" }}>{SETORES[u.setor]?.nome}</div>
-                  <div className="flex flex-wrap gap-2"><Tag tipo="pend">{act.length} ativa(s)</Tag>{late.length > 0 && <Tag tipo="bloq">{late.length} em atraso</Tag>}<Tag tipo="ok">{done.length} concluída(s)</Tag><Tag tipo="pend">{totalRecusasUsuario(db.metas,u.id,db.usuarios)} recusa(s) de aprovação</Tag></div>
+                  <div className="flex flex-wrap gap-2"><Tag tipo="pend">{act.length} ativa(s)</Tag>{late.length > 0 && <Tag tipo="bloq">{late.length} em atraso</Tag>}<Tag tipo="ok">{done.length} concluída(s)</Tag><Tag tipo="pend">{recusasDe(u.id)} recusa(s) de aprovação</Tag></div>
                 </button>
               );
             })}
@@ -11728,7 +11729,7 @@ function PaginaMetas({ db, usuario, ir, mutar, setToast, metaInicial, ideiasPlan
                 <div key={u.id} className="quadro-col" style={{ minWidth: 300, width: 300 }}>
                   <div className="flex items-center justify-between gap-2 quadro-col-cabeca">
                     <span style={{ fontWeight: 700, color: "var(--titulo)" }}>{u.nome}<span className="ajuda" style={{ display: "block", margin: 0 }}>{SETORES[u.setor]?.nome}</span>{emAtraso > 0 && <Tag tipo="bloq"><AlertTriangle size={12} aria-hidden="true" />{emAtraso} em atraso</Tag>}</span>
-                    <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{suas.length}<span className="ajuda" style={{display:"block"}}>{totalRecusasUsuario(db.metas,u.id,db.usuarios)} recusa(s)</span></span>
+                    <span style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>{suas.length}<span className="ajuda" style={{display:"block"}}>{recusasDe(u.id)} recusa(s)</span></span>
                   </div>
                   <div className="flex flex-col gap-2" style={{ marginTop: 8 }}>
                     {suas.map((m, i) => <CartaoMeta key={m.id} db={db} m={m} usuario={usuario} onAbrir={abrir} compacto={compacto} atrasada={m.prazo && m.prazo < hoje} acoesOrdem={{
