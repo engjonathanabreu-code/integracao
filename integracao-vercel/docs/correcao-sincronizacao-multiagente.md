@@ -277,9 +277,11 @@ Casos em `tests/fase0-integracao.test.js`.
   fora de `leituraDivergenteComRecibo`) e continua em revisão até ser encerrado pela consulta do pedido. As
   seguintes da mesma unidade não esperam por esse encerramento.
 - **Rearme do status do CRM (PEND-01):** `VERSAO_REGRAS_STATUS_CRM` (`src/estado-sincronizacao.js`) é a versão
-  do rearme do pedido recusado por `integracao_crm_cards_status_check`: uma vez por versão, na abertura da fila,
-  mesmo pedido, com a consulta do recibo antes. É gasto mesmo quando o servidor recusa de novo; por isso o SQL do
-  espelho tolerante precisa estar aplicado antes de o aparelho abrir a versão nova, ou a constante precisa subir.
+  do rearme do pedido recusado por `integracao_crm_cards_status_check`: na abertura da fila, mesmo pedido, com a
+  consulta do recibo antes. A ordem de publicação não importa: se o servidor recusar de novo com a mesma regra
+  (o SQL do espelho tolerante ainda não entrou), `registrarFalha` devolve o rearme, o pedido volta à revisão e a
+  abertura seguinte da fila tenta mais uma vez (no máximo um reenvio por abertura, sem laço). Qualquer outra
+  recusa gasta o rearme, e o pedido só volta a ser tentado sozinho se a constante subir.
 - **Versão do aplicativo (PEND-05 com PEND-07):** `VERSAO_CLIENTE` é o identificador de cada build. A pausa por
   falha de versão guarda esse valor e retoma ao abrir a fila em outro build. Item em pausa, em conferência,
   rearmado ou aguardando encerramento é pendência: com qualquer um deles o aparelho não recarrega sozinho, só

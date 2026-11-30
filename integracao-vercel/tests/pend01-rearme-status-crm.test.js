@@ -23,7 +23,7 @@ test('a recusa do espelho é classificada com a regra usada pelo rearme',()=>{
  assert.deepEqual(classificarFalha(recusa()),{status:400,codigo:'23514',categoria:'validacao',regra:REGRA});
 });
 
-test('rearme único por versão: mesmo pedido, recibo consultado antes; nova recusa volta à revisão sem laço',async()=>{
+test('SQL ainda não aplicado: a recusa do próprio espelho devolve o rearme; uma tentativa por abertura, sem laço, e passa depois do SQL',async()=>{
  const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0),seguinte=await enfileirarFicha(f0);
  await editar(it.id,i=>recusado(i));await f0.fechar();
  let fila=abrir();await fila.listar(CONTA);
@@ -31,19 +31,53 @@ test('rearme único por versão: mesmo pedido, recibo consultado antes; nova rec
  assert.deepEqual([d.estado,d.statusCrmRegrasVersao,d.id,d.pedido,d.proximaTentativa<MAX,d.tentativas],['resultado_desconhecido',VERSAO_REGRAS_STATUS_CRM,it.id,it.id,true,1]);
  assert.deepEqual(d.payload,it.original.operacoes,'o payload fixado não muda');
  assert.equal(d.checksum,it.checksum);assert.deepEqual(d.original,it.original);
- const passos=[];
- // O SQL do espelho ainda não foi aplicado: o servidor recusa de novo.
- await assert.rejects(()=>processarIntencao(fila,{...sessao,preparar:async()=>assert.fail('não prepara de novo'),
-  consultarRecibo:async i=>{passos.push('recibo:'+i.pedido);return null;},enviar:async i=>{passos.push('envio:'+i.pedido);throw recusa();},reler:async()=>assert.fail('sem recibo não relê')}),{code:'23514'});
+ const passos=[];let sqlAplicado=false;
+ const opcoes={...sessao,preparar:async()=>assert.fail('não prepara de novo'),
+  consultarRecibo:async i=>{passos.push('recibo:'+i.pedido);return null;},enviar:async i=>{passos.push('envio:'+i.pedido);if(!sqlAplicado)throw recusa();return {aliases:{}};},reler:async()=>{}};
+ // Aplicativo publicado antes do SQL do espelho: o servidor recusa de novo.
+ await assert.rejects(()=>processarIntencao(fila,opcoes),{code:'23514'});
  assert.deepEqual(passos,['recibo:'+it.id,'envio:'+it.id]);
  d=await ler(it.id);
- assert.deepEqual([d.estado,d.proximaTentativa,d.erro.regra,d.statusCrmRegrasVersao,d.tentativas],['bloqueado_validacao',MAX,REGRA,VERSAO_REGRAS_STATUS_CRM,2]);
+ assert.deepEqual([d.estado,d.proximaTentativa,d.erro.regra,d.tentativas],['bloqueado_validacao',MAX,REGRA,2]);
+ assert.equal(d.statusCrmRegrasVersao,undefined,'a recusa do próprio espelho prova que o SQL não entrou: a tentativa não foi gasta');
+ // Na mesma abertura não há outra tentativa: sem laço de reenvio.
  assert.equal(await fila.reservar(CONTA,{dono:'d'}),null,'o pedido seguinte da mesma ficha continua aguardando');
+ await fila.listar(CONTA);await fila.retomarTransitorias(CONTA);
+ assert.equal((await ler(it.id)).estado,'bloqueado_validacao');
+ assert.equal(await processarIntencao(fila,opcoes),null);assert.equal(passos.length,2);
+ // Outra abertura, SQL ainda não aplicado: uma tentativa, e só uma.
  await fila.fechar();fila=abrir();await fila.listar(CONTA);
- assert.equal((await ler(it.id)).estado,'bloqueado_validacao','nova abertura não rearma de novo');
- assert.equal(await fila.reservar(CONTA,{dono:'d'}),null);
+ assert.equal((await ler(it.id)).estado,'resultado_desconhecido');
+ await assert.rejects(()=>processarIntencao(fila,opcoes),{code:'23514'});
+ assert.equal(await processarIntencao(fila,opcoes),null);
+ assert.deepEqual(passos.slice(2),['recibo:'+it.id,'envio:'+it.id]);
  assert.equal((await ler(seguinte.id)).estado,'pendente_local');
+ // O SQL é aplicado à noite; na abertura seguinte o mesmo pedido passa e libera o seguinte.
+ sqlAplicado=true;
+ await fila.fechar();fila=abrir();
+ assert.deepEqual([(await processarIntencao(fila,opcoes)).id,(await processarIntencao(fila,opcoes)).id],[it.id,seguinte.id]);
+ assert.deepEqual([(await ler(it.id)).estado,(await ler(it.id)).tentativas,(await ler(seguinte.id)).estado],['confirmado',4,'confirmado']);
  await fila.fechar();
+});
+
+test('rearme único: recusa que não é a do espelho gasta a tentativa e o pedido fica em revisão',async()=>{
+ const outras=[
+  ['regra com outro nome',()=>erroCom('new row for relation "fin_receb_clientes" violates check constraint "fin_receb_clientes_cpf_cnpj_tamanho_check"',{code:'23514',status:400})],
+  ['23514 sem nome de regra',()=>erroCom('violates check constraint',{code:'23514',status:400})],
+  ['outra validação',()=>erroCom('Registro inválido',{code:'P0001',status:400})],
+ ];
+ for(const [nome,outra] of outras){
+  const {fila:f0,abrir,editar,ler}=novaFila(),it=await enfileirarFicha(f0);
+  await editar(it.id,i=>recusado(i));await f0.fechar();
+  let fila=abrir(),envios=0;
+  await assert.rejects(()=>processarIntencao(fila,{...sessao,consultarRecibo:async()=>null,enviar:async()=>{envios++;throw outra();},reler:async()=>{}}));
+  let d=await ler(it.id);
+  assert.deepEqual([d.estado,d.proximaTentativa,d.statusCrmRegrasVersao],['bloqueado_validacao',MAX,VERSAO_REGRAS_STATUS_CRM],nome);
+  await fila.fechar();fila=abrir();await fila.listar(CONTA);
+  assert.equal((await ler(it.id)).estado,'bloqueado_validacao',nome+': nova abertura não rearma de novo');
+  assert.equal(await fila.reservar(CONTA,{dono:'d'}),null);assert.equal(envios,1);
+  await fila.fechar();
+ }
 });
 
 test('depois do SQL aplicado, o mesmo pedido é aceito e libera o seguinte da mesma ficha',async()=>{

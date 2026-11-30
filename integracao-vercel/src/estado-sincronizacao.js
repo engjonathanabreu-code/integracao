@@ -174,12 +174,16 @@ export const podeVerificarPreparacaoAoReconectar=(i,agora)=>
 // PEND-01: the server refused the whole client record when the status mirrored
 // to the CRM card was not a funnel stage (23514, integracao_crm_cards_status_check).
 // With the tolerant trigger the same frozen request is valid, so it is resumed
-// once per version of this rule: same id and payload, receipt lookup before any
-// resend. A new refusal parks it again and the marker keeps it in review.
-// The attempt is spent even when the server still refuses (tolerant trigger
-// not applied yet): bump the version to offer it again, e.g. when that server
-// rule changes or when this client was published before the SQL.
+// when the queue opens: same id and payload, receipt lookup before any resend.
+// The marker spends that attempt, once per version of this rule. It is given
+// back only when the server proves, by refusing again with the mirror's own
+// rule, that the tolerant trigger is not applied yet (recusaEspelhoStatusCrm):
+// the item parks again and the next opening of the queue tries once more. So
+// the order of publication (client first or SQL first) does not matter and
+// there is at most one resend per opening, never a loop. Any other refusal
+// keeps the marker and the item stays in review.
 export const VERSAO_REGRAS_STATUS_CRM=1;
+const REGRA_STATUS_CRM='integracao_crm_cards_status_check';
 // Refusals recorded before the rule had a local name carry only the code; they
 // are recognised by the frozen payload changing the CRM status of an existing
 // record (the mirror runs on update only).
@@ -189,10 +193,15 @@ export function podeRearmarStatusCrm(i,agora){
  const e=i?.erro;
  return i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&e?.codigo==='23514'&&e.rejeicaoConfirmada===true&&
   Array.isArray(i.payload)&&i.payload.length>0&&
-  (e.regra==='integracao_crm_cards_status_check'||!e.regra&&!e.restricao&&i.original?.modulo==='processos'&&i.payload.some(mudaStatusCrm))&&
+  (e.regra===REGRA_STATUS_CRM||!e.regra&&!e.restricao&&i.original?.modulo==='processos'&&i.payload.some(mudaStatusCrm))&&
   !(Number.isSafeInteger(i.statusCrmRegrasVersao)&&i.statusCrmRegrasVersao>=VERSAO_REGRAS_STATUS_CRM);
 }
 export function marcarStatusCrmRearmado(i){i.estado=estadoRetomado(i);i.statusCrmRegrasVersao=VERSAO_REGRAS_STATUS_CRM;return i;}
+// The live error (never stored) is the status mirror refusing a record save:
+// the check of the card named by the server. Only a request that writes a
+// client record goes through the mirror.
+export const recusaEspelhoStatusCrm=(e,i)=>regraDaFalha(e)?.regra===REGRA_STATUS_CRM&&
+ Array.isArray(i?.payload)&&i.payload.some(op=>op?.table==='integracao_moradores');
 // A bounded repair of exhausted read-back only. It cannot prepare or resend a
 // payload, waive dependencies, change the original, or accept a divergent read.
 export function podeRetomarReleitura(i,agora){

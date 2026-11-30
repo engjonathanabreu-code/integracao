@@ -4,7 +4,7 @@ import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
 import {motivoEspera,reciboLiberaSeguintes} from './estado-sincronizacao.js';
 import {elegivelReconciliacaoMetas,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {escopoArquivosDaIntencao,recursosEfetivosDaIntencao,dependenciasEfetivasDaIntencao,provaCampoSemEscrita,arquivoUnicoDaIntencao,provaArquivoSemGravacao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
-import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente,podeRearmarStatusCrm,marcarStatusCrmRearmado} from './estado-sincronizacao.js';
+import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente,podeRearmarStatusCrm,marcarStatusCrmRearmado,recusaEspelhoStatusCrm} from './estado-sincronizacao.js';
 // Bounds for resumed/session items and for a repeated deterministic server error.
 const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=5,JANELA_ERRO_SERVIDOR_REPETIDO_MS=600000;
 import {remapearIdentidades} from './aliases-tipados.js';
@@ -109,9 +109,10 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
      marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
-    // PEND-01: a record refused only by the CRM status mirror is resent once per
-    // rule version, as the same request and after its receipt lookup. If the
-    // server still refuses it, it parks again and the marker keeps it in review.
+    // PEND-01: a record refused only by the CRM status mirror is resent as the
+    // same request, after its receipt lookup. If the mirror itself refuses again
+    // (tolerant trigger not applied yet) registrarFalha gives the attempt back
+    // and the next opening tries once more; any other refusal stays in review.
     if(podeRearmarStatusCrm(i,tempo)){
      marcarStatusCrmRearmado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
@@ -399,6 +400,10 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // A conflict found with the current rules is not prepared again by the
   // once-per-version repair; only conflicts recorded by older rules are.
   if(atual.estado==='bloqueado_conflito'&&fase==='preparacao')atual.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;
+  // PEND-01: refused again by the status mirror itself: the tolerant trigger is
+  // not on the server yet, so the rearm was not spent. This migration ran once
+  // for this connection; the next opening of the queue offers it again.
+  if(atual.estado==='bloqueado_validacao'&&rejeicaoConfirmada&&!atual.recibo&&recusaEspelhoStatusCrm(e,atual))delete atual.statusCrmRegrasVersao;
   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();
   // The server answered the write itself with the same 5xx error repeatedly: a
   // deterministic failure (not a timeout/overload) needs review, not endless resends.

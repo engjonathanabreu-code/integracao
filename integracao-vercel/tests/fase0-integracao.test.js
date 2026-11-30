@@ -167,7 +167,7 @@ const enfileirarFicha=(fila,n=1)=>fila.enfileirar({conta:CONTA,unidade:JSON.stri
 const recusado=i=>Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload:structuredClone(i.original.operacoes),preparado:{antes:{},depois:{},sent:{}},
  tentativas:1,tentativasTotais:1,falhas:1,falhouEm:900_000,enviadoEm:900_000,proximaTentativa:MAX,erro:{...classificarFalha(recusaEspelho()),rejeicaoConfirmada:true,fase:'envio'}});
 
-test('(b) PEND-01 e 06: o rearme do status do CRM é atendido pela primeira passagem; recusado de novo, a fila para de passar',async()=>{
+test('(b) PEND-01 e 06: o rearme do status do CRM é atendido pela primeira passagem; recusado de novo, a fila para de passar até a abertura seguinte',async()=>{
  const f=novaFila(),{abrir,editar,ler,relogio}=f;
  const item=await enfileirarFicha(f.fila),seguinte=await enfileirarFicha(f.fila);
  await editar(item.id,recusado);
@@ -177,17 +177,25 @@ test('(b) PEND-01 e 06: o rearme do status do CRM é atendido pela primeira pass
  let fila=abrir(),itens=await fila.listar(CONTA);
  assert.deepEqual([ler(item.id).estado,ler(item.id).statusCrmRegrasVersao],['resultado_desconhecido',VERSAO_REGRAS_STATUS_CRM]);
  assert.equal(atrasoProximaPassagem(itens,relogio.agora),PISO_PASSAGEM_MS,'o pedido rearmado tem vencimento próprio');
- const passos=[];
- const recusando={preparar:semRede,consultarRecibo:async i=>{passos.push('recibo:'+i.pedido);return null;},enviar:async i=>{passos.push('envio:'+i.pedido);throw recusaEspelho();},reler:semRede};
- const r=await simular({fila,relogio,opcoes:recusando,duracao:24*HORA});
+ const passos=[];let sqlAplicado=false;
+ const servidor={preparar:semRede,consultarRecibo:async i=>{passos.push('recibo:'+i.pedido);return null;},enviar:async i=>{passos.push('envio:'+i.pedido);if(!sqlAplicado)throw recusaEspelho();return {aliases:{}};},reler:async()=>{}};
+ let r=await simular({fila,relogio,opcoes:servidor,duracao:24*HORA});
  assert.deepEqual(passos,['recibo:'+item.id,'envio:'+item.id],'um único reenvio, depois da consulta do recibo');
  assert.equal(r.passagens,1,'recusado de novo, nada mais é agendado: sem laço de reenvio');
  assert.deepEqual([ler(item.id).estado,ler(item.id).proximaTentativa,ler(seguinte.id).estado],['bloqueado_validacao',MAX,'pendente_local']);
+ assert.equal(ler(item.id).statusCrmRegrasVersao,undefined,'a recusa do próprio espelho não gasta o rearme');
+ // A mesma abertura não tenta de novo, nem com a fila listada outra vez.
+ assert.equal(atrasoProximaPassagem(await fila.listar(CONTA),relogio.agora),null);
  await fila.fechar();
- // Nova abertura na mesma versão da regra: não rearma e não agenda.
+ // O SQL entra depois (ordem da especificação: aplicativo, depois SQL). Na
+ // abertura seguinte o mesmo pedido passa e o seguinte da mesma ficha sai junto.
+ sqlAplicado=true;
  fila=abrir();itens=await fila.listar(CONTA);
- assert.equal(ler(item.id).estado,'bloqueado_validacao');
- assert.equal(atrasoProximaPassagem(itens,relogio.agora),null);
+ assert.equal(ler(item.id).estado,'resultado_desconhecido');
+ r=await simular({fila,relogio,opcoes:servidor,duracao:HORA});
+ assert.deepEqual(passos.slice(2),['recibo:'+item.id,'envio:'+item.id,'envio:'+seguinte.id]);
+ assert.deepEqual([ler(item.id).estado,ler(seguinte.id).estado],['confirmado','confirmado']);
+ assert.equal(atrasoProximaPassagem(await fila.listar(CONTA),relogio.agora),null);
  await fila.fechar();
 });
 

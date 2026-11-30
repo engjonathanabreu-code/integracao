@@ -28,10 +28,11 @@
 -- Nenhum dado é alterado por este arquivo; as fichas com valor antigo continuam como
 -- estão. Idempotente. Compatível com o aplicativo publicado hoje.
 --
--- Ordem: aplicar ANTES de os aparelhos abrirem a versão do aplicativo que rearma os
--- pedidos presos. O rearme é único por versão: se o aparelho tentar antes deste SQL, o
--- pedido é recusado de novo e só volta a ser tentado com VERSAO_REGRAS_STATUS_CRM
--- (src/estado-sincronizacao.js) aumentada.
+-- Ordem: pode ser aplicado antes ou depois de publicar o aplicativo que rearma os
+-- pedidos presos. Se o aparelho tentar antes deste SQL, a recusa da própria CHECK
+-- (integracao_crm_cards_status_check) não gasta o rearme: o pedido volta à revisão e é
+-- tentado de novo uma vez a cada abertura do aplicativo, até este SQL estar aplicado.
+-- Qualquer outra recusa gasta o rearme (src/estado-sincronizacao.js).
 --
 -- Reversão: crm_status_espelho_tolerante-reversao.sql (mesma pasta).
 
