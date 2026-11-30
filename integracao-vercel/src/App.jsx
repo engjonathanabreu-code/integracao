@@ -25,7 +25,7 @@ import {camposAlteradosFicha,achatar} from './ficha-alteracoes.js';
 import {destinatariosPedidoConclusao} from './metas-avisos.js';
 import {secaoRecolhida,progressoFichaContrato,cepDoNucleo} from './ficha-progresso.js';
 import {textoBarraCadastro,textoCadastroSalvo,ESPERA_SALVAMENTO_AUTOMATICO_MS,podeSalvarSozinho,rascunhoAposSalvar} from './ficha-salvamento.js';
-import {mesclarChecklistEditado} from './metas-checklist.js';
+import {mesclarChecklistEditado,comAutoriaChecklist} from './metas-checklist.js';
 import {checklistModeloMeta} from './metas-checklist-modelo.js';
 import {resumoAntesDeSalvarMeta} from './metas-resumo-salvar.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -11116,7 +11116,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     const base = { titulo: f.titulo.trim(), observacoes: f.observacoes.trim(), semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), prazo: f.devolutiva ? f.prazoDev : f.prazo, status: f.status, setor: f.setor, associacao_tipo: f.associacao_tipo, associacao_id: f.associacao_tipo === "avulsa" ? "" : f.associacao_id, responsaveis: f.responsaveis, icone: f.icone,
       devolutiva: f.devolutiva ? { ...devolutivaRestaurada(meta), ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
     if (nova) {
-      const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => ({ id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido })), comentarios: [], historico: [], arquivos: anexos };
+      const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => { const c = { id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido }; return c.concluido ? comAutoriaChecklist(c, { por: usuario.nome, em: new Date().toISOString() }) : c; }), comentarios: [], historico: [], arquivos: anexos };
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
         d.metas.unshift(m);
         registrarHistoricoMeta(d, m, "Criada", `${m.devolutiva ? `Devolutiva da ${m.devolutiva.origem} recebida em ${dataBR(m.devolutiva.chegada)}` : "Meta"} criada por ${usuario.nome}.`, usuario);
@@ -11158,8 +11158,10 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : [];
         const antesChecklist = q.checklist || [];
         if (checklistAlterado) {
-          const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"));
+          // EDI-M8: marcar ou desmarcar aqui grava quem e quando, como no detalhe da meta.
+          const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"), { por: usuario.nome, em: new Date().toISOString() });
           q.checklist = checklistMesclado.checklist;
+          checklistMesclado.alternados.forEach((c) => registrarHistoricoMeta(d, q, c.concluido ? "Checklist concluído" : "Checklist reaberto", c.titulo, usuario));
           checklistMesclado.adicionados.forEach((x) => registrarHistoricoMeta(d, q, "Checklist adicionado", x.titulo, usuario));
           checklistMesclado.removidos.forEach((c) => registrarHistoricoMeta(d, q, "Checklist removido", c.titulo, usuario));
         }
