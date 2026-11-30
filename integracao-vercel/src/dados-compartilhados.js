@@ -11,6 +11,7 @@ import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from './permissoes.js';
 import {expandirResumo} from './resumo-transporte.js';
 import {falhaTransitoria} from './sincronizacao-regras.js';
 import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNovos} from './leitura-incremental.js';
+import {FILTRO_HISTORICO_RESUMO,juntarHistoricoMetas} from './historico-metas.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
 import {tempoLimiteEnvioMs,anexoJaEnviado,registrarAnexoEnviado} from './envio-anexos.js';
 // Canonical ERP rows are read in place. Only explicit user edits produce writes.
@@ -200,13 +201,25 @@ export function substituirEscopo(table,anteriores,coluna,ids,novas){
   return resto;
 }
 export const baseCompleta=anterior=>!!anterior&&[...TABELAS_BASE,'fin_receb_clientes','integracao_moradores'].every(t=>Array.isArray(anterior[t]));
-export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache=false,escopo=null}={}) {
+// USO-M4: with historicoSobDemanda, meta_historico is never read whole. Only
+// the completion rows (refusal counters) plus the whole history of the metas in
+// historicoMetas/anterior._historicoMetas (opened here or checked by the queue).
+async function lerHistoricoResumido(ids,opcoes){
+  const resumo=await lerPaginas('meta_historico',FILTRO_HISTORICO_RESUMO,opcoes);
+  return ids.length?substituirEscopo('meta_historico',resumo,'meta_id',ids,await lerFiltrado('meta_historico','meta_id',ids,opcoes)):resumo;
+}
+export async function lerHistoricoMetas(ids){
+  const scope=capturarSessao(),rows=await lerFiltrado('meta_historico','meta_id',ids.map(String),{semCache:true,scope});
+  scope.conferir();return rows;
+}
+export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache=false,escopo=null,historicoSobDemanda=false,historicoMetas=[]}={}) {
   const scope=capturarSessao();
   // A scope is applied only over a complete previous server base; without one
   // the companion tables are not enough, so the whole base is read.
   if(escopo&&!baseCompleta(anterior)){escopo=null;tabelas=null;anterior=null;}
   if(escopo)tabelas=tabelas||[];
   const opcoes={semCache,scope},perfis=!tabelas||tabelas.includes('profiles'),contagens=!tabelas||tabelas.includes('fin_receb_clientes');
+  const inteiros=historicoSobDemanda?juntarHistoricoMetas(anterior?._historicoMetas,historicoMetas):[];
   const completas=TABELAS_BASE.filter(t=>!tabelas||tabelas.includes(t));
   const filtradas=escopo?Object.entries(escopo).filter(([t,e])=>TABELAS_BASE.includes(t)&&!completas.includes(t)&&typeof e?.coluna==='string'&&Array.isArray(e.ids)):[];
   // One bounded pool: contract/directory RPCs, complete tables and scoped tables.
@@ -215,7 +228,7 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   const lidas=await emParalelo([
     ...(perfis?[async()=>['contrato',await rpc('integracao_atribuicoes_contrato_ler')],async()=>['diretorio',await rpc('erp_collab_directory')]]:[]),
     ...(contagens?[async()=>['contagens',await rpc('integracao_contagens_clientes')]]:[]),
-    ...completas.map(table=>async()=>{const filtro=tabelas&&!escopo?filtroIncremental(table,anterior):null;return filtro?['incremental',[table,await lerPaginas(table,filtro,opcoes)]]:['tabela',[table,await lerPaginas(table,'',opcoes)]];}),
+    ...completas.map(table=>async()=>{const filtro=tabelas&&!escopo?filtroIncremental(table,anterior):null;return filtro?['incremental',[table,await lerPaginas(table,filtro,opcoes)]]:['tabela',[table,table==='meta_historico'&&historicoSobDemanda?await lerHistoricoResumido(inteiros,opcoes):await lerPaginas(table,'',opcoes)]];}),
     ...filtradas.map(([t,e])=>lerEscopo(t,e,e.ids)),
   ]);
   scope.conferir();
@@ -229,6 +242,12 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   for(const [t,rows] of de('incremental')){const {chave}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],chave,rows.map(r=>r[chave]),rows);marcas[t]=avancarMarca(t,marcas[t],rows);}
   result._leituraIncremental=marcas;
   for(const [t] of de('incremental')){const ids=paisNovos(t,anterior,result);if(!ids.length)continue;const {pai}=LEITURA_INCREMENTAL[t];result[t]=substituirEscopo(t,result[t],pai.coluna,ids,await lerFiltrado(t,pai.coluna,ids,opcoes));scope.conferir();}
+  // USO-M4: metas whose whole history is in this base. A whole-mode read keeps
+  // exactly `inteiros`; scoped reads add their metas; incremental keeps them.
+  if(historicoSobDemanda){
+    const escopoHistorico=filtradas.some(([t,e])=>t==='meta_historico'&&e.coluna==='meta_id')?escopo.meta_historico.ids:[];
+    result._historicoMetas=juntarHistoricoMetas(de('tabela').some(([t])=>t==='meta_historico')?inteiros:anterior?._historicoMetas,escopoHistorico);
+  }
   if(contagens)result._contagensClientes=de('contagens')[0];
   // projetar reúne complementos; não reutilize cópias de tabelas próprias removidas.
   if(tabelas&&!tabelas.includes('integracao_complementos'))result.integracao_complementos=(result.integracao_complementos||[]).filter(e=>!e._tabela||e._tabela==='integracao_complementos');
