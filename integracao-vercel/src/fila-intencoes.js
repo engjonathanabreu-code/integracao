@@ -14,7 +14,7 @@ import {leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
-import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco} from './estado-sincronizacao.js';
+import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 
@@ -384,11 +384,23 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // block. It waits (1 to 30 min) and goes back through the receipt lookup; the
   // recorded client version lets the queue reopen it as soon as that changes.
   if(categoria==='versao'){
+   // Start of this run of the same version code; other failures in between
+   // (network, session) do not restart it.
+   if(atual.versaoCodigo!==codigo||!Number.isFinite(atual.versaoDesde)){atual.versaoCodigo=codigo;atual.versaoDesde=agora();}
+   atual.fase=fase;atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();atual.repeticoesEnvio=0;atual.repeticoesDesde=null;
+   // The way out of the pause: without a receipt and still the same code after
+   // LIMITE_PAUSA_VERSAO_MS, it is parked for review as the refusal it would
+   // have been (redo or discard). Another client version reopens it once.
+   if(!atual.recibo&&agora()-atual.versaoDesde>=LIMITE_PAUSA_VERSAO_MS){
+    atual.estado='bloqueado_validacao';atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
+    atual.erro={...falha,categoria:'validacao',rejeicaoConfirmada:['preparacao','envio'].includes(fase)&&[400,403,404,409,422].includes(status),fase,versaoCliente:VERSAO_CLIENTE,versaoEsgotada:true};
+    soltar(atual);return;}
    atual.estado=atual.recibo?'confirmado_aguardando_leitura':atual.payload?'resultado_desconhecido':'pendente_local';
-   atual.fase=fase;atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
-   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();atual.repeticoesEnvio=0;atual.repeticoesDesde=null;
+   atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
    atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhas);
    soltar(atual);return;}
+  // A verdict about the request itself ends any run of version failures.
+  if(categoria!=='transitoria'){delete atual.versaoCodigo;delete atual.versaoDesde;}
   const rejeicaoConfirmada=['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
   // Only statuses received from the server prove rejection. A lost response does not.
   if(atual.recibo)atual.estado='confirmado_aguardando_leitura';
@@ -538,7 +550,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(['confirmado','substituido','dispensado'].includes(item.estado))return item;
    if(!['pendente_local','resultado_desconhecido','falha_transitoria','confirmado_aguardando_leitura'].includes(item.estado)&&!(['bloqueado_validacao','bloqueado_conflito'].includes(item.estado)&&!revisaoDeRecusa(item)))throw erro('A pendência mudou. Abra novamente a prévia antes de retomar.','REVISAO_NECESSARIA');
    if(item.leaseAte>agora())return item;
-   item.proximaTentativa=0;item.tentativas=0;item.falhas=0;item.repeticoesEnvio=0;item.repeticoesDesde=null;item.estado=item.recibo?'confirmado_aguardando_leitura':item.payload?'resultado_desconhecido':'pendente_local';
+   item.proximaTentativa=0;item.tentativas=0;item.falhas=0;item.repeticoesEnvio=0;item.repeticoesDesde=null;delete item.versaoCodigo;delete item.versaoDesde;item.estado=item.recibo?'confirmado_aguardando_leitura':item.payload?'resultado_desconhecido':'pendente_local';
    await requisicao(s.intencoes.put(item));return item;
   });
  }

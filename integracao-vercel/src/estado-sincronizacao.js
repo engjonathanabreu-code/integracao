@@ -12,7 +12,11 @@ const REGISTRO_INDISPONIVEL=/registro indispon[ií]vel/i;
 // PEND-07 `versao`: a missing column, function or table means that this client
 // and the database are at different versions. That is a failure of the system,
 // not a verdict on the request: the entry pauses and resumes by itself.
-export const CODIGOS_VERSAO_SISTEMA=Object.freeze(['42703','42883','42P01','PGRST202','PGRST204','PGRST205']);
+// 42883 is also "operator does not exist" and "could not identify an equality
+// operator", which depend on the data sent: it is a version failure only when
+// the server text says a function is missing (FUNCAO_AUSENTE).
+export const CODIGOS_VERSAO_SISTEMA=Object.freeze(['42703','42P01','PGRST202','PGRST204','PGRST205']);
+const FUNCAO_AUSENTE=/\bfunction\b.*\bdoes not exist/i;
 export function classificarFalha(e){
  const restricao=restricaoDaFalha(e),regra=regraDaFalha(e)?.regra;
  const vistos=new Set(),nomes=new Set(),mensagens=[];let status,codigo,rede=false;
@@ -27,7 +31,7 @@ export function classificarFalha(e){
   :status===403||codigo==='42501'?'permissao'
   :codigo.startsWith('PERSISTENCIA')||['QuotaExceededError','InvalidStateError'].some(n=>nomes.has(n))?'armazenamento'
   :codigo==='LEITURA_DIVERGENTE'?'leitura'
-  :CODIGOS_VERSAO_SISTEMA.includes(codigo)?'versao'
+  :CODIGOS_VERSAO_SISTEMA.includes(codigo)||codigo==='42883'&&mensagens.some(m=>FUNCAO_AUSENTE.test(m))?'versao'
   :codigo==='P0001'&&mensagens.some(m=>REGISTRO_INDISPONIVEL.test(m))?'registro_indisponivel'
   // PEND-07: integrity violations (class 23) are decided by SQLSTATE before the
   // HTTP status. PostgREST answers 23503/23505 with 409, which is not an edit
@@ -100,18 +104,26 @@ export const estadoRetomado=i=>i.estado.startsWith('bloqueado')?i.recibo?'confir
 // ignores this category); a different client version reopens it at once.
 export const atrasoFalhaVersao=falhas=>Math.min(1800000,60000*2**Math.min(Math.max((Number(falhas)||1)-1,0),5));
 export const pausaDeVersao=i=>!!i&&!terminal(i)&&i.erro?.categoria==='versao'&&!i.estado.startsWith('bloqueado');
+// The pause has a way out: a request without a receipt that kept failing with
+// the same version code for this long goes back to review as the refusal it
+// would have been before this category (registrarFalha, `versaoEsgotada`), so
+// it can be redone or discarded and stops holding the same record for good.
+export const LIMITE_PAUSA_VERSAO_MS=259200000;
 // When the queue opens: (a) an entry paused by a version failure recorded under
-// another client version, or (b) the same failure parked for review by a client
-// from before this category. Id, payload, receipt, original and counters are
-// kept; a sent entry still goes through the request lookup before any resend.
+// another client version, (b) one that left the pause through the limit above,
+// once per other client version, or (c) the same failure parked for review by a
+// client from before this category. Id, payload, receipt, original and counters
+// are kept; a sent entry still goes through the request lookup before any resend.
 export function podeRetomarFalhaVersao(i,versaoAtual,agora){
  if(!i||terminal(i)||i.leaseAte>agora)return false;
  if(i.erro?.categoria==='versao')return pausaDeVersao(i)&&i.proximaTentativa>agora&&i.erro.versaoCliente!==versaoAtual;
+ if(i.erro?.versaoEsgotada)return i.estado==='bloqueado_validacao'&&!i.recibo&&i.erro.versaoCliente!==versaoAtual;
  return i.estado==='bloqueado_validacao'&&!i.recibo&&CODIGOS_VERSAO_SISTEMA.includes(i.erro?.codigo);
 }
 export function marcarRetomadaVersao(i,versaoAtual,agora){
  i.estado=estadoRetomado(i);i.proximaTentativa=agora;i.atualizadoEm=agora;
- i.erro={...i.erro,categoria:'versao',rejeicaoConfirmada:false,versaoCliente:versaoAtual};return i;
+ const {versaoEsgotada,...erro}=i.erro;
+ i.erro={...erro,categoria:'versao',rejeicaoConfirmada:false,versaoCliente:versaoAtual};return i;
 }
 // PEND-02: a request the server already applied (it has a receipt) stops
 // holding later requests of the same unit and its dependents once its own
@@ -273,6 +285,7 @@ export function marcarConflitoRepreparado(i){i.estado='pendente_local';i.fase='p
 export const podeRetomarLeituraAutomaticamente=(i,agora)=>podeRetomarReleitura(i,agora)||podeRetomarReleituraDivergentePorVersao(i,agora);
 export function orientacaoPendencia(i){
  if(pausaDeVersao(i))return 'O servidor e este aparelho estão em versões diferentes do sistema (uma coluna ou função ainda não existe de um dos lados). Esta alteração não foi recusada: continua guardada neste aparelho e será enviada sozinha depois da atualização. Se aparecer um aviso de nova versão, atualize o aplicativo; fora isso, nenhuma ação é necessária.';
+ if(i.erro?.versaoEsgotada&&i.estado.startsWith('bloqueado')&&!i.recibo)return 'O servidor e este aparelho continuaram em versões diferentes do sistema por vários dias (uma coluna ou função não existe de um dos lados), e esta alteração não pôde ser gravada. Ela continua guardada neste aparelho e deixou de ser reenviada sozinha; só volta a ser tentada quando o aplicativo for atualizado. Informe o suporte. Se preferir, abra a prévia para refazer ou descartar esta alteração; o original continua preservado.';
  if(legadoRecusadoSemErro(i))return 'Este rascunho antigo foi recusado pelo servidor antes da atualização do sistema, e o motivo da recusa não foi guardado. Ele não será reenviado sozinho: revise esta alteração para enviá-la de novo ou descarte-a. O original continua preservado.';
  if(i.erro?.tempoLimiteRepetido)return 'O banco demorou além do limite várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e ainda não foi confirmada. O sistema tenta de novo sozinho, cerca de uma vez por hora, e o caso aparece no diagnóstico do suporte. Nenhuma revisão é necessária.';
  if(i.erro?.repetida)return 'O servidor devolveu o mesmo erro interno várias vezes ao gravar esta alteração. Ela continua guardada neste aparelho e não foi confirmada. Tente retomar mais tarde; se o erro persistir, informe o suporte antes de descartar.';

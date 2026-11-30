@@ -203,8 +203,10 @@ Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`
   ser decidida pelo SQLSTATE antes do status: `bloqueado_validacao`, em revisão. `PT409` e 409 sem código
   continuam `conflito`.
 - **C1 `versao` (categoria nova) — alteração da garantia 5, explícita:** coluna, função ou tabela ausente
-  (`42703`, `42883`, `42P01`, `PGRST202`, `PGRST204`, `PGRST205`) é o cliente e o banco em versões diferentes,
-  não uma recusa do pedido. Mesmo com status recebido, o item **não** vai para revisão: fica em
+  (`42703`, `42P01`, `PGRST202`, `PGRST204`, `PGRST205`, e `42883` só quando o texto do servidor diz que uma
+  função não existe) é o cliente e o banco em versões diferentes, não uma recusa do pedido. `42883` de operador
+  ("operator does not exist", "could not identify an equality operator") depende do dado enviado e continua
+  sendo recusa (`validacao`, em revisão). Mesmo com status recebido, o item **não** vai para revisão: fica em
   `pendente_local`, `resultado_desconhecido` ou `confirmado_aguardando_leitura` (conforme já tenha payload ou
   recibo), com `erro.categoria='versao'`, `erro.versaoCliente` e nova tentativa em 1, 2, 4, 8, 16 e depois a
   cada 30 min. `retomarTransitorias` (foco, reconexão, sessão, tick) não encurta essa espera. Ao abrir a fila
@@ -213,6 +215,12 @@ Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`
   consulta de `integracao_consultar_pedido` antes de qualquer reenvio, original preservado, e o pedido seguinte
   da mesma unidade continua esperando. A pausa é do item (e de quem depende dele), não da fila inteira: toda
   espera fica em `proximaTentativa`, visível para quem agenda as passagens.
+  **Saída da pausa:** o pedido sem recibo que recebe o mesmo código de versão por `LIMITE_PAUSA_VERSAO_MS`
+  (3 dias, contados em `versaoDesde`; falha de rede no meio não recomeça a contagem) volta para
+  `bloqueado_validacao` com `erro.versaoEsgotada` e a `rejeicaoConfirmada` que teria antes desta categoria: pode
+  ser refeito ou descartado pela prévia e deixa de segurar o registro para sempre. Não é reaberto no mesmo
+  build; outro build do aplicativo tenta mais uma vez (com a consulta do pedido antes) e, com a mesma falha,
+  volta direto à revisão. Gravação que já tem recibo não sai da pausa por esse limite.
 - **C1 `transitoria`, teto do tempo-limite do banco:** `57014` e `55P03` respondidos no envio, repetidos 5 vezes
   ao longo de 10 min ou mais (mesmos contadores do 500 determinístico), marcam `erro.tempoLimiteRepetido`. O item
   continua `resultado_desconhecido`, sem revisão, com uma tentativa por hora que `retomarTransitorias` não
