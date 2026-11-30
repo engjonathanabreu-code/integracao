@@ -16,3 +16,8 @@ export function filtrarPendenciasPorTipo(grupos = [], tipo = '') {
   if (!tipo) return grupos;
   return grupos.filter(({ pend = [], alertas = [] }) => tipo === TIPO_ALERTA_DADOS ? alertas.length > 0 : pend.some(x => rotuloPendencia(x) === tipo));
 }
+// UI-C7: a planilha exportada mantém os termos de antes (coluna "Morador" e o alerta
+// "Morador sem núcleo definido") para não quebrar quem a consome; a tela diz cliente.
+export const CABECALHO_CSV_PENDENCIAS = ['Código', 'Morador', 'Núcleo', 'Etapa', 'Tipo', 'Pendência', 'Detalhe'];
+const ALERTAS_CSV = { 'Cliente sem núcleo definido': 'Morador sem núcleo definido' };
+export const alertaParaCsv = texto => ALERTAS_CSV[texto] ?? texto;

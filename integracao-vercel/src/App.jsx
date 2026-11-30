@@ -8,7 +8,7 @@ import {cpfDispensado} from './pessoa-menor.js';
 import NotificacoesUsuario from './NotificacoesUsuario.jsx';
 import {ideiaPlanejamento} from './planejamento-metas.js';
 import {LOTE_QUADRO_ETAPAS,cartoesDaColuna,proximoLoteQuadro} from './quadro-etapas.js';
-import {resumoTiposPendencia,filtrarPendenciasPorTipo} from './pendencias-resumo.js';
+import {resumoTiposPendencia,filtrarPendenciasPorTipo,CABECALHO_CSV_PENDENCIAS,alertaParaCsv} from './pendencias-resumo.js';
 import {ativosPorChave,recorteCarregado,resumoDoRecorte} from './resumo-detalhes-clientes.js';
 import {useResumoServidor} from './use-resumo-servidor.js';
 import {lerResumoMoradores} from './dados-compartilhados.js';
@@ -2203,12 +2203,12 @@ function TabPendencias({ db, ps, ir, mutar, setToast, arquivo, log, usuario }) {
   const listados = filtrarPendenciasPorTipo(grupos, tipoAtivo);
   const exportar = async () => {
     try { await exigirAcao("clientes","exportar"); if(log?.nucleoId)await exigirAcao("nucleos","exportar"); if(log?.remessaId)await exigirAcao("remessas","exportar"); }catch(e){setToast(e.message);return;}
-    const linhas = [["Código", "Cliente", "Núcleo", "Etapa", "Tipo", "Pendência", "Detalhe"]];
+    const linhas = [CABECALHO_CSV_PENDENCIAS];
     grupos.forEach(({ p, pend, alertas }) => {
       const et = ETAPAS[p.etapa]?.nome || "Concluído";
       const nuc = nucleoDe(db, p.nucleoId)?.codigo || "Sem núcleo";
       pend.forEach((x) => linhas.push([p.codigo, p.requerente.nome, nuc, et, "Requisito", x.label, x.detalhe || ""]));
-      alertas.forEach((x) => linhas.push([p.codigo, p.requerente.nome, nuc, et, "Alerta de dados", x, ""]));
+      alertas.forEach((x) => linhas.push([p.codigo, p.requerente.nome, nuc, et, "Alerta de dados", alertaParaCsv(x), ""]));
     });
     baixarCSV(`pendencias-${normalizar(arquivo).replace(/[^a-z0-9]+/g, "-")}.csv`, linhas);
     mutar((d) => d, "Pendências exportadas", { ...log, detalhe: `${arquivo}: ${linhas.length - 1} linhas, sem CPF` });
