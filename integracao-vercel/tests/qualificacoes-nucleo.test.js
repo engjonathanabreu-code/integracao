@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { preenchido, ehPJ, temConjuge, normalizar, cpfValido, cnpjValido, so, COM_CONJUGE } from '../src/requisitos-moradores.js';
 import { cpfDispensado } from '../src/pessoa-menor.js';
 import { flexionarGenero } from '../src/genero.js';
-import { carregarTodasQualificacoes, prepararQualificacoesCopia, resolverQualificacaoCadastro, textoLimpoQualificacao } from '../src/qualificacoes-nucleo.js';
+import { carregarTodasQualificacoes, prepararQualificacoesCopia, resolverQualificacaoCadastro, textoLimpoQualificacao, qualificacaoParaGravar } from '../src/qualificacoes-nucleo.js';
 
 test('consolidado reutiliza gerador real com PF, PJ e cônjuge não beneficiário', () => {
   const src = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
@@ -73,4 +73,39 @@ test('não copia lote incompleto, repetido ou alterado durante a paginação', a
 test('falha de rede impede resultado parcial de qualificações', async () => {
   let chamadas = 0;
   await assert.rejects(carregarTodasQualificacoes(async () => { if (++chamadas === 2) throw new Error('Rede indisponível'); return { items: [{ id: 'p1' }], total: 2 }; }, {}, { limite: 1 }), /Rede indisponível/);
+});
+
+test('BD-C5: só o texto editado à mão (ou trazido do Integrado) é gravado; o gerado é recalculado', () => {
+  const agora = '2026-12-01T12:00:00.000Z';
+  // Ficha antiga: textos gerados gravados, um migrado do Integrado em outro modo.
+  const antiga = { textos: { simples: 'Gerado antigo S.', completa: 'Gerado antigo C.', crf: 'CRF do Integrado.' }, origem: { simples: 'gerada', completa: 'gerada', crf: 'migrada' }, faltas: { simples: ['RG'], completa: ['RG'] }, atualizadoEm: 'x', por: 'y', desatualizada: false };
+  const copia = structuredClone(antiga);
+  const q = qualificacaoParaGravar(antiga, { por: 'Teste', agora });
+  assert.deepEqual(q, { textos: { crf: 'CRF do Integrado.' }, origem: { simples: 'gerada', completa: 'gerada', crf: 'migrada' }, faltas: {}, atualizadoEm: agora, por: 'Teste', desatualizada: false });
+  assert.deepEqual(antiga, copia, 'não altera o objeto recebido');
+  // Editado à mão fica gravado e prevalece; o cadastro mudou depois dele.
+  const editada = { textos: { completa: 'Texto revisto.' }, origem: { completa: 'editada' }, faltas: { completa: [] } };
+  const q2 = qualificacaoParaGravar(editada, { por: 'Teste', agora });
+  assert.equal(q2.textos.completa, 'Texto revisto.'); assert.equal(q2.origem.completa, 'editada'); assert.equal(q2.desatualizada, true);
+  assert.equal(q2.textos.simples, undefined); assert.equal(q2.origem.simples, 'gerada');
+  // "Gerar de novo" volta ao automático, sem texto gravado.
+  const q3 = qualificacaoParaGravar(editada, { forcar: true, por: 'Teste', agora });
+  assert.deepEqual([q3.textos, q3.origem, q3.desatualizada], [{}, { completa: 'gerada', simples: 'gerada' }, false]);
+  assert.deepEqual(qualificacaoParaGravar(null, { agora }).textos, {});
+  // Na tela: o gerado gravado por versões anteriores é ignorado; vale o cadastro atual.
+  const gerar = p => ({ texto: `Nome: ${p.requerente.nome}.`, faltas: [] });
+  const p = { requerente: { nome: 'Nome Atual' }, qualificacao: antiga };
+  assert.deepEqual(resolverQualificacaoCadastro(p, gerar, 'completa'), { texto: 'Nome: Nome Atual.', faltas: [], origem: 'gerada', desatualizada: false });
+  assert.equal(resolverQualificacaoCadastro(p, gerar, 'simples').texto, 'Nome: Nome Atual.');
+  assert.equal(resolverQualificacaoCadastro(p, gerar, 'crf').texto, 'CRF do Integrado.');
+  assert.equal(resolverQualificacaoCadastro({ ...p, qualificacao: q2 }, gerar, 'completa').texto, 'Texto revisto.');
+});
+
+test('BD-C5: ao salvar o cadastro e em "Gerar de novo" a ficha usa a regra que não grava o texto gerado', () => {
+  const src = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const trecho = src.slice(src.indexOf('function atualizarQualificacao('), src.indexOf('function AbaQualificacao('));
+  assert.match(trecho, /return qualificacaoParaGravar\(p\.qualificacao, \{ forcar, por: usuario\?\.nome \|\| "sistema" \}\);/);
+  assert.doesNotMatch(trecho, /gerarQualificacao/);
+  const aba = src.slice(src.indexOf('function AbaQualificacao('), src.indexOf('function AbaObservacoesProcesso('));
+  assert.match(aba, /setEditando\(texto \|\| ""\)/, 'editar parte do texto mostrado, não de uma cópia gravada antiga');
 });

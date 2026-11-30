@@ -7,9 +7,10 @@ import {preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUG
 import {cpfDispensado} from '../src/pessoa-menor.js';
 import {assinantesDocumento} from '../src/documentos-bloqueio.js';
 import {flexionarGenero} from '../src/genero.js';
+import {qualificacaoParaGravar} from '../src/qualificacoes-nucleo.js';
 import {montar,dadosExemplo} from './documentos-comerciais.fixture.js';
 const src=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ctx={flexionarGenero,preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUGE,cpfDispensado,fmtCPF:x=>x,fmtCNPJ:x=>x,fmtCEP:x=>x,codigosUnidades:()=>['TESTE_0001']};
+const ctx={qualificacaoParaGravar,flexionarGenero,preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUGE,cpfDispensado,fmtCPF:x=>x,fmtCNPJ:x=>x,fmtCEP:x=>x,codigosUnidades:()=>['TESTE_0001']};
 vm.createContext(ctx);
 vm.runInContext(src.slice(src.indexOf('function gerarQualificacao('),src.indexOf('function AbaQualificacao('))+';this.gerar=gerarQualificacao;this.atualizar=atualizarQualificacao;',ctx);
 const pessoa=(nome,cpf)=>({nome,cpf,estadoCivil:'Casado(a)',nacionalidade:'Brasileira',profissao:'Analista',rg:'123',mae:'Maria',regimeBens:'Comunhão parcial de bens'});

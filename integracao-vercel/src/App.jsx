@@ -50,7 +50,7 @@ import GeradorOficio from './GeradorOficio.jsx';
 import {podeEditarOficios,podeGerarOficios} from './oficios-permissoes.js';
 import ObservacoesDocumentos from './ObservacoesDocumentos.jsx';
 import QualificacoesNucleo from './QualificacoesNucleo.jsx';
-import {resolverQualificacaoCadastro} from './qualificacoes-nucleo.js';
+import {resolverQualificacaoCadastro,qualificacaoParaGravar} from './qualificacoes-nucleo.js';
 import {carregarQualificacoesNucleo} from './qualificacoes-nucleo-api.js';
 import {ModelosTermosMunicipais,TermosCompromissoMunicipais} from './TermosMunicipais.jsx';
 import {podeGerarTermosMunicipais} from './termos-municipais.js';
@@ -4727,21 +4727,11 @@ function gerarQualificacao(p, modo) {
   });
   return { texto: `${t}.`.replace(/\s+,/g, ",").replace(/\.\./g, "."), faltas };
 }
-// Blocos de qualificação guardados no processo. Os gerados acompanham o cadastro; os migrados do Integrado e os editados à mão ficam como estão.
+// Blocos de qualificação do processo. Os gerados são recalculados na tela e não são gravados (BD-C5); os migrados do Integrado e os editados à mão ficam gravados.
 const MODOS_QUALIFICACAO = [["simples", "Simples"], ["completa", "Completa"], ["basica", "Básica (Integrado)"], ["memorial", "Memorial"], ["crf", "CRF"], ["compromisso", "Compromisso"], ["topografia", "Topografia"]];
 const qualificacaoVazia = () => ({ textos: {}, origem: {}, faltas: {}, atualizadoEm: "", por: "", desatualizada: false });
 function atualizarQualificacao(p, usuario, forcar = false) {
-  const q = { ...qualificacaoVazia(), ...(p.qualificacao || {}), textos: { ...(p.qualificacao?.textos || {}) }, origem: { ...(p.qualificacao?.origem || {}) }, faltas: { ...(p.qualificacao?.faltas || {}) } };
-  let desatualizada = false;
-  ["simples", "completa"].forEach((modo) => {
-    const editado = q.origem[modo] === "editada" || q.origem[modo] === "migrada";
-    if (editado && !forcar) { desatualizada = true; return; }
-    const { texto, faltas } = gerarQualificacao(p, modo, true);
-    q.textos[modo] = texto; q.faltas[modo] = faltas; q.origem[modo] = "gerada";
-  });
-  q.desatualizada = desatualizada;
-  q.atualizadoEm = new Date().toISOString(); q.por = usuario?.nome || "sistema";
-  return q;
+  return qualificacaoParaGravar(p.qualificacao, { forcar, por: usuario?.nome || "sistema" });
 }
 
 function AbaQualificacao({ p, usuario, perm, mutar, setToast }) {
@@ -4750,7 +4740,6 @@ function AbaQualificacao({ p, usuario, perm, mutar, setToast }) {
   const q = p.qualificacao || null;
   const salvo = q?.textos?.[modo];
   const origem = q?.origem?.[modo] || "";
-  const gerado = ["simples", "completa"].includes(modo) ? gerarQualificacao(p, modo) : null;
   const {texto,faltas} = resolverQualificacaoCadastro(p,gerarQualificacao,modo);
   const modosDisponiveis = MODOS_QUALIFICACAO.filter(([k]) => ["simples", "completa"].includes(k) || preenchido(q?.textos?.[k]));
   const podeEditar = perm.diretor || perm.setor === "comercial" || perm.setor === "juridico" || perm.setor === "posprotocolo";
@@ -4768,16 +4757,16 @@ function AbaQualificacao({ p, usuario, perm, mutar, setToast }) {
     mutar((d) => { const x = d.processos.find((y) => y.id === p.id); const qq = { ...qualificacaoVazia(), ...(x.qualificacao || {}) }; qq.textos = { ...qq.textos, [modo]: t }; qq.origem = { ...qq.origem, [modo]: "editada" }; qq.faltas = { ...qq.faltas, [modo]: [] }; qq.atualizadoEm = new Date().toISOString(); qq.por = usuario.nome; x.qualificacao = qq; return d; }, "Qualificação editada à mão", { ...log, detalhe: `${p.codigo}: ${modo}` });
     setEditando(null); setToast("Texto salvo. Ele não muda mais sozinho; use \"Gerar de novo\" para voltar ao automático.");
   };
-  const rotuloOrigem = { gerada: "Gerada pelo sistema", editada: "Editada à mão", migrada: "Trazida do Integrado" }[origem] || (salvo ? "Salva" : "Gerada agora, ainda não salva");
+  const rotuloOrigem = { gerada: "Gerada pelo sistema", editada: "Editada à mão", migrada: "Trazida do Integrado" }[origem] || (salvo ? "Salva" : "Gerada pelo sistema");
   return (
-    <Secao titulo="Qualificação dos beneficiários" nota="Montada pelo sistema a partir do cadastro e salva no processo. Ao salvar o cadastro ela é refeita, exceto os textos editados à mão ou trazidos do Integrado.">
+    <Secao titulo="Qualificação dos beneficiários" nota="Montada pelo sistema a partir do cadastro, sempre com os dados atuais. Só os textos editados à mão ou trazidos do Integrado ficam salvos no processo.">
       <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 12 }}>
         <div className="flex flex-wrap gap-1" role="tablist">
           {modosDisponiveis.map(([k, n]) => <button key={k} role="tab" aria-selected={modo === k} className={`btn btn-sm${modo === k ? " btn-primario" : ""}`} onClick={() => { setModo(k); setEditando(null); }}>{n}</button>)}
         </div>
         <div className="flex flex-wrap gap-1">
           <button className="btn btn-sm" onClick={copiar}><Copy size={14} />Copiar texto</button>
-          {podeEditar && editando === null && <button className="btn btn-sm" onClick={() => setEditando(salvo || gerado?.texto || "")}><Pencil size={14} />Editar</button>}
+          {podeEditar && editando === null && <button className="btn btn-sm" onClick={() => setEditando(texto || "")}><Pencil size={14} />Editar</button>}
           {podeEditar && ["simples", "completa"].includes(modo) && <button className="btn btn-sm" onClick={regerar}><RefreshCw size={14} />Gerar de novo</button>}
         </div>
       </div>
