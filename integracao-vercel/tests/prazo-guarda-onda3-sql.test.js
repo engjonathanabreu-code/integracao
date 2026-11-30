@@ -37,3 +37,29 @@ test('BD-M8: aplicar o arquivo não apaga nada; a função respeita prazo, piso,
   assert.deepEqual(await conta(),[1,2]);
  }finally{await pg.close();}
 });
+
+test('BD-C11: eventos de IA só concluídos e auditoria do CRM, com prazo, piso e lote; aplicar não apaga',async()=>{
+ const pg=new PGlite();
+ try{
+  await pg.exec(`${base}
+   create table public.integracao_ia_eventos(chave text,event_key text,status text not null default 'pending',received_at timestamptz not null default now(),primary key(chave,event_key));
+   create table public.integracao_crm_auditoria(id uuid primary key,created_at timestamptz not null default now());
+   insert into integracao_ia_eventos values('s','e1','done',now()-interval '200 days'),('s','e2','review',now()-interval '200 days'),('s','e3','pending',now()-interval '200 days'),('s','e4','processing',now()-interval '200 days'),('s','e5','done',now()-interval '10 days'),('s','e6','done',now()-interval '150 days');
+   insert into integracao_crm_auditoria values('${id(1)}',now()-interval '400 days'),('${id(2)}',now()-interval '20 days');`);
+  const fn='integracao_crm_privado.aplicar_prazo_guarda_ia_crm(interval,interval,integer)';
+  await pg.exec(await ler('20261130190100_prazo_guarda_ia_crm.sql'));
+  await pg.exec(await ler('20261130190100_prazo_guarda_ia_crm.sql'));
+  assert.equal((await pg.query('select count(*)::int n from integracao_ia_eventos')).rows[0].n,6,'aplicar só cria a função');
+  assert.equal(await podeExecutar(pg,'authenticated',fn),false);assert.equal(await podeExecutar(pg,'anon',fn),false);
+  const chamar=(e,a,l=5000)=>pg.query('select integracao_crm_privado.aplicar_prazo_guarda_ia_crm($1::interval,$2::interval,$3) r',[e,a,l]).then(r=>r.rows[0].r);
+  await assert.rejects(chamar('30 days',null),e=>e.code==='22023','piso de 90 dias');
+  await assert.rejects(chamar(null,'89 days'),e=>e.code==='22023');
+  assert.deepEqual(await chamar('90 days',null,1),{integracao_ia_eventos:1,integracao_crm_auditoria:0});
+  assert.deepEqual((await pg.query('select event_key from integracao_ia_eventos order by 1')).rows.map(r=>r.event_key),['e2','e3','e4','e5','e6'],'apaga o concluído mais antigo primeiro');
+  assert.deepEqual(await chamar('90 days','365 days'),{integracao_ia_eventos:1,integracao_crm_auditoria:1});
+  assert.deepEqual((await pg.query('select event_key from integracao_ia_eventos order by 1')).rows.map(r=>r.event_key),['e2','e3','e4','e5'],'pendente, em processamento e em conferência ficam');
+  assert.deepEqual((await pg.query('select id from integracao_crm_auditoria')).rows.map(r=>r.id),[id(2)]);
+  await pg.exec(await ler('prazo_guarda_ia_crm-reversao.sql'));
+  assert.equal((await pg.query("select to_regprocedure($1) f",[fn])).rows[0].f,null);
+ }finally{await pg.close();}
+});
