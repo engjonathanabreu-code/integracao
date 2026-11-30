@@ -1,8 +1,10 @@
 import {cpfDispensado} from './pessoa-menor.js';
 import {cpfValido,cnpjValido} from './requisitos-moradores.js';
+import {statusAtualCRM} from './crm-regras.js';
 // Etapas em que o cadastro ainda é comercial: o CPF e os demais dados podem ficar em branco.
-const ETAPAS_SEM_EXIGENCIA=['Cliente novo','Negociação','Novo','Contato feito','Proposta enviada','Perdido'];
-export const exigeDocumentoCRM=status=>!ETAPAS_SEM_EXIGENCIA.includes(String(status??'').trim());
+// Um status antigo já gravado vale pelo status atual equivalente (statusAtualCRM).
+const ETAPAS_SEM_EXIGENCIA=['Cliente novo','Negociação','Perdido'];
+export const exigeDocumentoCRM=status=>!ETAPAS_SEM_EXIGENCIA.includes(statusAtualCRM(status));
 const digitos=v=>String(v??'').replace(/\D/g,'');
 export function formatarDocumento(valor){
  const d=digitos(valor);

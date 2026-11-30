@@ -16,6 +16,7 @@ import { campoConfrontante, CONFRONTANTES } from './confrontantes.js';
 import { posicaoRolagemAba } from './interface-regras-onda2.js';
 import { avisoErrosCadastro, irAoPrimeiroErro, confirmacaoDescarteCadastro } from './interface-regras.js';
 import { exigeDocumentoCRM } from './crm-edicao.js';
+import { statusAtualCRM } from './crm-regras.js';
 import { contexto, ativo, ehPJ, cnpjValido, cpfValido, so, unidadesDe, ETAPAS, pendencias, TOTAL, requisitosEtapa, preenchido, checklistDoMunicipio, itemRespondido, parseNum, codigoUnidade, MIN_MEMORIAL, letraUnidade } from './requisitos-moradores.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import { errosDigitacaoFicha } from './ficha-validacao.js';
@@ -463,7 +464,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
           <p>{nomeRemessa(db, r)}, {n ? nomeNucleo(n) : "sem núcleo"}{p.conjuge?.nome ? `, com ${p.conjuge.nome}` : ""}{unidadesDe(p).length > 1 ? `. ${unidadesDe(p).length} unidades: ${codigosUnidades(p).join(", ")}` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}
+          {p.requerente?.statusCRM && <Tag tipo={TAG_CRM[statusAtualCRM(p.requerente.statusCRM)]}>{p.requerente.statusCRM}</Tag>}
           {p.requerente?.statusFinanceiro && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}
           {perm.situacao ? <button className={`btn btn-sm${cancelado ? " btn-perigo" : ""}`} onClick={() => setModal({ tipo: "situacao" })}>Situação: {p.situacao}</button> : <Tag tipo={cancelado ? "bloq" : "ok"}>{p.situacao}</Tag>}
           <BotaoArquivar colecao="processos" registro={p} />

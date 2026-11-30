@@ -2,6 +2,13 @@ export const ETAPAS_CRM = ['Cliente novo', 'Negociação', 'Contrato', 'Cliente 
 // Clientes ativos saem do funil; ficam no relatório de clientes ativados do Dashboard comercial.
 export const ETAPAS_FUNIL = ETAPAS_CRM.filter(s => s !== 'Cliente ativo');
 export const normalizarCRM = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+// Lista única do "Status do cliente": as etapas do funil mais "Perdido". São os cinco valores que o cartão aceita
+// (CHECK integracao_crm_cards_status_check). Ficha, negociação e etiquetas usam esta lista; nada fora dela é oferecido.
+export const STATUS_CRM = [...ETAPAS_CRM, 'Perdido'];
+// Status antigos da ficha e o status atual de cada um (decisão do dono, D3, 30/11/2026). Chave: texto de normalizarCRM.
+const STATUS_ANTIGOS = new Map([['novo', 'Cliente novo'], ['contato feito', 'Cliente novo'], ['proposta enviada', 'Negociação']]);
+// Status atual de um texto já gravado: aceita caixa e acento diferentes e os status antigos. '' quando não reconhece.
+export const statusAtualCRM = v => { const n = normalizarCRM(v); return STATUS_CRM.find(s => normalizarCRM(s) === n) || STATUS_ANTIGOS.get(n) || ''; };
 export function acessoCRM(u) {
   const tipo = normalizarCRM(u?.tipoERP || u?.tipo);
   const admin = u?.ativo !== false && ['administrador', 'diretor tecnico', 'diretor de projetos'].includes(tipo);
