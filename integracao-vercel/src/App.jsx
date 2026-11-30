@@ -59,6 +59,7 @@ import UI_GUIDE_CSS from './ui-guide.css?raw';
 import MetasVendas from './MetasVendas.jsx';
 import EstrategiasAgentes from './EstrategiasAgentes.jsx';
 import { catalogoDevolutivas } from "./devolutivas-catalogo.js";
+import { htmlRelatorioDevolutiva, nomeArquivoDevolutiva, temRelatorioDevolutiva } from "./devolutiva-relatorio.js";
 import { avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from "./ia-tamanho-pedido.js";
 import { podeUsarAgentes } from "./permissoes.js";
 import { documentoPdf, documentoDocx } from "./geradores-documento.js";
@@ -8630,7 +8631,7 @@ function AbaDevolutivas({ db, n, usuario, ir, mutar, setToast }) {
       })}
       {analisando && <ModalAnaliseDevolutiva db={db} meta={analisando} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnalisando(null)} />}
       {editandoDev && <ModalCadastroDevolutiva db={db} meta={editandoDev} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setEditandoDev(null)} />}
-      {relatorio && <ModalRelatorioDevolutiva meta={relatorio} onFechar={() => setRelatorio(null)} />}
+      {relatorio && <ModalRelatorioDevolutiva db={db} usuario={usuario} meta={relatorio} onFechar={() => setRelatorio(null)} />}
     </Secao>
   );
 }
@@ -8713,11 +8714,29 @@ function ModalCadastroDevolutiva({db,meta,usuario,mutar,setToast,onFechar}) {
   </Modal>;
 }
 
-function ModalRelatorioDevolutiva({ meta, onFechar }) {
+function ModalRelatorioDevolutiva({ db, usuario, meta, onFechar }) {
   const etapa1 = meta.devolutiva?.analiseIA?.etapa1;
   const etapa2 = meta.devolutiva?.analiseIA?.etapa2;
+  const [gerando, setGerando] = useState(""), [erro, setErro] = useState("");
+  // DOC-M1: o mesmo relatório sai em PDF ou Word, com o timbrado do município do processo.
+  const baixarRelatorio = async (formato) => {
+    setErro(""); setGerando(formato);
+    try {
+      await exigirAcao("metas", "exportar"); await exigirAcao("documentos", "exportar");
+      const base = db || {};
+      const nomes = (meta.responsaveis || []).map((id) => (base.usuarios || []).find((u) => u.id === id)?.nome).filter(Boolean);
+      const html = htmlRelatorioDevolutiva(meta, { contexto: db ? rotuloAssociacao(db, meta) : "", categorias: CATEGORIAS_ANALISE_DEVOLUTIVA, responsaveis: nomes, geradoPor: usuario?.nome || "", dataBR, dataHoraBR });
+      const timbrado = db ? await carregarTimbradoDocumento(db, nucleoDaMeta(db, meta)?.municipioId) : { ativo: false };
+      const titulo = `Relatório da devolutiva — ${meta.titulo}`;
+      if (formato === "pdf") await documentoPdf.baixarPdf(html, titulo, timbrado, nomeArquivoDevolutiva(meta));
+      else await documentoDocx.baixarDocx(html, titulo, timbrado, nomeArquivoDevolutiva(meta));
+    } catch (e) { setErro(`Não foi possível gerar o relatório: ${e.message}`); }
+    finally { setGerando(""); }
+  };
+  const podeBaixar = temRelatorioDevolutiva(meta);
   return (
-    <Modal titulo={`Relatório da IA — ${meta.titulo}`} largura={680} onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Fechar</button>}>
+    <Modal titulo={`Relatório da IA — ${meta.titulo}`} largura={680} onFechar={onFechar} rodape={<>{podeBaixar && <><button className="btn" disabled={!!gerando} onClick={() => baixarRelatorio("pdf")}><Download size={13} />{gerando === "pdf" ? "Gerando PDF…" : "Baixar devolutiva em PDF"}</button><button className="btn" disabled={!!gerando} onClick={() => baixarRelatorio("docx")}><Download size={13} />{gerando === "docx" ? "Gerando Word…" : "Baixar devolutiva em Word"}</button></>}<button className="btn" onClick={onFechar}>Fechar</button></>}>
+      {erro && <div className="msg-erro" role="alert" style={{ marginBottom: 10 }}>{erro}</div>}
       {etapa1 && (
         <div style={{ marginBottom: 16 }}>
           <h3 style={{ fontSize: 15, margin: "0 0 8px" }}>Etapa 1 — Teor da devolutiva</h3>
@@ -11476,7 +11495,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       )) : <p className="ajuda" style={{ margin: 0 }}>Sem histórico.</p>}
       </section>
       {analiseIA && <ModalAnaliseDevolutiva db={db} meta={m} usuario={usuario} mutar={mutar} setToast={setToast} onFechar={() => setAnaliseIA(false)} />}
-      {relatorioIA && <ModalRelatorioDevolutiva meta={m} onFechar={() => setRelatorioIA(false)} />}
+      {relatorioIA && <ModalRelatorioDevolutiva db={db} usuario={usuario} meta={m} onFechar={() => setRelatorioIA(false)} />}
       {remocao && <div onKeyDown={(e) => e.stopPropagation()}><ModalConfirmar {...remocao} onFechar={() => setRemocao(null)} onConfirmar={() => { setRemocao(null); remocao.onConfirmar(); }} /></div>}
       {excluir && <ModalMotivo titulo="Arquivar esta meta?" texto="A meta sai das listas e dos indicadores e fica guardada no Arquivo de metas, com checklist, comentários, anexos e histórico. A Diretoria pode restaurá-la quando quiser." rotuloBotao="Arquivar meta" perigo onFechar={() => setExcluir(false)} onConfirmar={(motivo) => { try { Promise.resolve(mutar((d) => { arquivarMeta(d, m.id, motivo, usuario); registrarHistoricoMeta(d, m, "Arquivada", `Meta arquivada por ${usuario.nome}. Motivo: ${motivo}`, usuario); return d; }, "Meta arquivada", { detalhe: `${m.titulo}. Meta arquivada. Motivo: ${motivo}` })).catch((e) => setToast(e.message)); } catch (e) { setToast(e.message); return; } setExcluir(false); onFechar(); setToast(AMBIENTE.DEMO ? "Meta arquivada na demonstração." : "Arquivamento da meta aguardando confirmação."); }} />}
     </Modal>
