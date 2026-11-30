@@ -74,9 +74,13 @@ const CONTA='00000000-0000-4000-8000-000000000001',TOPICO='realtime:integracao-r
   // 3. Espera longa: nada é lido até um sinal. O foco refaz só a leitura e fecha.
   await ajustar(item.id,seisHoras);
   await servidorMostra('Alteração com recibo');
+  // A passagem curta já agendada termina; depois dela a tela não é republicada a cada 3 s.
+  await page.waitForTimeout(3500);
+  await page.evaluate(()=>{window.__publicacoes=0;let ref=syncHarness.db;window.__vigia=setInterval(()=>{if(syncHarness.db!==ref){ref=syncHarness.db;window.__publicacoes++;}},100);});
   let antes=await contar();
   await page.waitForTimeout(4500);
   assert.deepEqual(await contar(),antes,'durante a espera longa não há consulta nem envio');
+  assert.equal(await page.evaluate(()=>{clearInterval(window.__vigia);return window.__publicacoes;}),0,'durante a espera longa a passagem de 3 s não fica rodando');
   assert.equal((await pendente()).id,item.id);
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await page.waitForFunction(()=>!syncHarness.sync.pendencias.length,{},{timeout:20000});

@@ -64,6 +64,9 @@ export function releituraAntecipada(i,agora,grupo=null){
  const quando=Math.max(agora,(i.falhouEm||0)+PISO_RELEITURA_MS);
  return quando<i.proximaTentativa?quando:null;
 }
+// A comparison scheduled beyond the 120 s tick is resumed by that tick (or by the
+// signals above): it does not need the short pass timer running in the meantime.
+export const releituraDistante=(i,agora,tiqueMs=120000)=>leituraDivergenteComRecibo(i)&&i.proximaTentativa-agora>tiqueMs;
 // Before phase tracking, a receipt failure could be mistaken for rejection.
 // A previously sent entry without proof remains uncertain, including old queues.
 export const revisaoDeRecusa=i=>['bloqueado_conflito','bloqueado_validacao'].includes(i.estado)&&i.erro?.rejeicaoConfirmada!==false&&i.erro?.categoria!=='sessao'&&!(i.enviadoEm&&i.erro&&!Object.hasOwn(i.erro,'rejeicaoConfirmada'));

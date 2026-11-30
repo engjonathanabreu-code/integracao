@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import {novaFila,enfileirarMeta,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
 import {processarIntencao} from '../src/fila-intencoes.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
-import {requerRevisaoFila,leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada,orientacaoPendencia,
+import {requerRevisaoFila,leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada,releituraDistante,orientacaoPendencia,
  podeRetomarLeituraAutomaticamente,VERSAO_REGRAS_CONFIRMACAO,ESPERA_RELEITURA_TETO_MS,ESPERA_RELEITURA_LONGA_MS,PISO_RELEITURA_MS} from '../src/estado-sincronizacao.js';
 import {avisoAguardandoEnvio} from '../src/aviso-aguardando-envio.js';
 import {fixture,blank,id} from './fixture.js';
 import {projetar,prepararEdicao} from '../src/dados-compartilhados.js';
 import {build} from 'esbuild';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
@@ -139,6 +139,21 @@ test('antecipação só toca gravação com recibo conferindo a leitura',()=>{
   {erro:{...base.erro,categoria:'transitoria',codigo:'TRANSPORTE'}},{erro:{...base.erro,fase:'envio'}},{erro:undefined}])
   assert.equal(releituraAntecipada({...base,...outro},agora),null,JSON.stringify(outro));
  assert.equal(releituraAntecipada(null,agora),null);
+});
+
+test('espera longa não mantém a passagem de 3 s: quem acorda a fila é o tique de 120 s ou um sinal',async()=>{
+ const agora=1e6,item=esperando({},agora);
+ assert.equal(releituraDistante(item,agora),true,'6 h de espera');
+ assert.equal(releituraDistante({...item,proximaTentativa:agora+120001},agora),true);
+ // Até o tique, a passagem curta continua: as primeiras comparações não atrasam.
+ for(const ms of [120000,64000,2000,0,-5000])assert.equal(releituraDistante({...item,proximaTentativa:agora+ms},agora),false,String(ms));
+ // Só vale para gravação com recibo conferindo a leitura.
+ for(const outro of [{recibo:null,estado:'resultado_desconhecido'},{estado:'pendente_local'},{erro:{...item.erro,categoria:'transitoria',codigo:'TRANSPORTE'}},{erro:undefined},{payload:[]}])
+  assert.equal(releituraDistante({...item,...outro},agora),false,JSON.stringify(outro));
+ assert.equal(releituraDistante(null,agora),false);
+ const fonte=await readFile(new URL('../src/use-dados-compartilhados.js',import.meta.url),'utf8');
+ assert.match(fonte,/i\.proximaTentativa!==Number\.MAX_SAFE_INTEGER&&!releituraDistante\(i,Date\.now\(\)\)\)\|\|!temEdicaoEmAndamento\(\)&&itens\.some\(i=>podeRetomarLeituraAutomaticamente\(i,Date\.now\(\)\)\)\)\{clearTimeout\(timer\.current\);timer\.current=setTimeout\(flush,3000\);\}/);
+ assert.match(fonte,/retomarEEnviar\('tick'\)/);
 });
 
 test('tela: gravado e conferindo não conta como revisão nem como aguardando envio',()=>{
