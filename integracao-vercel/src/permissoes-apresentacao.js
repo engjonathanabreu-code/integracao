@@ -5,7 +5,7 @@ import {podeEditarOficios} from './oficios-permissoes.js';
 export function representarPermissoes(usuario,{gerenciaMetas}={}) {
   const p=permissoes(usuario),crm=acessoCRM(usuario);
   const rows=[
-    ['editarClientes','Clientes','Editar clientes',p.editarClientes],['criarMoradores','Clientes','Criar moradores',p.criarMoradores],
+    ['editarClientes','Clientes','Editar clientes',p.editarClientes],['criarMoradores','Clientes','Criar clientes',p.criarMoradores],
     ['criarNucleosRemessas','Núcleos e remessas','Criar',p.criarNucleosRemessas],
     ['cadastro','Dados cadastrais','Editar seção',p.cadastro],['social','Cadastro social','Editar seção',p.social],['imovel','Imóvel','Editar seção',p.imovel],
     ['validarDocs','Documentos','Validar',p.validarDocs],['juridico','Jurídico','Editar seção',p.juridico],

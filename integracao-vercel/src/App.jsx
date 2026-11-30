@@ -3446,7 +3446,7 @@ function ConfigChecklist({ db, mutar, setToast }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: "14px 18px" }}>
-        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Itens que a Topografia confere em cada unidade pelo Top. Campo. Os obrigatórios precisam estar respondidos, com a foto de fachada, para liberar a etapa Topografia do morador.</p>
+        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Itens que a Topografia confere em cada unidade pelo Top. Campo. Os obrigatórios precisam estar respondidos, com a foto de fachada, para liberar a etapa Topografia do cliente.</p>
         <button className="btn btn-primario" onClick={() => setEditando({ id: uid("ck"), grupo: grupos[0] || "Geral", rotulo: "", tipo: "simnao", obrigatorio: true, ativo: true })}><Plus size={15} />Novo item</button>
       </div>
       {grupos.map((g) => {
@@ -4122,14 +4122,14 @@ function DashboardGeral({ db, ir }) {
     <section style={{ marginTop: 22 }}>
       <div className="flex items-center gap-2" style={{ margin: "0 0 12px" }}><BarChart3 size={20} style={{ color: "var(--primary)" }} /><h2 style={{ margin: 0, fontSize: 20 }}>Desempenho geral</h2></div>
       <div className="grade-indicadores">
-        <Indicador titulo="Moradores ativos" valor={g.moradores} />
+        <Indicador titulo="Clientes ativos" valor={g.moradores} />
         <Indicador titulo="Unidades prontas" valor={g.prontas} />
         <Indicador titulo="Núcleos em andamento" valor={g.nucleosAndamento} sufixo={g.nucleosConcluidos ? `e ${g.nucleosConcluidos} concluídos` : ""} />
         <Indicador titulo="Etapas concluídas em 30 dias" valor={g.etapas.atual} antes={g.etapas.antes} />
         <Indicador titulo="Metas vencidas" valor={g.metas.vencidas} alerta={g.metas.vencidas > 0} sufixo={`de ${g.metas.abertas + g.metas.aprovar} abertas`} />
       </div>
       <div className="grade-painel">
-        <Secao titulo="Unidades por etapa" nota="Moradores ativos, da mobilização à unidade pronta.">
+        <Secao titulo="Unidades por etapa" nota="Clientes ativos, da mobilização à unidade pronta.">
           <BarrasHorizontais itens={[...ETAPAS.map((e, i) => ({ rotulo: e.nome, valor: g.porEtapa[i], cor: COR_ETAPA[i] })), { rotulo: "Unidade pronta", valor: g.porEtapa[TOTAL], cor: COR_ETAPA[TOTAL] }]} />
         </Secao>
         <Secao titulo="Núcleos por etapa">
@@ -4185,9 +4185,9 @@ function PaginaHome({ db, usuario, ir, offline, conexao, abrirCliente }) {
     atalhos.push({ icone: <Columns3 size={22} />, titulo: "Processos", texto: `${db.nucleos.filter((n) => n.etapa < TOTAL_NUCLEO).length} núcleos em andamento`, rota: { pag: "processos" } });
   } else if (perm.setor === "comercial") {
     const docs = contar("doc_"); const grupos = pend.filter((i) => i.id.startsWith("grp_"));
-    atalhos.push({ icone: <UserPlus size={22} />, titulo: "Cadastrar morador", texto: "Escolha o município e a remessa", rota: { pag: "municipios" } });
+    atalhos.push({ icone: <UserPlus size={22} />, titulo: "Cadastrar cliente", texto: "Escolha o município e a remessa", rota: { pag: "municipios" } });
     atalhos.push({ icone: <FileText size={22} />, titulo: "Validar documentos", texto: docs.length ? `${docs.length} núcleo(s) com documentos analisados` : "Nada aguardando", rota: primeiro(docs), qtd: docs.length });
-    atalhos.push({ icone: <IconeEtapa id="documental" tamanho={26} corCheck="#0F5F5B" />, titulo: "Documental", texto: grupos.length ? `${grupos.length} grupo(s) de moradores com pendência` : "Sem pendências", rota: primeiro(grupos), qtd: grupos.length });
+    atalhos.push({ icone: <IconeEtapa id="documental" tamanho={26} corCheck="#0F5F5B" />, titulo: "Documental", texto: grupos.length ? `${grupos.length} grupo(s) de clientes com pendência` : "Sem pendências", rota: primeiro(grupos), qtd: grupos.length });
   } else if (perm.setor === "projeto") {
     const nucs = db.nucleos.filter((n) => n.etapa === 2 && db.processos.some((p) => p.nucleoId === n.id && ativo(p)));
     atalhos.push({ icone: <ScrollText size={22} />, titulo: "Gerar prévia do PRF", texto: nucs.length ? `${nucs.length} núcleo(s) em Projeto` : "Nenhum núcleo em Projeto", rota: nucs[0] ? { pag: "prf", nucleoId: nucs[0].id } : null, qtd: nucs.length });
@@ -4197,14 +4197,14 @@ function PaginaHome({ db, usuario, ir, offline, conexao, abrirCliente }) {
     atalhos.push({ icone: <IconeEtapa id="prefeitura" tamanho={26} corCheck="#0F5F5B" />, titulo: "Na prefeitura", texto: `${pref.length} núcleo(s)`, rota: pref[0] ? { pag: "nucleo", id: pref[0].id } : null, qtd: pref.length });
     atalhos.push({ icone: <IconeEtapa id="crf" tamanho={26} corCheck="#0F5F5B" />, titulo: "CRF e Matrícula", texto: `${crf.length} núcleo(s)`, rota: crf[0] ? { pag: "nucleo", id: crf[0].id } : null, qtd: crf.length });
   }
-  if (!perm.diretor) atalhos.push({ icone: <MapPin size={22} />, titulo: "Clientes", texto: "Municípios, remessas, núcleos e moradores", rota: { pag: "municipios" } });
+  if (!perm.diretor) atalhos.push({ icone: <MapPin size={22} />, titulo: "Clientes", texto: "Municípios, remessas, núcleos e clientes", rota: { pag: "municipios" } });
   const chatNovas = totalNaoLidas(db, usuario);
   if (chatNovas) atalhos.push({ icone: <MessageSquare size={22} />, titulo: "Chat", texto: `${chatNovas} mensagem(ns) sem ler`, rota: { pag: "chat" }, qtd: chatNovas });
   const agendaHoje = itensDoCalendario(db, usuario).filter((i) => i.tipo === "evento" && i.dia === new Date().toISOString().slice(0, 10) && !i.cancelado);
   if (agendaHoje.length) atalhos.push({ icone: <Calendar size={22} />, titulo: "Agenda de hoje", texto: agendaHoje.map((i) => i.titulo).slice(0, 2).join(", "), rota: { pag: "calendario" }, qtd: agendaHoje.length });
   const metricaSetor = perm.setor === "comercial" ? { titulo: "Documentos validados", par: des.docs }
     : perm.setor === "topografia" ? { titulo: "Levantamentos de campo", par: des.campo }
-    : perm.diretor ? { titulo: "Moradores cadastrados", par: des.cadastros } : null;
+    : perm.diretor ? { titulo: "Clientes cadastrados", par: des.cadastros } : null;
   const visiveis = verTodas ? pend : pend.slice(0, 8);
   return (
     <div className="contem largo pagina-home">
@@ -5096,7 +5096,7 @@ function ConfigRequisitos({ db, usuario, mutar, setToast }) {
     <div className="flex flex-col gap-3">
       <Secao titulo="Requisitos das etapas" nota={"O que cada etapa exige antes de liberar a próxima. A Diretoria pode desligar, renomear, tornar opcional ou criar requisitos próprios. "+(db._municipioRegras ? "Vale apenas para este município." : "Vale para todo o sistema.")}>
         {!pode && <Aviso>Só a Diretoria altera os requisitos. Você pode conferir o que está valendo.</Aviso>}
-        <label className="rot">Regras de aprovação para<select className="inp" aria-label="Regras de aprovação para" style={{maxWidth:280,marginBottom:12}} value={alvo} onChange={e=>{const destino=e.target.value;setAlvo(destino);setEtapa((destino==="nucleos"?NUCLEO_ETAPAS:ETAPAS)[0].id)}}><option value="moradores">Moradores</option><option value="nucleos">Núcleos</option></select></label>
+        <label className="rot">Regras de aprovação para<select className="inp" aria-label="Regras de aprovação para" style={{maxWidth:280,marginBottom:12}} value={alvo} onChange={e=>{const destino=e.target.value;setAlvo(destino);setEtapa((destino==="nucleos"?NUCLEO_ETAPAS:ETAPAS)[0].id)}}><option value="moradores">Clientes</option><option value="nucleos">Núcleos</option></select></label>
         <div className="flex flex-wrap gap-1">
           {etapasEditor.map((e) => {
             const q = (db.ajustesRequisitos || {})[alvo==="nucleos"?"nucleo:"+e.id:e.id];
@@ -5111,7 +5111,7 @@ function ConfigRequisitos({ db, usuario, mutar, setToast }) {
         acao={pode && <span className="flex gap-2">{mudou > 0 && <button className="btn btn-sm" onClick={() => setRestaurar(true)}><Undo2 size={13} />Voltar ao padrão</button>}<button className="btn btn-sm btn-primario" onClick={() => setNovo({ id: `extra_${uid("rq")}`, label: "", tipo: "manual", opcional: false, ajuda: "" })}><Plus size={13} />Novo requisito</button></span>}>
         {padrao.map((r) => linha(r, false))}
         {extras.map((r) => linha(r, true))}
-        {!padrao.length && <p className="ajuda" style={{ margin: 0 }}>Sem moradores nesta etapa para montar a lista. Escolha outra etapa.</p>}
+        {!padrao.length && <p className="ajuda" style={{ margin: 0 }}>Sem clientes nesta etapa para montar a lista. Escolha outra etapa.</p>}
       </Secao>
 
       {novo && (
@@ -5131,7 +5131,7 @@ function ConfigRequisitos({ db, usuario, mutar, setToast }) {
           <input id="rqa" className="inp" value={novo.ajuda} onChange={(e) => setNovo((x) => ({ ...x, ajuda: e.target.value }))} />
         </Modal>
       )}
-      {restaurar && <ModalConfirmar titulo="Voltar ao padrão?" texto="Os ajustes desta etapa serão descartados, inclusive os requisitos criados aqui. O que já foi marcado nos moradores não muda." rotuloBotao="Voltar ao padrão" onFechar={() => setRestaurar(false)} onConfirmar={() => {
+      {restaurar && <ModalConfirmar titulo="Voltar ao padrão?" texto="Os ajustes desta etapa serão descartados, inclusive os requisitos criados aqui. O que já foi marcado nos clientes não muda." rotuloBotao="Voltar ao padrão" onFechar={() => setRestaurar(false)} onConfirmar={() => {
         mutar((d) => { const novoMapa = { ...(d.ajustesRequisitos || {}) }; delete novoMapa[chaveEtapa]; d.ajustesRequisitos = novoMapa; return d; }, "Requisitos da etapa restaurados", etapasEditor.find((e) => e.id === etapa)?.nome);
         setRestaurar(false); setToast("Etapa de volta ao padrão.");
       }} />}

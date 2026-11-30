@@ -273,7 +273,7 @@ function PaginaImportar({ db, ir, mutar, setToast, embutido = false }) {
       {confirmar && (
         <Modal titulo="Confirmar importação" onFechar={() => setConfirmar(false)} rodape={<><button className="btn" onClick={() => setConfirmar(false)}>Voltar</button><button className="btn btn-primario" onClick={importar}>Importar agora</button></>}>
           <p style={{ margin: "0 0 8px" }}>Serão criados {cont.municipios} municípios, {cont.remessas} remessas e {cont.nucleos} núcleos.</p>
-          <p className="ajuda" style={{ margin: 0 }}>Moradores não são importados nesta etapa. Núcleos importados entram na etapa Documental, sem teto de renda; complete depois em cada núcleo. A importação fica no histórico.</p>
+          <p className="ajuda" style={{ margin: 0 }}>Clientes não são importados nesta etapa. Núcleos importados entram na etapa Documental, sem teto de renda; complete depois em cada núcleo. A importação fica no histórico.</p>
         </Modal>
       )}
     </div>
@@ -422,7 +422,7 @@ function ConfigCampos({ db, mutar, setToast }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: "14px 18px" }}>
-        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Campos criados aqui aparecem na aba Cadastro de todos os moradores. Arraste as seções pela alça para mudar a ordem: a ordem desta tela é a ordem do cadastro.</p>
+        <p style={{ margin: 0, color: "var(--muted)", maxWidth: "70ch" }}>Campos criados aqui aparecem na aba Cadastro de todos os clientes. Arraste as seções pela alça para mudar a ordem: a ordem desta tela é a ordem do cadastro.</p>
         <div className="flex gap-2">
           <button className="btn" onClick={() => setSecaoEditando({ id: uid("sec"), nome: "", setor: "comercial" })}><Plus size={15} />Nova seção</button>
           <button className="btn btn-primario" onClick={() => setEditando({ id: uid("cp"), secao: "requerente", rotulo: "", tipo: "texto", opcoes: [], ajuda: "", obrigatorioEtapa: "", repetir: false, subcampos: [], ativo: true })}><Plus size={15} />Novo campo</button>
@@ -772,7 +772,7 @@ function ConfigPRF({ db, usuario, mutar, setToast }) {
   return (
     <div className="flex flex-col gap-3">
       <CadastroEmpresaPRF db={db} usuario={usuario} mutar={mutar} />
-      <Secao titulo="Modelo de PRF" nota="Suba o PRF padrão da Integral com os espaços em branco no lugar dos dados. O gerador preenche esses espaços com as informações do núcleo, dos moradores, dos lotes, das fotos e da infraestrutura.">
+      <Secao titulo="Modelo de PRF" nota="Suba o PRF padrão da Integral com os espaços em branco no lugar dos dados. O gerador preenche esses espaços com as informações do núcleo, dos clientes, dos lotes, das fotos e da infraestrutura.">
         {!perm.modeloPRF ? <p className="ajuda" style={{ margin: 0 }}>Só o setor Projeto e a Diretoria alteram o modelo.</p> : (
           <>
             <input ref={input} type="file" accept=".docx,.html,.htm,.txt" style={{ display: "none" }} onChange={(e) => enviar(e.target.files?.[0])} />
@@ -884,7 +884,7 @@ function ConfigImportarIntegrado({ db, usuario, setToast, recarregar }) {
   const pct = progresso && progresso.total ? Math.round((progresso.feitos / progresso.total) * 100) : 0;
   return (
     <div className="flex flex-col gap-3">
-      <Secao titulo="Importar os dados do Integrado" nota="Traz municípios, remessas, núcleos, moradores (com requerentes, cônjuges, ocupantes, endereços, documentos, qualificações e observações), representantes e o índice dos formulários do sistema anterior. O arquivo é gerado fora do sistema a partir do banco MySQL do Integrado. Registros que já existem são pulados, então pode repetir sem duplicar.">
+      <Secao titulo="Importar os dados do Integrado" nota="Traz municípios, remessas, núcleos, clientes (com requerentes, cônjuges, ocupantes, endereços, documentos, qualificações e observações), representantes e o índice dos formulários do sistema anterior. O arquivo é gerado fora do sistema a partir do banco MySQL do Integrado. Registros que já existem são pulados, então pode repetir sem duplicar.">
         <input ref={inputRef} type="file" accept=".json,.gz,application/json,application/gzip" style={{ display: "none" }} onChange={(e) => escolher(e.target.files?.[0])} />
         <div className="flex flex-wrap items-center gap-2">
           <button className="btn" disabled={rodando} onClick={() => inputRef.current?.click()}><Upload size={15} />Escolher o pacote (.json ou .json.gz)</button>
@@ -1022,7 +1022,7 @@ function ModalSenha({ usuarioAlvo, onSalvar, onFechar }) {
 }
 
 const MARCADORES_DOC = [
-  ["qualificacao", "Qualificação completa do morador"], ["nome", "Nome"], ["cpf", "CPF"], ["rg", "RG"],
+  ["qualificacao", "Qualificação completa do cliente"], ["nome", "Nome"], ["cpf", "CPF"], ["rg", "RG"],
   ["nacionalidade", "Nacionalidade"], ["estadoCivil", "Estado civil"], ["profissao", "Profissão"], ["telefone", "Telefone"],
   ["conjuge", "Nome do cônjuge"], ["cpfConjuge", "CPF do cônjuge"], ["trecho_conjuge", "Trecho com o cônjuge, quando houver"],
   ["endereco", "Endereço"], ["cep", "CEP"], ["trecho_cep", "Trecho com o CEP, quando houver"], ["municipio", "Município e UF"],
@@ -1032,7 +1032,7 @@ const MARCADORES_DOC = [
   ["precoContrato", "Preço do contrato"], ["reajusteContrato", "Reajuste do contrato"], ["faturamentoContrato", "Faturamento"], ["pagamentoContrato", "Pagamento e ajuste da última parcela"], ["cobrancaContrato", "Itens 5.2 a 5.5: boleto, mora e rescisão por atraso (some no contrato gratuito)"], ["valorAlteracaoContrato", "30% do valor global"], ["assinatura_contrato", "Assinaturas das partes e testemunhas"],
   ["pagamento", "Texto da forma de pagamento"], ["observacoes_pagamento", "Observações do contrato"],
   ["procuradores", "Representantes escolhidos na procuração"], ["dataExtenso", "Cidade e data por extenso"],
-  ["assinatura", "Bloco de assinatura do morador"], ["assinatura_com_conjuge", "Bloco de assinatura com o cônjuge"],
+  ["assinatura", "Bloco de assinatura do cliente"], ["assinatura_com_conjuge", "Bloco de assinatura com o cônjuge"],
   ["enderecoImovel", "Endereço do imóvel em regularização"], ["historicoPosse", "Histórico da posse"], ["dataContrato", "Data do contrato assinado"],
   ["motivo_distrato", "Motivo do distrato"], ["devolucao", "Texto da devolução de valores do distrato"], ["comarca_distrato", "Comarca do distrato"], ["comarca", "Comarca cadastrada no município"], ["foroContrato", "Foro do contrato: comarca do município ou da própria cidade"],
   ["compromissos", "Lista dos compromissos assumidos, com prazos"], ["observacao_compromisso", "Observação do termo de compromisso"],
@@ -1229,7 +1229,7 @@ function ConfigPreviaERP({ db, usuario, mutar, setToast, trocarUsuario }) {
 
       <Secao titulo="Registros compartilhados" nota="A abertura consulta os dados existentes. Somente as edições feitas após entrar geram gravações.">
         <ul className="lista-orientacoes">
-          <li><strong>Cadastros:</strong> usuários, municípios, remessas e moradores cadastrados no financeiro, além dos núcleos e seus responsáveis.</li>
+          <li><strong>Cadastros:</strong> usuários, municípios, remessas e clientes cadastrados no financeiro, além dos núcleos e seus responsáveis.</li>
           <li><strong>Sem remessa:</strong> os núcleos entram direto no município, porque o ERP não guarda a remessa. Crie as remessas depois e mova cada núcleo para a sua.</li>
           <li><strong>Andamentos:</strong> os registros do CRM, já espelhados no ERP, entram na aba Andamentos de cada núcleo, com status, texto para o cliente, observação interna e previsão. As observações por setor e o histórico de etapas vêm junto.</li>
           <li><strong>Trabalho em equipe:</strong> metas, planos, entregáveis, ordens de serviço, agendas, eventos e conversas são consultados com as permissões da sua conta.</li>
@@ -1362,7 +1362,7 @@ function ConfigModelos({ db, usuario, mutar, setToast }) {
         </>}
       </Secao>
 
-      <Secao titulo={`Representantes da empresa (${(db.advogados || []).length})`} nota="Quem pode receber a procuração dos moradores. Na hora de gerar, o comercial escolhe quem representa a Integral naquele documento."
+      <Secao titulo={`Representantes da empresa (${(db.advogados || []).length})`} nota="Quem pode receber a procuração dos clientes. Na hora de gerar, o comercial escolhe quem representa a Integral naquele documento."
         acao={pode && <button className="btn btn-sm btn-primario" onClick={() => setAdvogado({ id: uid("adv"), nome: "", nacionalidade: "brasileiro(a)", estadoCivil: "", profissao: "advogado(a)", oab: "", oabUf: "SC", cpf: "", endereco: "", ativo: true })}><Plus size={14} />Novo representante</button>}>
         {!(db.advogados || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhum representante cadastrado. Sem isso a procuração não pode ser gerada.</p>}
         {(db.advogados || []).map((a, i) => (
