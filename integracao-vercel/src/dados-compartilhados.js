@@ -241,20 +241,32 @@ export async function lerBase({municipios=[],tabelas=null,anterior=null,semCache
   }
   scope.conferir();return result;
 }
+// SYNC-C10: pages use OFFSET, so a row added or removed between two pages
+// shifts the next one (a repeated or skipped row). The whole load is repeated
+// when a repetition appears or a count differs from page 0's total.
+const TENTATIVAS_CARGA_MUNICIPIO=3;
 export async function lerMoradoresMunicipio(municipio) {
   const scope=capturarSessao();
   // BD-C2: clients also come in pages of 500. Until the database has the new
   // parameter (PGRST202) the load falls back to every client on page 0.
   let paginado=true;
   const pagina=inicio=>requisicao('rpc/integracao_moradores_carga',{method:'POST',body:JSON.stringify(paginado?{municipio,resumo:false,inicio,clientes_paginados:true}:{municipio,resumo:false,inicio})});
-  let carga;
-  try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202')throw e;paginado=false;carga=await pagina(0);}
-  scope.conferir();
-  const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
-  for(let inicio=500;inicio<Math.max(carga.total||0,totalClientes??0);inicio+=500){const next=await pagina(inicio);scope.conferir();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
-  if(totalClientes!==null)carga.clientes=[...new Map(carga.clientes.map(c=>[c.id,c])).values()];
-  if(totalClientes!==null&&carga.clientes.length!==totalClientes)throw Object.assign(new Error('Os clientes do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
-  return carga;
+  const alterada=()=>Object.assign(new Error('Os moradores do município mudaram durante a leitura. Abra o município novamente.'),{code:'CARGA_ALTERADA'});
+  const semRepeticao=(lista,chave)=>new Set(lista.map(chave)).size===lista.length;
+  for(let tentativa=1;;tentativa++){
+    let carga;
+    try{carga=await pagina(0);}catch(e){scope.conferir();if(e?.code!=='PGRST202'||!paginado)throw e;paginado=false;carga=await pagina(0);}
+    scope.conferir();
+    const totalClientes=paginado&&Number.isSafeInteger(carga.total_clientes)?carga.total_clientes:null;
+    const fim=Math.max(carga.total||0,totalClientes??0);
+    for(let inicio=500;inicio<fim;inicio+=500){const next=await pagina(inicio);scope.conferir();if(totalClientes!==null)carga.clientes.push(...next.clientes);carga.complementos.push(...next.complementos);}
+    // A single page is one statement snapshot: rows and totals always agree.
+    const completa=(totalClientes===null||carga.clientes.length===totalClientes)&&(fim<=500||
+      semRepeticao(carga.clientes,c=>c.id)&&semRepeticao(carga.complementos,e=>e.registro_id)&&
+      (!Number.isSafeInteger(carga.total)||carga.complementos.length===carga.total));
+    if(completa)return carga;
+    if(tentativa>=TENTATIVAS_CARGA_MUNICIPIO)throw alterada();
+  }
 }
 export async function lerResumoMoradores(db) {
   const scope=capturarSessao();scope.conferir();
