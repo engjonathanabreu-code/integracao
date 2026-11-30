@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chamarOpenAI,configuracaoDocumentosIA,ErroIA} from '../server/openai.js';
+import {VERSAO_DOCUMENTOS_CLIENTE} from '../src/documentos-ia-sessao.js';
 
 const ENV=['OPENAI_API_KEY','OPENAI_MODEL','OPENAI_DOCUMENT_MODEL','OPENAI_DOCUMENT_OCR_MODEL'];
 const entrada={messages:[{role:'user',content:'conteudo-documental-privado'}],system:'instrucao-privada'};
@@ -22,13 +23,13 @@ function preparar(t){
 
 test('config documental mantém fallback global e permite overrides separados somente pelo servidor',t=>{
  preparar(t);
- assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6-astra',ocr_model:'gpt-6-astra',version:'documentos-cliente-v1'});
+ assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6-astra',ocr_model:'gpt-6-astra',version:VERSAO_DOCUMENTOS_CLIENTE});
  process.env.OPENAI_MODEL=' gpt-6-global ';
- assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6-global',ocr_model:'gpt-6-global',version:'documentos-cliente-v1'});
+ assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6-global',ocr_model:'gpt-6-global',version:VERSAO_DOCUMENTOS_CLIENTE});
  process.env.OPENAI_DOCUMENT_MODEL=' gpt-6.1-sol ';
- assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6.1-sol',ocr_model:'gpt-6.1-sol',version:'documentos-cliente-v1'});
+ assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6.1-sol',ocr_model:'gpt-6.1-sol',version:VERSAO_DOCUMENTOS_CLIENTE});
  process.env.OPENAI_DOCUMENT_OCR_MODEL=' gpt-6-ocr ';
- assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6.1-sol',ocr_model:'gpt-6-ocr',version:'documentos-cliente-v1'});
+ assert.deepEqual(configuracaoDocumentosIA(),{model:'gpt-6.1-sol',ocr_model:'gpt-6-ocr',version:VERSAO_DOCUMENTOS_CLIENTE});
  assert.equal(process.env.OPENAI_DOCUMENT_MODEL,' gpt-6.1-sol ');
  process.env.OPENAI_DOCUMENT_MODEL=' ';
  assert.equal(configuracaoDocumentosIA().model,'gpt-6-global');
@@ -36,6 +37,11 @@ test('config documental mantém fallback global e permite overrides separados so
  process.env.OPENAI_DOCUMENT_OCR_MODEL=' ';
  assert.equal(configuracaoDocumentosIA().ocr_model,'gpt-6-global');
  assert.ok(!JSON.stringify(configuracaoDocumentosIA()).includes('secret-test-only'));
+});
+
+test('IA-C10: tela e servidor declaram a mesma versão da análise documental',()=>{
+ assert.equal(VERSAO_DOCUMENTOS_CLIENTE,'documentos-cliente-v2');
+ assert.equal(configuracaoDocumentosIA().version,VERSAO_DOCUMENTOS_CLIENTE);
 });
 
 test('sucesso documental preserva usage original e informa contagens seguras',async t=>{

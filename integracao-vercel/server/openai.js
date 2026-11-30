@@ -1,10 +1,11 @@
 // Exclusivo do servidor. A chave nunca integra o pacote enviado ao navegador.
+import {VERSAO_DOCUMENTOS_CLIENTE} from '../src/documentos-ia-versao.js';
 export class ErroIA extends Error {constructor(message,status=503){super(message);this.status=status;}}
 
-// Alterar a versão quando mudar o contrato/prompt documental que compõe o cache.
+// A versão do contrato/prompt documental que compõe o cache vem de src/documentos-ia-versao.js (IA-C10).
 export function configuracaoDocumentosIA(){
  const model=process.env.OPENAI_DOCUMENT_MODEL?.trim()||process.env.OPENAI_MODEL?.trim()||'gpt-6-astra';
- return {model,ocr_model:process.env.OPENAI_DOCUMENT_OCR_MODEL?.trim()||model,version:'documentos-cliente-v1'};
+ return {model,ocr_model:process.env.OPENAI_DOCUMENT_OCR_MODEL?.trim()||model,version:VERSAO_DOCUMENTOS_CLIENTE};
 }
 
 const CAMPOS_USAGE=['input_tokens','output_tokens','total_tokens','cached_tokens','reasoning_tokens'];
