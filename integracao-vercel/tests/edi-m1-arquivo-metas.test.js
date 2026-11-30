@@ -82,7 +82,8 @@ test('EDI-M1: a tela arquiva com motivo, não remove a meta e filtra a visão ú
  assert.doesNotMatch(app,/d\.metas = d\.metas\.filter\(\(x\) => x\.id !== m\.id\)/,'a exclusão definitiva saiu da tela');
  assert.doesNotMatch(app,/Excluir esta meta\?/);
  assert.match(app,/<ModalMotivo titulo="Arquivar esta meta\?"[^\n]*arquivarMeta\(d, m\.id, motivo, usuario\)[^\n]*registrarHistoricoMeta\(d, m, "Arquivada"/);
- assert.match(app,/db: dadosVisiveis\(\{\.\.\.db,metas:metasAtivas\(db\.metas\.filter\(metaOperacional\)\)\}\)/,'todas as páginas recebem a visão sem arquivadas');
+ assert.match(app,/db: visaoDasPaginas\(db\), usuario,/,'todas as páginas recebem a visão sem arquivadas');
+ assert.match(fs.readFileSync(new URL('../src/visao-paginas.js',import.meta.url),'utf8'),/dadosVisiveis\(\{\.\.\.db,metas:metasAtivas\(db\.metas\.filter\(metaOperacional\)\)\}\)/);
  assert.match(app,/metas:metasAtivas\(db\.metas\)\.filter\(m=>podeVerMeta\(m,usuario\)\)/,'citações do Mailing sem arquivadas');
  assert.match(app,/metasArquivadas=\{db\.metas\.filter\(metaArquivada\)\}/);
  assert.match(app,/\{gerencia && <ArquivoMetas metas=\{metasArquivadas\}/);
