@@ -261,3 +261,26 @@ Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`
   linha canônica daquela transação) que ainda aguarda leitura entra na cadeia de gravações próprias, e o pedido com
   recibo cujo escopo congelado exclui o arquivo não a rompe. Recibo antigo (só `aliases`) só vale depois da
   releitura, como antes. A comparação do valor anterior no servidor continua recusando ponteiro gravado por outro.
+
+## Adendo — Fase 0 das pendências, frentes juntas (30/11/2026)
+
+Casos em `tests/fase0-integracao.test.js`.
+
+- **Espera longa e agenda (PEND-04 com PEND-06):** a conferência da leitura divergente com recibo não tem
+  tratamento próprio no fim da passagem. A agenda (`atrasoProximaPassagem`) marca uma única passagem para o
+  vencimento dela, seja 2 s ou 6 h; não existe mais relógio de 3 s para manter fora.
+- **Recibo e espera longa (PEND-02 com PEND-04):** `leituraDivergenteComRecibo` implica `reciboLiberaSeguintes`
+  (a categoria `leitura` só existe com o código `LEITURA_DIVERGENTE`), então o item "Gravado; conferindo" nunca
+  segura as seguintes. Se uma conferência posterior cair por rede ou sessão, o erro deixa de ser de leitura e o
+  item volta a segurar as seguintes até a próxima leitura (recuo de até 5 min); não pede ação de ninguém.
+- **Recibo local de lote vazio (PEND-03 com PEND-02 e PEND-04):** não entra na espera longa (o lote vazio fica
+  fora de `leituraDivergenteComRecibo`) e continua em revisão até ser encerrado pela consulta do pedido. As
+  seguintes da mesma unidade não esperam por esse encerramento.
+- **Rearme do status do CRM (PEND-01):** `VERSAO_REGRAS_STATUS_CRM` (`src/estado-sincronizacao.js`) é a versão
+  do rearme do pedido recusado por `integracao_crm_cards_status_check`: uma vez por versão, na abertura da fila,
+  mesmo pedido, com a consulta do recibo antes. É gasto mesmo quando o servidor recusa de novo; por isso o SQL do
+  espelho tolerante precisa estar aplicado antes de o aparelho abrir a versão nova, ou a constante precisa subir.
+- **Versão do aplicativo (PEND-05 com PEND-07):** `VERSAO_CLIENTE` é o identificador de cada build. A pausa por
+  falha de versão guarda esse valor e retoma ao abrir a fila em outro build. Item em pausa, em conferência,
+  rearmado ou aguardando encerramento é pendência: com qualquer um deles o aparelho não recarrega sozinho, só
+  mostra o aviso com "Atualizar agora".
