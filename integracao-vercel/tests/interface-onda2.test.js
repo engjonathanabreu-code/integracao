@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {declaracoes,lerSrc} from './helpers/fonte-src.mjs';
-
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {declaracoes,lerSrc,lerApp} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
 const fonteCadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
 
@@ -84,7 +83,7 @@ test('UI-M9: os rótulos dizem o que acontece: Enviar para aprovação, Título 
 
 test('UI-M10: texto de apoio (cinza) e etiqueta de pendente (amarelo) passam de 4,5:1 nos fundos claros e escuros',()=>{
  const guia=readFileSync(new URL('../src/ui-guide.css',import.meta.url),'utf8');
- const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const css=declaracoes('estilos-app.js','CSS');
  const luz=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
  const contraste=(a,b)=>{const x=luz(a),y=luz(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
  const tokens=bloco=>Object.fromEntries([...bloco.matchAll(/--([a-z0-9-]+):(#[0-9A-Fa-f]{6})\b/g)].map(m=>[m[1],m[2]]));
@@ -165,7 +164,7 @@ test('UI-C8: abas da ficha numa linha com rolagem lateral no celular e ícones d
  assert.equal(pos(0,16,358,320,110),0+(320-16)+110-358+8,'aba cortada à direita entra inteira');
  assert.equal(pos(200,16,358,-40,90),200-56-8,'aba escondida à esquerda volta à vista');
  assert.equal(pos(10,16,358,0,90),0,'nunca rola para antes do início');
- const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const css=declaracoes('estilos-app.js','CSS');
  const movel=css.match(/@media \(max-width:640px\)\{\.rb \.abas-destaque\.abas-ficha\{([^}]*)\}\.rb \.abas-destaque\.abas-ficha \.aba\{([^}]*)\}\}/);
  assert.ok(movel,'regra do celular existe');
  assert.match(movel[1],/flex-wrap:nowrap/);assert.match(movel[1],/overflow-x:auto/);assert.match(movel[2],/flex:none/);
@@ -183,7 +182,7 @@ test('UI-C8: abas da ficha numa linha com rolagem lateral no celular e ícones d
 test('UI-C9: a barra de salvar reserva a área segura inferior do aparelho (iPhone com viewport-fit=cover)',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  assert.match(html,/viewport-fit=cover/,'a página desenha até a borda, então a área segura precisa ser reservada');
- const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const css=declaracoes('estilos-app.js','CSS');
  assert.match(css,/\.rb \.barra-salvar\{position:fixed;[^}]*bottom:0;[^}]*padding-bottom:env\(safe-area-inset-bottom,0px\)\}/);
  assert.match(css,/\.rb div\.contem\{padding-bottom:calc\(110px \+ env\(safe-area-inset-bottom,0px\)\)\}/,'o fim da página não fica escondido sob a barra');
  assert.doesNotMatch(css,/\.barra-salvar>div\{[^}]*safe-area/,'a área segura é reservada uma vez só (sem somar no formulário de campo)');

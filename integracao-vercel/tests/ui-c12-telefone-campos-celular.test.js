@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {formatarTelefone} from '../src/telefone-mascara.js';
 import {telefoneValido} from '../src/ficha-validacao.js';
 
-import {lerApp} from './helpers/fonte-src.mjs';
+import {lerApp,declaracoes} from './helpers/fonte-src.mjs';
 const fonte=lerApp();
 
 test('UI-C12: telefone completo com DDD é formatado ao digitar',()=>{
@@ -33,7 +33,7 @@ test('UI-C12: os campos de telefone do cliente usam a máscara',()=>{
 });
 
 test('UI-C12: no celular os campos de digitação usam 16 px, para o iPhone não dar zoom',()=>{
- const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+ const css=declaracoes('estilos-app.js','CSS');
  const regra=css.match(/@media \(max-width:640px\),\(pointer:coarse\) and \(max-height:500px\)\{\.rb :is\(([^{]*)\)\{font-size:16px!important\}\}/);
  assert.ok(regra,'regra de 16 px no celular, também deitado');
  assert.match(regra[1],/^input:not\(\[type=checkbox\],\[type=radio\]/,'caixas de marcar não mudam');

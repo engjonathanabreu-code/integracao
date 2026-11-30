@@ -8,7 +8,7 @@ import {CAMPO_DO_ERRO_META,errosVisiveisMeta,confirmacaoRemocaoMeta,confirmacaoD
 
 import {lerApp,declaracoes} from './helpers/fonte-src.mjs';
 const fonte=lerApp();
-const css=fonte.slice(fonte.indexOf('const CSS'),fonte.indexOf('function Modal('));
+const css=declaracoes('estilos-app.js','CSS');
 const trecho=(inicio,fim)=>fonte.slice(fonte.indexOf(inicio),fonte.indexOf(fim));
 
 test('UI-M1: no celular a grade de formulário vira uma coluna mesmo com colunas definidas na própria janela',()=>{
