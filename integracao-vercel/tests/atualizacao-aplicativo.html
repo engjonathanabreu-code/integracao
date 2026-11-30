@@ -1,0 +1,12 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Aviso de versão nova</title><body><div id="root"></div><div id="tela"></div><script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import AtualizacaoAplicativo from '../src/AtualizacaoAplicativo.jsx';
+import {VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
+window.versaoLocal=VERSAO_CLIENTE;
+window.filaFixture={pendencias:[]};
+const root=createRoot(document.getElementById('root'));
+window.renderizarAviso=owner=>root.render(React.createElement(AtualizacaoAplicativo,{usuario:{erpRef:owner},sync:{get pendencias(){return window.filaFixture.pendencias;}}}));
+window.renderizarAviso('conta-fixture');
+window.pronto=true;
+</script></body></html>
