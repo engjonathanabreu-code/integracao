@@ -89,6 +89,16 @@ export function marcarRetomadaVersao(i,versaoAtual,agora){
  i.estado=estadoRetomado(i);i.proximaTentativa=agora;i.atualizadoEm=agora;
  i.erro={...i.erro,categoria:'versao',rejeicaoConfirmada:false,versaoCliente:versaoAtual};return i;
 }
+// PEND-02: a request the server already applied (it has a receipt) stops
+// holding later requests of the same unit and its dependents once its own
+// read-back ended as divergent, or has no automatic attempt left. They prepare
+// against a fresh read and send with their own compare-and-set; this request
+// stays pending and keeps its own read-back. While that read-back can still
+// match by itself (not finished yet, transient or session failure) it keeps
+// holding: a later write of the same field would make it diverge for good.
+// Without a receipt nothing changes.
+export const reciboLiberaSeguintes=i=>i?.estado==='confirmado_aguardando_leitura'&&!!i.recibo&&
+ (i.erro?.codigo==='LEITURA_DIVERGENTE'||i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!['transitoria','sessao'].includes(i.erro?.categoria));
 // C5: why a non-terminal item is waiting on another one. Follows replacements,
 // explicit dependencies and earlier entries of the same unit down to the root.
 export function motivoEspera(item,items=[]){
@@ -98,7 +108,7 @@ export function motivoEspera(item,items=[]){
  const bloqueios=i=>{
   const deps=(i.escopoArquivos?.dependencias||i.dependencias||i.original?.dependencias||[]).map(resolver);
   const unidade=i.original?.unidade?items.filter(a=>a.ordem<i.ordem&&a.original?.unidade===i.original.unidade):[];
-  return [...deps,...unidade].filter(d=>d.estado==='ausente'||!terminal(d)&&d.id!==i.id);
+  return [...deps,...unidade].filter(d=>d.estado==='ausente'||!terminal(d)&&!reciboLiberaSeguintes(d)&&d.id!==i.id);
  };
  const direto=bloqueios(item)[0];
  if(!direto)return null;

@@ -1,7 +1,7 @@
 import {podeRetomarVinculo,podeRetomarVinculoFixado} from './retomada-vinculo-ficha.js';
 import {conflitoReconciliavelPreferencias,escopoPreferencias} from './reconciliacao-preferencias.js';
 import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
-import {motivoEspera} from './estado-sincronizacao.js';
+import {motivoEspera,reciboLiberaSeguintes} from './estado-sincronizacao.js';
 import {elegivelReconciliacaoMetas,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {escopoArquivosDaIntencao,recursosEfetivosDaIntencao,dependenciasEfetivasDaIntencao,provaCampoSemEscrita,arquivoUnicoDaIntencao,provaArquivoSemGravacao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
 import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
@@ -238,11 +238,12 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
      item.estado==='confirmado_aguardando_leitura'&&item.erro?.codigo==='LEITURA_DIVERGENTE'&&
      !item.releituraRetencaoVerificada&&!item.releituraDivergenteVerificada&&estruturaReleituraNotificacoesLegadas(item,conta);
     if(!somenteLeitura&&item.proximaTentativa>tempo&&!reabrirReleitura&&!retomarVinculo&&!retomarVinculoFixado)continue;
-    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)))continue;
+    // PEND-02: an earlier request with a receipt whose read-back diverged no longer holds this one.
+    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)&&!reciboLiberaSeguintes(antes)))continue;
     const resolver=id=>{let d=items.find(i=>i.id===id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=items.find(i=>i.id===d.substituidaPor);}return d;};
     const escopo=escopoArquivosDaIntencao(item,items);
     const deps=(escopo?.dependencias||item.dependencias||item.original.dependencias).map(resolver);
-    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)))continue;
+    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)&&!reciboLiberaSeguintes(d)))continue;
     if(!item.payload&&!item.original.preparar){
      const aliases=Object.assign({},...deps.map(d=>d.recibo?.aliases||{}));
      item.payload=remapearIdentidades(item.original.operacoes,aliases);

@@ -239,3 +239,24 @@ Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`
 - **Módulo `notificacoes`:** continua relatado como `outros`. O SQL que o inclui no validador está preparado,
   **não aplicado**, em `supabase/operacoes/pendencias-20261130/20261201080000_diagnostico_modulo_notificacoes.sql`;
   a lista do cliente só muda depois dele.
+
+## Adendo — pendências de 30/11/2026, Fase 0
+
+- **Ordem e C5, item com recibo (PEND-02):** a gravação que já tem recibo (`confirmado_aguardando_leitura`) deixa de
+  segurar as seguintes da mesma unidade e as que dependem dela quando a própria releitura terminou como
+  `LEITURA_DIVERGENTE`, ou quando não lhe resta tentativa automática (parada por categoria que não é `transitoria`
+  nem `sessao`). A regra é `reciboLiberaSeguintes` (`src/estado-sincronizacao.js`), usada por `reservar`,
+  `motivoEspera`, pelo diagnóstico e pelo agrupamento da tela de Pendências. A seguinte é preparada com leitura
+  nova (junção por campo contra o servidor) e enviada com a própria comparação do valor anterior; as identidades
+  criadas pela anterior vêm do recibo dela. O item com recibo continua pendente, com o mesmo pedido, payload e
+  recibo, e segue com a própria releitura: nada é confirmado sem ela (garantia 3 inalterada).
+  Continua segurando: item sem recibo, em qualquer estado; e item com recibo cuja releitura ainda pode conferir
+  sozinha (primeira leitura em curso, inclusive em outra aba; falha de rede ou de sessão; recibo local ainda não
+  conferido no servidor). Motivo: se a seguinte gravasse o mesmo campo antes dessa leitura, ela nunca mais
+  conferiria e viraria pendência sem saída.
+  Limite conhecido: depois de liberada, uma seguinte que grave o mesmo campo (ou o mesmo arquivo) deixa a
+  releitura da anterior sem como conferir; ela só fecha por "Reconhecer valores atuais".
+- **Base de arquivo (PEND-02):** em `arquivosDaIntencao`, a gravação de arquivo com recibo tipado (o recibo traz a
+  linha canônica daquela transação) que ainda aguarda leitura entra na cadeia de gravações próprias, e o pedido com
+  recibo cujo escopo congelado exclui o arquivo não a rompe. Recibo antigo (só `aliases`) só vale depois da
+  releitura, como antes. A comparação do valor anterior no servidor continua recusando ponteiro gravado por outro.
