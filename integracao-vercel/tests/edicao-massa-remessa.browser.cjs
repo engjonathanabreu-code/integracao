@@ -19,7 +19,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const asse
   await p.getByRole('button',{name:'Voltar',exact:true}).click();
 
   // EDI-C12
-  await p.getByRole('tab',{name:'Todos os moradores'}).click();
+  await p.getByRole('tab',{name:'Todos os clientes'}).click();
   await p.getByText('Morador Dois',{exact:true}).waitFor();
   await p.getByLabel('Selecionar TST01_002',{exact:true}).check();
   assert.match(await p.locator('h1').first().innerText(),/Município teste 01/,'marcar não abre a ficha');

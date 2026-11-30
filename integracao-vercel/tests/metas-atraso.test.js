@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { diasDeAtraso, textoAtraso, ordenarMetasAtrasadas } from '../src/metas-organizacao.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('dias de atraso contam dias civis, inclusive em virada de mês, de ano e ano bissexto', () => {
   assert.equal(diasDeAtraso('2026-11-24', '2026-11-25'), 1);
@@ -39,8 +40,8 @@ test('atrasadas vêm do prazo mais antigo para o mais recente, em qualquer setor
 });
 
 test('tela de Metas usa a regra de atraso: texto no cartão e ordem na seção de atrasadas', () => {
-  const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const cartao = fonte.slice(fonte.indexOf('function CartaoMeta('), fonte.indexOf('function PaginaMetas('));
+  const fonte = readFileSync(new URL('../src/PaginaMetas.jsx', import.meta.url), 'utf8');
+  const cartao = declaracoes('App.jsx','CartaoMeta');
   assert.match(cartao, /textoAtraso\(m\.prazo, diaCivilEvento\(new Date\(\)\)\)/);
   assert.match(fonte, /<MetasAgrupadas metas=\{atrasadasAnteriores\.filter\(noIndicador\)\} ordenar=\{ordenarMetasAtrasadas\}/);
   const grade = readFileSync(new URL('../src/MetasAgrupadas.jsx', import.meta.url), 'utf8');

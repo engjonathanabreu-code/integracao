@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {solicitarConclusaoMeta, recusarConclusaoMeta, totalRecusasUsuario, recusasPorUsuario} from '../src/recusas-metas.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const ana = {id: 'ana', nome: 'Ana', setor: 'topografia'}, bia = {id: 'bia', nome: 'Bia', setor: 'projeto'}, diretor = {id: 'diretor', nome: 'Diretor', setor: 'diretoria'};
 const dia = n => `2026-09-${String(n).padStart(2, '0')}T12:00:00Z`;
@@ -65,10 +66,9 @@ test('VIZ-M10: nova lista de metas ou de usuários refaz a conta', () => {
 });
 
 test('VIZ-M10: tela de Metas usa a contagem guardada nas colunas e nos cartões de colaborador', () => {
-  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const pagina = app.slice(app.indexOf('function PaginaMetas('));
+  const pagina = declaracoes('PaginaMetas.jsx', 'PaginaMetas');
   assert.match(pagina, /const recusasDe = \(id\) => recusasPorUsuario\(db\.metas, db\.usuarios\)\.get\(id\) \|\| 0;/);
   assert.match(pagina, /<Tag tipo="pend">\{recusasDe\(u\.id\)\} recusa\(s\) de aprovação<\/Tag>/);
   assert.match(pagina, /\{recusasDe\(u\.id\)\} recusa\(s\)<\/span>/);
-  assert.doesNotMatch(pagina.slice(0, pagina.indexOf('\nfunction ', 10)), /totalRecusasUsuario\(/);
+  assert.doesNotMatch(pagina, /totalRecusasUsuario\(/);
 });

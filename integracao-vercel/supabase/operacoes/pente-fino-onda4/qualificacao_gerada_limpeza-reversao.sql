@@ -1,0 +1,16 @@
+-- Reversão de 20261201190300_qualificacao_gerada_limpeza.sql (BD-C5).
+--
+-- Não há o que restaurar no banco: o texto gerado é função do próprio cadastro e não
+-- guarda informação própria. A limpeza não copia esses textos para outra tabela, de
+-- propósito, para não criar uma segunda cópia de dados pessoais.
+--  - Com o app desta onda, a tela recalcula o texto a partir da ficha.
+--  - Se o app voltar à versão anterior, ela também mostra o texto gerado quando não há
+--    texto gravado e volta a gravá-lo no próximo salvamento de cada ficha.
+-- Os termos municipais não dependem do texto gerado: com
+-- 20261201190250_termos_qualificacao_editada.sql (pré-requisito da limpeza) a Completa
+-- gerada é ignorada. Se aquele arquivo também for revertido, o último recurso de
+-- preparar_termo volta a ter a Completa gerada só depois de a ficha ser salva de novo
+-- pela versão anterior do app.
+--
+-- Este arquivo não altera nada; existe para manter o par arquivo/reversão.
+select 'qualificacao_gerada_limpeza: nada a restaurar; o texto gerado é recalculado do cadastro' as resultado;

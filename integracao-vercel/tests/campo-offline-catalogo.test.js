@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { nucleosParaCampoOffline, dadosParaPacoteOffline, municipioCompletoParaCampo, contagemMoradoresPorNucleo } from '../src/campo-offline-catalogo.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 const base = () => ({
  municipios:[{id:'m',nome:'Guaratuba'}],remessas:[],
  nucleos:[{id:'n',municipioId:'m',codigo:'NUI01'}],processos:[],
@@ -24,7 +25,7 @@ test('pré-carga só aceita moradores completos e ativos no núcleo solicitado',
  db.processos[0]._resumo=true;
  assert.throws(()=>dadosParaPacoteOffline(db,'n'),/por completo/);
  for(const processos of [[],[{id:'p',nucleoId:'outro',situacao:'Ativo'}],[{id:'p',nucleoId:'n',situacao:'Inativo'}],[{id:'p',nucleoId:'n',situacao:'Ativo',...arquivo}]]){
-  assert.throws(()=>dadosParaPacoteOffline({...base(),processos},'n'),/não tem moradores ativos/);
+  assert.throws(()=>dadosParaPacoteOffline({...base(),processos},'n'),/não tem clientes ativos/);
  }
 });
 test('dados indisponíveis/arquivados não geram pacote vazio nem substituem dados locais',()=>{
@@ -34,11 +35,11 @@ test('dados indisponíveis/arquivados não geram pacote vazio nem substituem dad
  assert.throws(()=>dadosParaPacoteOffline(db,'n'),/não está mais disponível/);
 });
 test('tela usa catálogo independente, valida carga antes de gravar e libera botão após falha',()=>{
- const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const fonte=lerApp();
  assert.match(fonte,/const candidatos = nucleosParaCampoOffline\(db, offline.municipiosCarregados\)/);
  assert.match(fonte,/dadosParaPacoteOffline\(carga, n.id\)/);
  assert.match(fonte,/finally \{ setBaixando\(false\); \}/);
- assert.doesNotMatch(fonte,/Todos os núcleos com moradores ativos já estão no aparelho/);
+ assert.doesNotMatch(lerApp(),/Todos os núcleos com moradores ativos já estão no aparelho/);
 });
 test('homônimos mantêm IDs e só excluem vazio após carga completa comprovada',()=>{
  const db=base();db.nucleos.push({...db.nucleos[0],id:'crm',nome:'Mesmo nome'});

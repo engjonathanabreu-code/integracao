@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { validarConferenciaDevolutiva, prontoParaReenviarDevolutiva } from '../src/devolutivas-ia-validacao.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 // Respostas simuladas: nenhum teste chama a IA nem a rede.
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 const exigencias = [{ id: 'iv1', categoria: 'areas', descricao: 'Corrigir a área do lote fictício' }, { id: 'iv2', categoria: 'lei', descricao: 'Citar a lei municipal fictícia' }];
 const conferencia = (extra = {}) => ({ resumo: 'Tudo conferido', pronto: true, itens: [{ refItemId: 'iv1', status: 'corrigido', observacao: 'ok' }, { refItemId: 'iv2', status: 'corrigido' }], pendencias: [], naoIdentificado: [], ...extra });
 

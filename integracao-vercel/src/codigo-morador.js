@@ -6,9 +6,9 @@ const mesmoMorador = (p, atual) => {
 };
 export function erroCodigoMorador(codigo, processos, idAtual) {
   const valor = normalizarCodigoMorador(codigo);
-  if (!valor) return 'Informe o código do morador.';
+  if (!valor) return 'Informe o código do cliente.';
   if (!/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(valor)) return 'Use até 64 letras, números, hífens ou sublinhados no código.';
-  if (processos.some(p => !mesmoMorador(p, idAtual) && normalizarCodigoMorador(p.codigo) === valor)) return 'Este código já pertence a outro morador.';
+  if (processos.some(p => !mesmoMorador(p, idAtual) && normalizarCodigoMorador(p.codigo) === valor)) return 'Este código já pertence a outro cliente.';
   return '';
 }
 // Keep legacy safe numbers and serialize larger integers as exact decimal strings.
@@ -67,4 +67,39 @@ export function codigoMoradorAoGravar(novo, processos, montarCodigo) {
   if (codigo && !outros.some(p => normalizarCodigoMorador(p.codigo) === codigo)) return { codigo: novo.codigo, numeroCliente: novo.numeroCliente, mudou: false };
   const numeroCliente = proximoNumeroLivreMorador(outros, novo.remessaId, montarCodigo);
   return { codigo: montarCodigo(numeroCliente), numeroCliente, mudou: true };
+}
+
+// BD-C3: o banco recusa código repetido (gatilho em fin_receb_clientes e, depois
+// de corrigidos os casos antigos, índice único por município). Antes de gravar um
+// código editado na ficha, a tela confere no servidor só o código digitado e avisa
+// onde ele já está em uso. `lerTabela(tabela, campos, filtro)` é a leitura
+// compartilhada (dados-compartilhados.js). O ilike traz também variações de
+// maiúsculas; a comparação exata é feita aqui, com a mesma normalização do banco.
+export async function consultarCodigoNoServidor(codigo, lerTabela) {
+  const valor = normalizarCodigoMorador(codigo);
+  if (!valor || !/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(valor)) return [];
+  const linhas = await lerTabela('fin_receb_clientes', 'id,codigo,municipio_id,remessa_id', `&codigo=ilike.${encodeURIComponent(valor)}`);
+  return (linhas || []).filter(c => normalizarCodigoMorador(c.codigo) === valor)
+    .map(c => ({ id: c.id, financeiroRef: c.id, codigo: c.codigo, municipioId: c.municipio_id, remessaId: c.remessa_id }));
+}
+
+// Outros clientes com o mesmo código, sem contar o próprio (pela ficha ou pelo
+// Financeiro). Os do mesmo município vêm primeiro.
+export function outrosComCodigo(registros, atual, codigo, municipioId) {
+  const valor = normalizarCodigoMorador(codigo);
+  if (!valor) return [];
+  const vistos = new Set();
+  return (registros || []).filter(r => {
+    if (!r || normalizarCodigoMorador(r.codigo) !== valor || mesmoMorador(r, atual)) return false;
+    const chave = identidade(r.financeiroRef || r.id);
+    if (vistos.has(chave)) return false;
+    vistos.add(chave); return true;
+  }).sort((a, b) => Number(b.municipioId === municipioId) - Number(a.municipioId === municipioId));
+}
+
+export function mensagemCodigoRepetido(outros, municipioId, onde = () => '') {
+  if (!outros?.length) return '';
+  const o = outros[0];
+  const local = o.municipioId === municipioId ? 'neste município' : `em ${onde(o) || 'outro município'}`;
+  return `O código ${normalizarCodigoMorador(o.codigo)} já é usado por outro cliente ${local}${onde(o) && o.municipioId === municipioId ? ` (${onde(o)})` : ''}. Escolha outro código.`;
 }

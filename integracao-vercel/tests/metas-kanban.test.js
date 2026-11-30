@@ -27,7 +27,7 @@ test('VIZ-M7: cabeçalho da coluna conta as metas em aberto já vencidas',async(
  assert.equal(atrasadasDaColuna(coluna,hoje),2);
  assert.equal(atrasadasDaColuna([],hoje),0);
  const {readFileSync}=await import('node:fs');
- const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const fonte=readFileSync(new URL('../src/PaginaMetas.jsx',import.meta.url),'utf8');
  assert.match(fonte,/<div className="quadro quadro-metas-ativas">/);
  assert.match(fonte,/const emAtraso = atrasadasDaColuna\(suas, hoje\);/);
  assert.match(fonte,/\{emAtraso > 0 && <Tag tipo="bloq">.*\{emAtraso\} em atraso<\/Tag>\}/);
@@ -51,7 +51,7 @@ test('COD-M5: reordenar a coluna de uma pessoa não muda a ordem da outra na mes
  assert.deepEqual(lista.map(m=>m.ordemColuna),[0,1,2],'a posição antiga não é regravada');
 });
 test('COD-M5: a tela grava a ordem só para a pessoa da coluna',()=>{
- const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const fonte=readFileSync(new URL('../src/PaginaMetas.jsx',import.meta.url),'utf8');
  const mover=fonte.slice(fonte.indexOf('const moverNaColuna = '),fonte.indexOf('const salvarSetor = '));
  assert.match(mover,/gravarOrdemColuna\(d\.metas, u, ordem\)/);assert.doesNotMatch(mover,/q\.ordemColuna = k/);
 });

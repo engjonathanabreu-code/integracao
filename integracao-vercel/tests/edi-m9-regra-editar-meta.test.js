@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {podeEditarDadosMeta,statusMetaBloqueadoNaEdicao} from '../src/metas-edicao.js';
+import {lerApp,declaracoes,lerSrc} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const migracao=readFileSync(new URL('../supabase/migrations/20261117143000_escopo_metas_e_anexos.sql',import.meta.url),'utf8');
-const detalhe=fonte.slice(fonte.indexOf('function ModalDetalheMeta('),fonte.indexOf('<section className="bloco-modal historico">'));
-const formulario=fonte.slice(fonte.indexOf('function ModalMetaERP('),fonte.indexOf('function ModalDetalheMeta('));
+const fonteDetalhe=lerSrc('ModalDetalheMeta.jsx');
+const detalhe=fonteDetalhe.slice(fonteDetalhe.indexOf('function ModalDetalheMeta('),fonteDetalhe.indexOf('<section className="bloco-modal historico">'));
+const formulario=declaracoes('ModalMetaERP.jsx','ModalMetaERP');
 const meta={id:'m1',criadoPor:'autor',responsaveis:['resp'],setor:'Projetos'};
 
 test('EDI-M9: edita a gerência ou o autor da meta; responsável e setor não bastam',()=>{
@@ -28,7 +30,7 @@ test('EDI-M9: o banco usa a mesma regra (gerência ou autor) para a meta e os re
 });
 
 test('EDI-M9: a tela usa só a regra única e a função antiga saiu',()=>{
- assert.doesNotMatch(fonte,/function podeEditarMeta\(/,'função antiga removida');
+ assert.doesNotMatch(lerApp(),/function podeEditarMeta\(/,'função antiga removida');
  assert.match(detalhe,/\{podeEditarDadosMeta\(m, usuario, gerencia\) && <button className="btn"[^\n]*onClick=\{editar\}>/);
  assert.match(formulario,/disabled=\{statusMetaBloqueadoNaEdicao\(x, nova \? "" : camposIniciais\.current\.status, aprovaMetas\(usuario\)\)\}/);
 });

@@ -7,6 +7,7 @@ import {prazosDoCalendario} from '../src/calendario-prazos.js';
 import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
 import {fixture,blank,id} from './fixture.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 const diretor={id:'d',nome:'Diretora fictícia',setor:'diretoria',ativo:true};
 const MOTIVO='Meta duplicada da semana anterior';
@@ -78,7 +79,7 @@ test('EDI-M1: arquivar e restaurar passam pela fila como edição comum — sem 
 });
 
 test('EDI-M1: a tela arquiva com motivo, não remove a meta e filtra a visão única entregue às páginas',()=>{
- const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const app=lerApp();
  assert.doesNotMatch(app,/d\.metas = d\.metas\.filter\(\(x\) => x\.id !== m\.id\)/,'a exclusão definitiva saiu da tela');
  assert.doesNotMatch(app,/Excluir esta meta\?/);
  assert.match(app,/<ModalMotivo titulo="Arquivar esta meta\?"[^\n]*arquivarMeta\(d, m\.id, motivo, usuario\)[^\n]*registrarHistoricoMeta\(d, m, "Arquivada"/);

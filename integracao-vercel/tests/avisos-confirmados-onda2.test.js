@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 // COD-C6 / SYNC-C5: nenhum aviso de salvo antes da confirmação do servidor.
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {declaracoes,lerApp} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
 const corte=(ini,fim)=>{const a=fonte.indexOf(ini);assert.ok(a>0,ini);return fonte.slice(a,fonte.indexOf(fim,a+ini.length));};
 
 test('situação do morador: modal fica aberto e o aviso só vem com a gravação confirmada',()=>{
@@ -26,7 +27,7 @@ test('situação do morador: modal fica aberto e o aviso só vem com a gravaçã
 });
 
 test('forma de pagamento do núcleo e do morador gravam com confirmação',()=>{
- const nucleo=corte('function AbaComercialNucleo(','\n}\n'),cliente=corte('function AbaComercialCliente(','\n}\n');
+ const nucleo=corte('function AbaComercialNucleo(','\n}\n'),cliente=declaracoes('AbaComercialCliente.jsx','AbaComercialCliente');
  assert.match(nucleo,/const envio = useConfirmacaoEdicao\(mutar, setToast\);/);
  assert.match(nucleo,/envio\.executar\([^]*?"Forma de venda do núcleo definida"[^]*?"Forma de venda salva\. Gravação confirmada\. Os contratos passam a sair com ela\."\)/);
  assert.match(nucleo,/<EstadoConfirmacaoEdicao envio=\{envio\} \/>/);
@@ -75,7 +76,7 @@ test('COD-C6: segundo Salvar com o primeiro em segundo plano avisa e não some c
  const forma=corte('function FormaDeVenda(','\n}\n');
  assert.match(forma,/disabled=\{!sujo \|\| bloqueada\}/);
  assert.match(forma,/bloqueada && sujo && <p/);
- const nucleo=corte('function AbaComercialNucleo(','\n}\n'),cliente=corte('function AbaComercialCliente(','\n}\n');
+ const nucleo=corte('function AbaComercialNucleo(','\n}\n'),cliente=declaracoes('AbaComercialCliente.jsx','AbaComercialCliente');
  assert.match(nucleo,/<FormaDeVenda[^>]*bloqueada=\{envio\.bloqueada\}/);
  assert.match(cliente,/<FormaDeVenda[^>]*bloqueada=\{envioForma\.bloqueada\}/);
 });

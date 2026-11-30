@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {secoesAlteradas,textoBarraCadastro,textoCadastroSalvo} from '../src/ficha-salvamento.js';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
+const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
 
 test('USO-C2: a barra diz em quais seções estão as alterações e que um único Salvar grava todas',()=>{
  assert.deepEqual(secoesAlteradas(['requerente.nome','codigo','social.modalidade','requerente.cpf','nucleoId','imovel.area']),['Requerente','Social e modalidade','Imóvel']);
@@ -30,8 +30,9 @@ import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO} from '../src
 import {avisoErrosCadastro} from '../src/interface-regras.js';
 import {podeSalvarSozinho,rascunhoAposSalvar,ESPERA_SALVAMENTO_AUTOMATICO_MS} from '../src/ficha-salvamento.js';
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
-import {alteracoesFicha,caminhoPlano} from '../src/ficha-historico.js';
+import {alteracoesFicha,caminhoPlano,ROTULO_CODIGO_HISTORICO} from '../src/ficha-historico.js';
 import {resumoSugestoesIA,contagemSugestoesIA} from '../src/documentos-ia-registro.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('USO-C1: salvamento automático só parte com alteração, sem pedido aberto e sem repetir rascunho recusado',()=>{
  const ok={ligado:true,sujo:true,pendente:false,enviando:false,recusado:'',assinatura:'{"a":1}'};
@@ -73,8 +74,8 @@ function cenario(cpf){
   alterados:['requerente.cpf'],defs:[],CONFRONTANTES:[],iaPaths:[],rotuloCaminho:k=>k,SECOES,atualizarQualificacao:q=>q.qualificacao,usuario:{nome:'Teste'},
   setToast:t=>toasts.push(t),aba:'cadastro',observacaoPendente:false,setAba:()=>{},irAoPrimeiroErro:()=>{},setTimeout:()=>{},
   // Integração onda 2: conferências e histórico da ficha (EDI-C5 a C8) e sugestões da IA (IA-C4).
-  errosDigitacaoFicha,alteracoesFicha,caminhoPlano,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
-  documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],confirmacaoDocumentoRepetido:()=>null,ondeCadastro:()=>'',setModal:()=>{},
+  errosDigitacaoFicha,alteracoesFicha,caminhoPlano,ROTULO_CODIGO_HISTORICO,planoSalvo:{},planoAtual:{},escolhasCadastro:{current:{}},setConflitosCadastro:()=>{},
+  documentoConfirmado:{current:''},conferindoDocumento:{current:false},procurarDocumentoRepetido:async()=>[],conferindoCodigo:{current:false},procurarCodigoRepetido:()=>null,mensagemCodigoRepetido:()=>'',confirmacaoDocumentoRepetido:()=>null,ondeCadastro:()=>'',setModal:()=>{},
   iaSugestoes:{current:{}},resumoSugestoesIA,contagemSugestoesIA,getPath:(o,k)=>k.split('.').reduce((a,x)=>a?.[x],o),
  });
  return {ctx,estados,toasts,gravacoes:()=>gravacoes,p,rodar:arg=>vm.runInContext(`(()=>{${trechoSalvar}return salvar(${arg});})()`,ctx)};

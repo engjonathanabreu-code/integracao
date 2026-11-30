@@ -3,6 +3,9 @@
 
 export const LIMITE_VALOR_HISTORICO = 120;
 export const LIMITE_ALTERACOES_HISTORICO = 60;
+// UI-C7: a tela diz "Código do cliente", mas o rótulo gravado na auditoria continua o
+// de antes, para o Histórico e as buscas por campo juntarem registros antigos e novos.
+export const ROTULO_CODIGO_HISTORICO = 'Código do morador';
 
 const campoOculto = chave => /(^|\.)cpf$/i.test(chave);
 const valorHistorico = v => {

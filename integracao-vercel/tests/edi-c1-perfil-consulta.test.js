@@ -5,6 +5,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {permissoes,setorDoPerfilERP} from '../src/permissoes.js';
 import {projetar} from '../src/dados-compartilhados.js';
 import {fixture,blank,id} from './fixture.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 const ler=caminho=>fs.readFileSync(new URL(caminho,import.meta.url),'utf8');
 // Perfis do ERP e o que valia antes de EDI-C1 (todo perfil ativo editava a ficha).
@@ -46,11 +47,11 @@ test('EDI-C1: consulta mantém o restante do perfil e os outros setores não mud
 });
 
 test('EDI-C1: a ficha decide edição por editarClientes ou pela permissão da seção; leitura não depende dela',()=>{
- const app=ler('../src/App.jsx');
+ const app=lerApp();
  const usos=app.split('\n').filter(l=>l.includes('perm.editarClientes'));
  assert.ok(usos.length>=6);
  // Todo uso é um portão de edição (habilitar campo, enviar, salvar código, estrutura de unidades) ou o aviso de somente leitura.
- for(const l of usos)assert.match(l,/const pode = |const dis = |podeEnviar|podeSecao|permissão para editar o código|podeEstrutura|não altera dados/,l.trim().slice(0,120));
+ for(const l of usos)assert.match(l,/const pode = |const dis = |podeEnviar|podeSecao|permissão para editar o código|podeEstrutura|podeMarcar=|não altera dados/,l.trim().slice(0,120));
  assert.match(app,/Seu perfil consulta o cadastro, mas não altera dados\./);
 });
 

@@ -18,7 +18,7 @@ function buscar(no, predicado) {
   }
   return encontrados;
 }
-const app = fonte('App.jsx'), arquivo = fonte('ArquivoCadastros.jsx');
+const app = fonte('App.jsx'), ficha = fonte('PaginaProcesso.jsx'), arquivo = fonte('ArquivoCadastros.jsx');
 const funcao = (f, nome) => buscar(f.ast, n => n.type === 'FunctionDeclaration' && n.id?.name === nome)[0];
 const variavel = (f, dono, nome) => buscar(funcao(f, dono), n => n.type === 'VariableDeclarator' && n.id?.name === nome)[0]?.init;
 const atributo = (f, dono, elemento, nome, filtro = () => true) => {
@@ -29,21 +29,21 @@ function executar(f, node, ambiente) {
   assert.ok(node, 'Handler real deve existir');
   return Function(...Object.keys(ambiente), `return (${f.texto.slice(node.start, node.end)});`)(...Object.values(ambiente));
 }
-const tab = atributo(app, 'PaginaProcesso', 'button', 'onClick', n => n.attributes.some(a => a.name?.name === 'role' && a.value?.value === 'tab'));
-const painel = atributo(app, 'PaginaProcesso', 'PainelEtapa', 'onAbrirAba');
+const tab = atributo(ficha, 'PaginaProcesso', 'button', 'onClick', n => n.attributes.some(a => a.name?.name === 'role' && a.value?.value === 'tab'));
+const painel = atributo(ficha, 'PaginaProcesso', 'PainelEtapa', 'onAbrirAba');
 
 for (const [nome, node] of [['aba superior', tab], ['painel de requisitos', painel]]) {
   test(`${nome}: aba ativa conserva pendência; cancelamento não desmonta o editor`, () => {
     for (const mesmaAba of [true, false]) {
       const chamadas = [];
-      const handler = executar(app, node, { aba: 'documentos', id: mesmaAba ? 'documentos' : 'cadastro', observacaoPendente: true,
+      const handler = executar(ficha, node, { aba: 'documentos', id: mesmaAba ? 'documentos' : 'cadastro', observacaoPendente: true,
         window: { confirm: () => { chamadas.push('confirmar'); return false; } },
         setObservacaoPendente: v => chamadas.push(['pendente', v]), setAba: v => chamadas.push(['aba', v]) });
       handler(mesmaAba ? 'documentos' : 'cadastro');
       assert.deepEqual(chamadas, mesmaAba ? [] : ['confirmar']);
     }
     const chamadas = [];
-    executar(app, node, { aba: 'documentos', id: 'cadastro', observacaoPendente: true, window: { confirm: () => true },
+    executar(ficha, node, { aba: 'documentos', id: 'cadastro', observacaoPendente: true, window: { confirm: () => true },
       setObservacaoPendente: v => chamadas.push(['pendente', v]), setAba: v => chamadas.push(['aba', v]) })('cadastro');
     assert.deepEqual(chamadas, [['pendente', false], ['aba', 'cadastro']]);
   });
@@ -52,7 +52,7 @@ for (const [nome, node] of [['aba superior', tab], ['painel de requisitos', pain
 test('aplicar sugestões não altera cadastro nem abandona observação ao cancelar', () => {
   const chamadas = [];
   const mutacao = nome => () => chamadas.push(nome);
-  executar(app, variavel(app, 'PaginaProcesso', 'aplicarIA'), { observacaoPendente: true, tentativaCadastro: {current:null},
+  executar(ficha, variavel(ficha, 'PaginaProcesso', 'aplicarIA'), { observacaoPendente: true, tentativaCadastro: {current:null},
     window: { confirm: () => false }, setObservacaoPendente: mutacao('pendência'), setRascunho: mutacao('cadastro'),
     setIaPaths: mutacao('realce'), mutar: mutacao('auditoria'), setAba: mutacao('aba'), setToast: mutacao('aviso') })([]);
   assert.deepEqual(chamadas, []);

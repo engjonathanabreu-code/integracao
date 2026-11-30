@@ -26,7 +26,7 @@ export default function QualificacoesNucleo({ nucleoId, carregarPagina, resolver
     Promise.resolve().then(() => loader.current({ nucleoId, busca: consulta, offset: pagina * TAMANHO_PAGINA, limit: TAMANHO_PAGINA }))
       .then(r => {
         if (id !== request.current) return;
-        if (!Array.isArray(r?.items) || !Number.isInteger(r.total)) throw new Error('Não foi possível carregar os moradores do núcleo.');
+        if (!Array.isArray(r?.items) || !Number.isInteger(r.total)) throw new Error('Não foi possível carregar os clientes do núcleo.');
         if (pagina && pagina * TAMANHO_PAGINA >= r.total) { setPagina(0); return; }
         setEstado({ ...r, carregando: false, erro: '' });
       }).catch(e => { if (id === request.current) setEstado(x => ({ ...x, items: [], carregando: false, erro: e.message })); });
@@ -44,16 +44,16 @@ export default function QualificacoesNucleo({ nucleoId, carregarPagina, resolver
         itens = r.items;
       } else {
         itens = await carregarTodasQualificacoes(loader.current, { nucleoId, ...(alvo === 'selecionados' ? { ids: [...selecionados] } : { busca: consulta }) });
-        if (alvo === 'selecionados' && (itens.length !== selecionados.size || itens.some(p => !selecionados.has(p.id)))) throw new Error('Um dos moradores selecionados não está mais disponível. Atualize a lista.');
+        if (alvo === 'selecionados' && (itens.length !== selecionados.size || itens.some(p => !selecionados.has(p.id)))) throw new Error('Um dos clientes selecionados não está mais disponível. Atualize a lista.');
       }
-      if (!itens.length) throw new Error('Nenhum morador selecionado.');
+      if (!itens.length) throw new Error('Nenhum cliente selecionado.');
       const texto = alvo === 'um' ? textoLimpoQualificacao(resolverQualificacao(itens[0]).texto) : prepararQualificacoesCopia(itens, resolverQualificacao);
       await navigator.clipboard.writeText(texto);
       setAviso(`${itens.length === 1 ? 'Qualificação copiada' : `${itens.length} qualificações copiadas`}.`);
     } catch (e) { setAviso(e.message || 'Não foi possível copiar. Tente novamente.'); }
     finally { setCopiando(false); }
   };
-  return <section aria-label="Qualificações dos moradores" className="card" style={{ padding: 18 }}>
+  return <section aria-label="Qualificações dos clientes" className="card" style={{ padding: 18 }}>
     <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 12 }}>
       <div><h3 style={{ margin: 0, color: 'var(--titulo)' }}>Qualificações</h3><p className="ajuda">Consulte e copie os textos dos cadastros vinculados a este núcleo.</p></div>
       <button type="button" className="btn btn-sm" onClick={() => setAtualizacao(x => x + 1)} disabled={estado.carregando}><RefreshCw size={14} />Atualizar</button>
@@ -67,7 +67,7 @@ export default function QualificacoesNucleo({ nucleoId, carregarPagina, resolver
     {aviso && <p role="status" className="ajuda">{aviso}</p>}
     {estado.erro && <p role="alert" className="msg-erro">{estado.erro}</p>}
     {estado.carregando ? <p role="status">Carregando qualificações…</p> : <>
-      {!estado.items.length && !estado.erro && <p className="ajuda">Nenhum morador encontrado.</p>}
+      {!estado.items.length && !estado.erro && <p className="ajuda">Nenhum cliente encontrado.</p>}
       {estado.items.map(p => {
         const q = resolverQualificacao(p);
         const unidades = identificarUnidades?.(p) || (p.unidades || []).map(u => u.loteQuadra || u.id).filter(Boolean).join(', ');
@@ -82,7 +82,7 @@ export default function QualificacoesNucleo({ nucleoId, carregarPagina, resolver
           {q.desatualizada && <p className="ajuda"><AlertTriangle size={14} style={{ display: 'inline' }} /> O cadastro mudou após a edição manual deste texto. Confira no cadastro de origem.</p>}
         </article>;
       })}
-      {estado.total > TAMANHO_PAGINA && <nav aria-label="Páginas de qualificações" className="flex flex-wrap items-center justify-between gap-2"><button className="btn btn-sm" disabled={!pagina} onClick={() => setPagina(x => x - 1)}>Anterior</button><span className="ajuda">Página {pagina + 1} de {Math.ceil(estado.total / TAMANHO_PAGINA)} · {estado.total} moradores</span><button className="btn btn-sm" disabled={(pagina + 1) * TAMANHO_PAGINA >= estado.total} onClick={() => setPagina(x => x + 1)}>Próxima</button></nav>}
+      {estado.total > TAMANHO_PAGINA && <nav aria-label="Páginas de qualificações" className="flex flex-wrap items-center justify-between gap-2"><button className="btn btn-sm" disabled={!pagina} onClick={() => setPagina(x => x - 1)}>Anterior</button><span className="ajuda">Página {pagina + 1} de {Math.ceil(estado.total / TAMANHO_PAGINA)} · {estado.total} clientes</span><button className="btn btn-sm" disabled={(pagina + 1) * TAMANHO_PAGINA >= estado.total} onClick={() => setPagina(x => x + 1)}>Próxima</button></nav>}
     </>}
   </section>;
 }

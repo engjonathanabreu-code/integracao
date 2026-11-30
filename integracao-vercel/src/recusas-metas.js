@@ -42,9 +42,13 @@ export function recusasPorUsuario(metas, usuarios = SEM_USUARIOS) {
   return mapa;
 }
 
+// USO-M3 (decisão do dono): qualquer pessoa ativa da Diretoria aprova qualquer meta
+// aguardando aprovação; um contrato específico não tira isso dela. Fora da Diretoria,
+// só quem recebeu a aprovação no contrato. É a regra do botão Aprovar, da fila
+// "Aguardando minha aprovação", do lote e de quem recebe o pedido de conclusão.
+export const aprovaConclusaoMetas = u => !!u && u.ativo !== false && (u.setor === 'diretoria' || acaoPermitida(u, 'metas', 'aprovar', false));
 // One rule for the Concluir button and for the request itself: a responsible
 // person (by id or ERP reference, as responsavelMeta) who does not approve goals.
-export const aprovaConclusaoMetas = u => acaoPermitida(u, 'metas', 'aprovar', u?.setor === 'diretoria');
 const podeSolicitar = (meta, u) => !!u && u.setor !== 'diretoria' && !aprovaConclusaoMetas(u) && responsavelMeta(meta, u);
 export const podeSolicitarConclusaoMeta = (meta, u) => podeSolicitar(meta, u) && !['Concluído', 'Cancelado', 'Aguardando aprovação'].includes(meta.status);
 

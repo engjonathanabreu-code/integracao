@@ -10,7 +10,7 @@ export const CAMPOS_TERMO = Object.freeze({
   'conjuge.nome': 'Nome do cônjuge beneficiário, quando aplicável',
   'conjuge.documento': 'CPF do cônjuge beneficiário, quando aplicável',
   qualificacao: 'Qualificação completa para o compromisso',
-  codigo: 'Código do morador',
+  codigo: 'Código do cliente',
   'unidade.codigo': 'Código da unidade selecionada',
   'unidade.area': 'Área da unidade selecionada',
   'unidade.loteQuadra': 'Lote e quadra da unidade selecionada',
@@ -57,7 +57,9 @@ export function validarModeloTermo(modelo) {
 export function preencherTermoMunicipal(modelo, dados) {
   const validacao = validarModeloTermo(modelo);
   if (validacao.erros.length) throw new Error(validacao.erros.join(' '));
-  const faltas = [...new Set(modelo.obrigatorios.filter(c => {
+  // BD-C5: {{qualificacao}} no texto é sempre obrigatória (igual ao servidor).
+  const obrigatorios = validacao.campos.includes('qualificacao') ? [...modelo.obrigatorios, 'qualificacao'] : modelo.obrigatorios;
+  const faltas = [...new Set(obrigatorios.filter(c => {
     const valor = Object.hasOwn(dados || {}, c) ? dados[c] : null;
     return valor === null || valor === undefined || !String(valor).trim() || (c === 'qualificacao' && /\[[^\]]+\]|_{4,}/.test(String(valor)));
   }))];
@@ -76,7 +78,7 @@ export function modelosDoMunicipio(modelos, municipioId) {
 
 export function validarContextoTermo({ modelo, processo, unidade, municipio, nucleo }) {
   if (!modelo || !processo || !municipio || modelo.municipioId !== municipio.id || processo.municipioId !== municipio.id) throw new Error('O modelo e o cadastro precisam pertencer ao mesmo município.');
-  if (!unidade?.id || !(processo.unidades || []).some(u => u.id === unidade.id)) throw new Error('Selecione uma unidade vinculada a este morador.');
+  if (!unidade?.id || !(processo.unidades || []).some(u => u.id === unidade.id)) throw new Error('Selecione uma unidade vinculada a este cliente.');
   if (!nucleo || nucleo.id !== processo.nucleoId || nucleo.municipioId !== municipio.id) throw new Error('O núcleo não corresponde ao cadastro selecionado.');
   return true;
 }

@@ -16,6 +16,7 @@ const pontoFixture=new URLSearchParams(location.search).has('ponto')?instalarPon
 // Development-only harness. Never included in the production entry point.
 import {resumirMoradores} from '../src/resumo-moradores.js';
 import {compactarResumo} from '../src/resumo-transporte.js';
+import {agruparResumoMoradores} from '../src/resumo-detalhes-clientes.js';
 import {fixture,id} from './fixture.js';
 import {instalarCRMFixture} from './crm-browser-fixture.js';
 const base=fixture();window.baseFixture=base;base.meta_arquivos=[];base.erp_exclusoes_chat=[];base.documentos=[];
@@ -110,7 +111,7 @@ window.fetch=async(input,options={})=>{
     const manifesto=Object.fromEntries(Object.entries(registros).map(([k,v])=>[k,JSON.stringify(v)])),conhecidos=JSON.parse(options.body).conhecidos||{};
     return json({manifesto,alterados:Object.fromEntries(Object.entries(registros).filter(([k])=>conhecidos[k]!==manifesto[k]))});
   }
-  if(url.pathname==='/api/resumo-moradores'){const {contexto}=JSON.parse(options.body);return json({resumo:compactarResumo(resumirMoradores({clientes:base.fin_receb_clientes,complementos:base.integracao_moradores},contexto))});}
+  if(url.pathname==='/api/resumo-moradores'){const {contexto,agrupado}=JSON.parse(options.body);const moradores=resumirMoradores({clientes:base.fin_receb_clientes,complementos:base.integracao_moradores},contexto);window.resumosServidor=(window.resumosServidor||0)+1;return json(agrupado===true?{grupos:agruparResumoMoradores(moradores)}:{resumo:compactarResumo(moradores)});}
   if(url.pathname==='/api/ler-matricula'&&new URLSearchParams(location.search).has('leitor'))return json({arquivo:'matricula-ficticia.pdf',hash:'fixture-sha256',modelo:'Leitor de teste',analisadoEm:new Date().toISOString(),dados:{matricula:{numero:'12345',cartorio:'Cartório de teste',comarca:'Município teste'},proprietario:{nome:'Proprietário fictício'},imovel:{area_registral:200,unidade_area:'m2',descricao:'Imóvel fictício para conferência'},historico_registro:[{ato:'R.1',tipo:'Usucapião',para:'Proprietário fictício',data:'01/02/2020',descricao:'Registro fictício de usucapião.'}],evidencias:[{campo:'numero',trecho:'Matrícula 12345',pagina:1}],alertas:['Dados fictícios: conferir antes de salvar.']}});
   if(url.origin===location.origin || url.protocol==='data:')return original(input,options);
   // Fail closed: the fixture cannot send any request to a real external API.
@@ -167,6 +168,8 @@ window.fetch=async(input,options={})=>{
     for(const k of ['referencia_id','registro_id','colecao','municipio_id','remessa_id','cliente_id']) { const filtro=url.searchParams.get(k);if(filtro?.startsWith('eq.'))rows=rows.filter(r=>r[k]===filtro.slice(3));if(filtro?.startsWith('in.('))rows=rows.filter(r=>filtro.slice(4,-1).split(',').includes(r[k])); }
     // C3 record-scope reads: `col=in.(a,"b,c")` on any column (PostgREST quoting).
     for(const [k,filtro] of url.searchParams) if(!['referencia_id','registro_id','colecao','municipio_id','remessa_id','cliente_id'].includes(k)&&filtro.startsWith('in.(')){const valores=filtro.slice(4,-1).match(/"(?:[^"\\]|\\.)*"|[^,]+/g)?.map(v=>v.startsWith('"')?v.slice(1,-1).replace(/\\(.)/g,'$1'):v)||[];rows=rows.filter(r=>valores.includes(String(r[k])));}
+    // USO-M4: `col=ilike.*texto*` (PostgREST: * vira %), sem diferenciar maiúsculas.
+    for(const [k,filtro] of url.searchParams) if(filtro.startsWith('ilike.')){const padrao=new RegExp('^'+filtro.slice(6).split('*').map(p=>p.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')+'$','i');rows=rows.filter(r=>padrao.test(String(r[k]??'')));}
     if(table==='integracao_moradores' && url.searchParams.get('select')==='referencia_id,nucleo:dados->>nucleoId')rows=rows.map(e=>({referencia_id:e.referencia_id,nucleo:e.dados?.nucleoId}));
     if(table==='integracao_moradores' && url.searchParams.get('select')==='referencia_id,nucleo_id:dados->>nucleoId')rows=rows.map(e=>({referencia_id:e.referencia_id,nucleo_id:e.dados?.nucleoId}));
     if(table==='integracao_moradores' && url.searchParams.get('select')?.includes('nome:dados')) rows=rows.map(e=>({registro_id:e.registro_id,referencia_id:e.referencia_id,nome:e.dados?.requerente?.nome,tipoPessoa:e.dados?.requerente?.tipoPessoa,municipioId:e.dados?.municipioId,remessaId:e.dados?.remessaId,nucleoId:e.dados?.nucleoId,codigo:e.dados?.codigo,arquivamento:e.dados?.extras?.arquivamento}));

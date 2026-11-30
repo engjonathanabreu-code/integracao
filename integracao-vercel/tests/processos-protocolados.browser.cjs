@@ -27,7 +27,7 @@ const assert=require('node:assert/strict');
    await page.getByLabel('Autorizar atendimento por IA neste núcleo',{exact:true}).waitFor();
    assert.equal(await page.getByLabel('Autorizar atendimento por IA neste núcleo',{exact:true}).isChecked(),false);
    await page.getByRole('button',{name:'Novo andamento',exact:true}).click();
-   await page.getByLabel('O que contar ao morador',{exact:true}).fill('As notificações estão em preparação na prefeitura.');
+   await page.getByLabel('O que contar ao cliente',{exact:true}).fill('As notificações estão em preparação na prefeitura.');
    await page.getByLabel('Observação interna',{exact:true}).last().fill('Observação reservada da equipe para o histórico.');
    assert.equal(await page.getByLabel('Disponibilizar andamento ao agente IA do Chatwoot',{exact:true}).isChecked(),true);
    await page.getByRole('button',{name:'Registrar andamento',exact:true}).click();

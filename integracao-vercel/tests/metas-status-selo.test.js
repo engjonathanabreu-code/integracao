@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { seloStatusMeta } from '../src/metas-organizacao.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('cada status de meta tem selo com nome escrito e cor própria', () => {
   const selos = ['Em andamento', 'Aguardando aprovação', 'Concluído', 'Cancelado'].map(s => seloStatusMeta(s));
@@ -37,7 +38,7 @@ test('meta encerrada nunca aparece como atrasada e status desconhecido mostra o 
 
 test('cartão de meta escreve o nome do status vindo da regra única', () => {
   const fonte = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const cartao = fonte.slice(fonte.indexOf('function CartaoMeta('), fonte.indexOf('function PaginaMetas('));
+  const cartao = declaracoes('App.jsx','CartaoMeta');
   assert.match(cartao, /seloStatusMeta\(m\.status, !!atrasada\)/);
   assert.match(cartao, /className="selo-status-meta"[^>]*>\{sinal\.titulo\}/);
 });

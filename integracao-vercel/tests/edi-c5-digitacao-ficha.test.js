@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {errosDigitacaoFicha,telefoneValido,emailValido,nascimentoValido} from '../src/ficha-validacao.js';
 import {avisoErrosCadastro} from '../src/interface-regras.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const ficha=fonte.slice(fonte.indexOf('function PaginaProcesso('),fonte.indexOf('function PaginaNucleo('));
-const bloco=fonte.slice(fonte.indexOf('function BlocoPessoa('),fonte.indexOf('function BlocoEndereco('));
+const ficha=declaracoes('PaginaProcesso.jsx','PaginaProcesso');
+const cadastro=readFileSync(new URL('../src/AbaCadastro.jsx',import.meta.url),'utf8');
+const bloco=cadastro.slice(cadastro.indexOf('function BlocoPessoa('),cadastro.indexOf('function BlocoEndereco('));
 const HOJE='2026-11-29';
 const pessoa=(x={})=>({nome:'',telefone:'',email:'',nascimento:'',...x});
 const fichaBase=()=>({requerente:pessoa({nome:'Maria'}),conjuge:pessoa(),corequerentes:[{id:'cr1',pessoa:pessoa({nome:'João'}),conjuge:pessoa()}],ocupantes:[{id:'oc1',pessoa:pessoa({nome:'Lia'})}]});

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { validarAnaliseTeorDevolutiva, validarConferenciaDevolutiva, prontoParaReenviarDevolutiva, erroRespostaDevolutivaIA, ERRO_FORMATO_DEVOLUTIVA_IA, MAX_ITENS_DEVOLUTIVA_IA } from '../src/devolutivas-ia-validacao.js';
 
 // Respostas simuladas: nenhum teste chama a IA nem a rede.
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 const formato = /formato inválido/;
 const exigencias = [{ id: 'iv1', categoria: 'areas', descricao: 'Corrigir a área do lote fictício' }, { id: 'iv2', categoria: 'lei', descricao: 'Citar a lei municipal fictícia' }];
 const conferencia = (extra = {}) => ({ resumo: 'Tudo conferido', pronto: true, itens: [{ refItemId: 'iv1', status: 'corrigido', observacao: 'ok' }, { refItemId: 'iv2', status: 'corrigido' }], pendencias: [], naoIdentificado: [], ...extra });
@@ -71,6 +71,7 @@ test('IA-M3/IA-M1: a tela só usa respostas da IA de devolutiva depois do valida
 });
 
 import { etapa1ConferidaDevolutiva, editarItensEtapa1Devolutiva, conferirEtapa1Devolutiva, ERRO_ITEM_DEVOLUTIVA_VAZIO } from '../src/devolutivas-ia-validacao.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 test('IA-M4: corrigir a lista desfaz a conferência; conferir exige descrição e registra quem conferiu', () => {
   const e1 = { resumo: 'r', itens: [{ id: 'a', categoria: 'lei', descricao: 'Ajustar a lei', statusEsperado: '' }] };
   assert.equal(etapa1ConferidaDevolutiva(e1), false);

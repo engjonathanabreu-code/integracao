@@ -9,11 +9,12 @@ import {textoAcertoDistrato} from '../src/distrato.js';
 import {ENTRADA_PARCELADA,descreverEntradaParcelada} from '../src/condicoes-venda.js';
 
 // Trecho real do App.jsx: o extenso usado no contrato à vista e no distrato.
+import {declaracoes,lerApp} from './helpers/fonte-src.mjs';
 const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const ctx={parseNum,numeroDinheiro,reaisPorExtenso,textoPagamentoCondicoes,ENTRADA_PARCELADA,descreverEntradaParcelada,textoAcertoDistrato,dataBR:v=>v.split('-').reverse().join('/')};
 vm.createContext(ctx);
 const trecho=ini=>fonte.slice(fonte.indexOf(ini),fonte.indexOf('\n}',fonte.indexOf(ini))+2);
-vm.runInContext(fonte.slice(fonte.indexOf('const reais = (v'),fonte.indexOf('function resumoCondicoes('))+trecho('function textoPagamento(')+trecho('function textoDevolucao(')
+vm.runInContext(fonte.slice(fonte.indexOf('const reais = (v'),fonte.indexOf('function resumoCondicoes('))+declaracoes('AbaComercialCliente.jsx','porExtensoReais')+'\n'+trecho('function textoPagamento(')+declaracoes('AbaComercialCliente.jsx','textoDevolucao')
  +';this.extenso=porExtensoReais;this.pagamento=textoPagamento;this.devolucao=textoDevolucao;',ctx);
 
 const casos=[

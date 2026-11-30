@@ -4,7 +4,7 @@ import PainelTrabalhoPessoal from '../src/PainelTrabalhoPessoal.jsx';
 import '../src/agente-pessoal-teste.css';
 import {diaTrabalho} from '../src/trabalho-pessoal.js';
 import '../src/index.css';
-import appSource from '../src/App.jsx?raw';
+import appSource from '../src/estilos-app.js?raw';
 import uiGuide from '../src/ui-guide.css?raw';
 // Só CSS: importar o App executável carregaria armazenamento/integrações.
 const css=appSource.match(/const CSS = `([\s\S]*?)`;/)?.[1];

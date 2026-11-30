@@ -10,7 +10,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const asse
   await p.getByRole('heading',{name:/Município teste/}).waitFor().catch(async e=>{console.log(await p.locator('body').innerText());throw e;});
   assert.equal(await p.getByText('Esta tela não abriu',{exact:true}).count(),0);
   await p.getByText('Município teste 01',{exact:true}).click();
-  await p.getByText('Todos os moradores',{exact:true}).click().catch(async e=>{console.log(await p.locator('body').innerText());throw e;});
+  await p.getByText('Todos os clientes',{exact:true}).click().catch(async e=>{console.log(await p.locator('body').innerText());throw e;});
   await p.getByText('Morador sem código',{exact:true}).waitFor();
   assert.equal(await p.getByText('Esta tela não abriu',{exact:true}).count(),0);
   if(tipo==='Comercial')await p.screenshot({path:'/private/tmp/clientes-incompletos-municipio.png'});

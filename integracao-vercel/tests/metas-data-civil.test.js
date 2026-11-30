@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {diaCivilEvento} from '../src/calendario-ocorrencias.js';
+import {declaracoes} from './helpers/fonte-src.mjs';
 
 test('atraso usa o dia civil operacional perto de 21h e na virada de dia, mês ou ano',()=>{
  const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- const trecho=fonte.slice(fonte.indexOf('function PaginaMetas('),fonte.indexOf('function AbaMetasNucleo('));
+ const trecho=declaracoes('PaginaMetas.jsx','PaginaMetas');
  const hoje=trecho.match(/const hoje = ([^;]+);/)[1];
  const atrasadas=trecho.match(/const atrasadas = ([^;]+);/)[1];
  const avaliar=new Function('Date','diaCivilEvento','ativas',`const hoje=${hoje}; return (${atrasadas}).length`);

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { anotarSugestoesIA, resumoSugestoesIA, contagemSugestoesIA, mascararDocumento } from '../src/documentos-ia-registro.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 // Valores fictícios, só para teste.
 test('IA-C4: cada campo sugerido guarda anterior, sugerido e aceito, com o resultado', () => {
   let r = anotarSugestoesIA({}, [

@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {diaCivilEvento} from '../src/calendario-ocorrencias.js';
 
 // COD-M3: depois das 21h (horário de Brasília) o toISOString já é o dia seguinte.
-const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+import {lerApp} from './helpers/fonte-src.mjs';
+const fonte=lerApp();
 const trecho=(ini,fim)=>{const a=fonte.indexOf(ini);assert.ok(a>0,ini);return fonte.slice(a,fonte.indexOf(fim,a+ini.length));};
 class Noite extends Date { constructor(...a){super(...(a.length?a:['2026-11-17T22:30:00-03:00']));} }
 

@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { criarCacheAnaliseDevolutiva, chaveAnaliseDevolutiva, AVISO_ANALISE_REAPROVEITADA } from '../src/devolutivas-ia-cache.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 // A IA é sempre simulada: nenhum teste chama a IA nem a rede.
 const arq = (texto, type = 'application/pdf') => new File([texto], 'devolutiva-ficticia.pdf', { type });
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 
 test('IA-M9: conferir de novo com o mesmo material reaproveita o resultado sem chamar a IA', async () => {
   const cache = criarCacheAnaliseDevolutiva();

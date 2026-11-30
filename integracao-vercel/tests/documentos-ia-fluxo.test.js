@@ -6,7 +6,7 @@ import { criarSessaoDocumentosIA, regrasDocumentoCliente } from '../src/document
 import { selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes } from '../src/documentos-ia-plausibilidade.js';
 
 // Executa os handlers reais da aba com hooks mínimos. Não renderiza JSX nem usa clientes reais.
-const source = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../src/AbaDocumentos.jsx', import.meta.url), 'utf8');
 const inicio = source.indexOf('function AbaDocumentos(');
 const handlers = source.slice(inicio, source.indexOf('  const validar =', inicio))
   + 'return { analisar, analisarLote, escolher, descartarArquivo, tirarDaLista, estado, arquivos, resultado, erro, lote }; }';

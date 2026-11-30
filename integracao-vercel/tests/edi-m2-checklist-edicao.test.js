@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {mesclarChecklistEditado} from '../src/metas-checklist.js';
 import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {fixture,blank,id} from './fixture.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
 const form=lista=>lista.map(c=>({id:c.id,titulo:c.titulo,concluido:!!c.concluido}));
 const aberto=[{id:'a',titulo:'Primeiro',concluido:false},{id:'b',titulo:'Segundo',concluido:false},{id:'c',titulo:'Terceiro',concluido:true,concluido_por:'Colega',concluido_em:'2026-11-20T12:00:00.000Z'}];
@@ -57,7 +58,7 @@ test('EDI-M2: a fila recebe só a alteração do item editado (formato das opera
 });
 
 test('EDI-M2: o formulário da meta usa a mescla e não regrava a lista inteira',()=>{
- const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const app=lerApp();
  assert.match(app,/mesclarChecklistEditado\(antesChecklist, fi\.checklistItens, itens/);
- assert.doesNotMatch(app,/q\.checklist = itens\.map\(/);
+ assert.doesNotMatch(lerApp(),/q\.checklist = itens\.map\(/);
 });

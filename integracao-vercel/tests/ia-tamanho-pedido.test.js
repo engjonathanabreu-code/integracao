@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { LIMITE_PEDIDO_IA, LIMITE_ARQUIVOS_PEDIDO_IA, tamanhoBase64, faixaArquivosIA, avisoTamanhoArquivosIA, conferirTamanhoPedidoIA } from '../src/ia-tamanho-pedido.js';
+import {lerApp} from './helpers/fonte-src.mjs';
 
-const fonte = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const fonte = lerApp();
 const rota = fs.readFileSync(new URL('../api/ia.js', import.meta.url), 'utf8');
 const MB = 1048576, MAX_ENVIO = 3.4 * MB, nativos = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const pdf = mb => ({ size: Math.round(mb * MB), type: 'application/pdf' });
