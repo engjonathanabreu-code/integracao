@@ -9,16 +9,19 @@ export const STATUS_CRM = [...ETAPAS_CRM, 'Perdido'];
 const STATUS_ANTIGOS = new Map([['novo', 'Cliente novo'], ['contato feito', 'Cliente novo'], ['proposta enviada', 'Negociação']]);
 // Status atual de um texto já gravado: aceita caixa e acento diferentes e os status antigos. '' quando não reconhece.
 export const statusAtualCRM = v => { const n = normalizarCRM(v); return STATUS_CRM.find(s => normalizarCRM(s) === n) || STATUS_ANTIGOS.get(n) || ''; };
-// "Status do cliente" na ficha. atual = valor no formulário; salvo = valor já gravado.
+export const MOTIVO_STATUS_SEM_CRM = 'Só quem tem acesso ao CRM (Comercial e Diretoria) altera o status do cliente.';
+// "Status do cliente" na ficha. atual = valor no formulário; salvo = valor já gravado; crm = quem edita tem acesso ao CRM.
 // - Só os cinco status são selecionáveis. Um valor antigo já gravado aparece como rótulo, não selecionável.
 // - semVazio: a ficha não sabe se o cliente tem cartão (o cartão só é lido no CRM, e cada comercial só lê os seus),
 //   então "Não definido" deixa de ser oferecido assim que há status gravado. O cartão recusaria o vazio e a ficha inteira ficaria sem gravar.
-export function statusDaFicha({ atual, salvo = '' } = {}) {
+// - Sem acesso ao CRM o banco recusa o espelho no cartão: o campo fica desabilitado, com o motivo.
+export function statusDaFicha({ atual, salvo = '', crm = true } = {}) {
   const valor = String(atual ?? ''), antigo = valor.trim() && !STATUS_CRM.includes(valor) ? valor : '', equivalente = statusAtualCRM(antigo);
   return {
     opcoes: [...STATUS_CRM.map(s => ({ v: s, t: s })), ...(antigo ? [{ v: antigo, t: `${antigo} (status antigo)`, dis: true }] : [])],
     semVazio: String(salvo ?? '').trim() !== '',
-    ajuda: !antigo ? '' : equivalente ? `Status antigo. Hoje equivale a "${equivalente}".` : 'Status antigo, fora da lista do CRM. Escolha um status atual.',
+    bloqueado: !crm,
+    ajuda: !crm ? MOTIVO_STATUS_SEM_CRM : !antigo ? '' : equivalente ? `Status antigo. Hoje equivale a "${equivalente}".` : 'Status antigo, fora da lista do CRM. Escolha um status atual.',
   };
 }
 // Conferência do Salvar: o status digitado nesta edição precisa ser um dos cinco. principal = requerente da ficha,

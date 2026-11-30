@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
-import {STATUS_CRM,statusDaFicha,erroStatusFicha} from '../src/crm-regras.js';
+import {STATUS_CRM,statusDaFicha,erroStatusFicha,acessoCRM,MOTIVO_STATUS_SEM_CRM} from '../src/crm-regras.js';
 import {errosDigitacaoFicha} from '../src/ficha-validacao.js';
 
 const ACEITOS=['Cliente novo','Negociação','Contrato','Cliente ativo','Perdido'];
@@ -43,6 +43,21 @@ test('"Não definido" deixa de ser oferecido quando a ficha já tem status grava
  for(const salvo of [...ACEITOS,...ANTIGOS])assert.equal(statusDaFicha({atual:salvo,salvo}).semVazio,true,salvo);
 });
 
+test('sem acesso ao CRM o campo fica bloqueado e mostra o motivo', () => {
+ const o=statusDaFicha({atual:'Cliente novo',salvo:'Cliente novo',crm:false});
+ assert.equal(o.bloqueado,true);assert.equal(o.ajuda,MOTIVO_STATUS_SEM_CRM);assert.match(o.ajuda,/acesso ao CRM/);
+ assert.deepEqual(selecionaveis(statusDaFicha({atual:'Novo',salvo:'Novo',crm:false})),ACEITOS);
+ assert.equal(statusDaFicha({atual:'Cliente novo',salvo:'Cliente novo'}).bloqueado,false,'sem informar o acesso, o campo segue como antes');
+ // Mesmo critério do banco (integracao_crm_privado.permite('crm')): Administrador, diretores e Comercial, ativos.
+ for(const tipo of ['Administrador','Diretor Técnico','Diretor de Projetos','Comercial'])assert.equal(acessoCRM({tipoERP:tipo,ativo:true}).comercial,true,tipo);
+ for(const tipo of ['Topografia','Projetos','Pós-protocolo','Jurídico','Financeiro','Atendimentos',''])assert.equal(acessoCRM({tipoERP:tipo,ativo:true}).comercial,false,tipo);
+ assert.equal(acessoCRM({tipoERP:'Comercial',ativo:false}).comercial,false);
+ assert.match(fonte('PaginaProcesso.jsx'),/<AbaCadastro [^\n]*podeStatusCRM=\{acessoCRM\(usuario\)\.comercial\}/);
+ const cadastro=fonte('AbaCadastro.jsx');
+ assert.match(cadastro,/const crm = \{ pode: podeStatusCRM, salvo: p\.requerente\?\.statusCRM \};/);
+ assert.match(cadastro,/statusDaFicha\(\{[^\n]*crm: crm\?\.pode !== false \}\);\n\s+return <Campo [^\n]*dis=\{dis \|\| s\.bloqueado\} ajuda=\{\(dis \? "" : s\.ajuda\) \|\| ajuda\}/);
+});
+
 test('o Salvar recusa status fora dos cinco digitado nesta edição e mantém o que já estava gravado', () => {
  assert.equal(erroStatusFicha('Cliente Ativo','Cliente Ativo'),'','valor antigo intocado não impede salvar outra alteração');
  for(const s of ACEITOS)assert.equal(erroStatusFicha(s,'Proposta enviada'),'',s);
@@ -66,9 +81,9 @@ test('a ficha usa a lista única; nenhum status antigo é oferecido no código',
  assert.doesNotMatch(cadastro,/const STATUS_CRM\b|ETAPAS_CRM/,'a ficha não monta lista própria');
  assert.equal(cadastro.match(/rot="Status do cliente"/g).length,1,'um único campo de status, dentro de CampoStatusCRM');
  assert.equal(cadastro.match(/papel === "requerente" && <CampoStatusCRM form=\{form\} path=\{P\("statusCRM"\)\} dis=\{dis\} crm=\{crm\}/g).length,2,'pessoa física e jurídica');
- assert.match(cadastro,/function CampoStatusCRM\([^\n]+\n\s+const s = statusDaFicha\(\{ atual: getPath\(form\.rascunho, path\), salvo: path === "requerente\.statusCRM" \? crm\?\.salvo : "" \}\);\n\s+return <Campo [^\n]*opcoes=\{s\.opcoes\}[^\n]*semVazio=\{s\.semVazio\}/);
+ assert.match(cadastro,/function CampoStatusCRM\([^\n]+\n\s+const s = statusDaFicha\(\{ atual: getPath\(form\.rascunho, path\), salvo: path === "requerente\.statusCRM" \? crm\?\.salvo : ""[^\n]*\}\);\n\s+return <Campo [^\n]*opcoes=\{s\.opcoes\}[^\n]*semVazio=\{s\.semVazio\}/);
  assert.match(cadastro,/<option value="" disabled=\{semVazio\}>/);assert.match(cadastro,/<option key=\{o\.v\} value=\{o\.v\} disabled=\{o\.dis\}>/);
- assert.match(cadastro,/const crm = \{ salvo: p\.requerente\?\.statusCRM \};/);
+ assert.match(cadastro,/const crm = \{[^\n]*salvo: p\.requerente\?\.statusCRM \};/);
  // Os textos antigos só existem, em minúsculas, no mapeamento de crm-regras.js (para ler o que já está gravado).
  // "Novo" fica fora desta busca por ser palavra comum em rótulos de botão.
  const antigos=/["'`](Contato feito|Proposta enviada|Cliente Ativo)["'`]/;

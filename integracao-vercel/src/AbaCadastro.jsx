@@ -47,10 +47,10 @@ function Campo({ form, rot, path, span = 1, dis, opcoes, tipo = "text", fmt, err
 }
 
 // PEND-01: o status do requerente da ficha é espelhado no cartão do CRM, que só aceita os cinco status de STATUS_CRM.
-// crm = { salvo: status já gravado do requerente da ficha }.
+// crm = { pode: quem edita tem acesso ao CRM, salvo: status já gravado do requerente da ficha }.
 function CampoStatusCRM({ form, path, dis, crm, ajuda }) {
-  const s = statusDaFicha({ atual: getPath(form.rascunho, path), salvo: path === "requerente.statusCRM" ? crm?.salvo : "" });
-  return <Campo form={form} rot="Status do cliente" path={path} opcoes={s.opcoes} vazio="Não definido" semVazio={s.semVazio} dis={dis} ajuda={(dis ? "" : s.ajuda) || ajuda} />;
+  const s = statusDaFicha({ atual: getPath(form.rascunho, path), salvo: path === "requerente.statusCRM" ? crm?.salvo : "", crm: crm?.pode !== false });
+  return <Campo form={form} rot="Status do cliente" path={path} opcoes={s.opcoes} vazio="Não definido" semVazio={s.semVazio} dis={dis || s.bloqueado} ajuda={(dis ? "" : s.ajuda) || ajuda} />;
 }
 
 function CampoCPF({ form, rot, path, dis }) {
@@ -240,7 +240,7 @@ function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }
   );
 }
 
-function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, cancelado }) {
+function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, cancelado, podeStatusCRM = true }) {
   const municipio = municipioDe(db, p.municipioId);
   const remessasMun = db.remessas.filter((r) => r.municipioId === p.municipioId).sort((a, b) => a.numero - b.numero);
   const defs = (db.campos?.lista || []).filter((c) => !campoConfrontante(c.id));
@@ -253,7 +253,7 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
   const mostraConj = !ehPJ(req) && (COM_CONJUGE.includes(req.estadoCivil) || !!rascunho.conjuge.nome);
   const sug = sugerirModalidade(pd, nucleoDraft, db);
   const disCad = !pode("cadastro");
-  const crm = { salvo: p.requerente?.statusCRM };
+  const crm = { pode: podeStatusCRM, salvo: p.requerente?.statusCRM };
   const disImovel = !pode("imovel");
   const copiarEndereco = (de, para) => form.set(para, clone(getPath(rascunho, de) || enderecoVazio()));
   // Quem pode representar uma PJ ou um menor: o requerente principal e os outros requerentes pessoa física

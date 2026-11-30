@@ -16,7 +16,7 @@ import { campoConfrontante, CONFRONTANTES } from './confrontantes.js';
 import { posicaoRolagemAba } from './interface-regras-onda2.js';
 import { avisoErrosCadastro, irAoPrimeiroErro, confirmacaoDescarteCadastro } from './interface-regras.js';
 import { exigeDocumentoCRM } from './crm-edicao.js';
-import { statusAtualCRM } from './crm-regras.js';
+import { acessoCRM, statusAtualCRM } from './crm-regras.js';
 import { contexto, ativo, ehPJ, cnpjValido, cpfValido, so, unidadesDe, ETAPAS, pendencias, TOTAL, requisitosEtapa, preenchido, checklistDoMunicipio, itemRespondido, parseNum, codigoUnidade, MIN_MEMORIAL, letraUnidade } from './requisitos-moradores.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import { errosDigitacaoFicha } from './ficha-validacao.js';
@@ -513,7 +513,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
           {aba === "cadastro" && !sujo && !tentativaCadastro.current && salvoEm && <div className="tag tag-ok" role="status" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", marginBottom: 10 }}><Check size={14} />{textoCadastroSalvo(salvoEm)}</div>}
           {aba === "cadastro" && autoSalvar && <div className="card flex flex-wrap items-center justify-between gap-2" style={{ padding: "10px 14px", marginBottom: 10, background: "var(--soft)" }}><span><strong style={{ color: "var(--titulo)" }}>Continuar preenchendo.</strong> A ficha é salva sozinha alguns segundos depois que você para de digitar.</span><button type="button" className="btn btn-sm" onClick={() => setAutoSalvar(false)}>Salvar só quando eu pedir</button></div>}
           {aba === "cadastro" && autoSalvar && esperaAuto && sujo && <div className="tag tag-pend" role="status" style={{ borderRadius: 10, padding: "9px 12px", whiteSpace: "normal", marginBottom: 10 }}><AlertTriangle size={14} />{esperaAuto}</div>}
-          {aba === "cadastro" && <fieldset disabled={confirmandoCadastro ? !salvandoAuto.current : !!tentativaCadastro.current} style={{border:0,margin:0,padding:0,minWidth:0}}><AbaCadastro p={p} db={db} rascunho={rascunho} setRascunho={setRascunho} iaPaths={iaPaths} faltando={faltandoCadastro} perm={perm} cancelado={cancelado} /></fieldset>}
+          {aba === "cadastro" && <fieldset disabled={confirmandoCadastro ? !salvandoAuto.current : !!tentativaCadastro.current} style={{border:0,margin:0,padding:0,minWidth:0}}><AbaCadastro p={p} db={db} rascunho={rascunho} setRascunho={setRascunho} iaPaths={iaPaths} faltando={faltandoCadastro} perm={perm} cancelado={cancelado} podeStatusCRM={acessoCRM(usuario).comercial} /></fieldset>}
           {aba === "documentos" && <div data-observacao-pendente={observacaoPendente ? "true" : undefined}><AbaDocumentos p={p} db={db} usuario={usuario} perm={perm} mutar={mutar} setToast={setToast} rascunho={rascunho} aplicarIA={aplicarIA} cancelado={cancelado} onEdicaoPendente={setObservacaoPendente} recarregar={recarregar} /></div>}
           {aba === "cadastro" && p.geo && (
             <div className="card" style={{ padding: "10px 14px", marginTop: 10 }}>

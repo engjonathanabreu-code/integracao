@@ -118,6 +118,24 @@ async function testeStatusGravado(page) {
   assert.deepEqual((await opcoesStatus(status)).filter(o=>o.livre).map(o=>o.valor),STATUS_ACEITOS);
 }
 
+// PEND-01: quem edita a ficha sem acesso ao CRM (aqui, Financeiro) vê o status desabilitado, com o motivo.
+async function testeStatusSemCRM(browser) {
+  const {context,page} = await iniciar(browser,false,ficha=>{
+    window.baseFixture.profiles[0].tipo='Financeiro';
+    window.baseFixture.integracao_moradores.find(r=>r.registro_id===ficha).dados.requerente={statusCRM:'Cliente novo'};
+  });
+  const busca = await buscaGlobal(page);
+  await busca.fill('tst01_001');
+  await page.getByRole('option',{name:/João da Silva/}).click();
+  const status = page.getByLabel('Status do cliente',{exact:true});
+  await status.waitFor();
+  assert.equal(await page.getByLabel(/Nome completo/).first().isEnabled(),true,'o restante da ficha continua editável');
+  assert.equal(await status.isDisabled(),true);
+  assert.equal(await status.inputValue(),'Cliente novo');
+  await page.getByText('Só quem tem acesso ao CRM (Comercial e Diretoria) altera o status do cliente.',{exact:true}).waitFor();
+  await context.close();
+}
+
 async function testeConfirmacaoCadastro(page) {
   await page.evaluate(()=>{
     const servidor = window.fetch;
@@ -182,5 +200,7 @@ async function testeMeta(page,mobile) {
       console.log(mobile?'Móvel':'Desktop','busca revisada, seleção preservada, descarte explícito, status do CRM restrito e cadastro confirmado após a resposta.');
       await context.close();
     }
+    await testeStatusSemCRM(browser);
+    console.log('Sem acesso ao CRM: status do cliente desabilitado, com o motivo.');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
