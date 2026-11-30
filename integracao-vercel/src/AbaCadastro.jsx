@@ -3,7 +3,7 @@ import { secaoRecolhida, progressoFichaContrato, cepDoNucleo } from './ficha-pro
 import { normalizarCodigoMorador, erroCodigoMorador } from "./codigo-morador.js";
 import { formatarTelefone } from "./telefone-mascara.js";
 import { MapPin, AlertTriangle, Lock, Check, ChevronDown, Copy, ChevronRight, Trash2, Plus } from "lucide-react";
-import { ETAPAS_CRM } from './crm-regras.js';
+import { statusDaFicha } from './crm-regras.js';
 import { campoConfrontante, SECAO_CONFRONTANTES, confrontantesDe, CONFRONTANTES } from './confrontantes.js';
 import { pessoaTemDados, confirmacaoRemocaoPessoa } from './interface-regras-onda2.js';
 import { campoFaltando, MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
@@ -12,8 +12,6 @@ import { acharDuplicado, ehPJ, COM_CONJUGE, unidadesDe, codigoUnidade, so, cnpjV
 import { telefoneValido, MENSAGEM_TELEFONE, emailValido, MENSAGEM_EMAIL } from './ficha-validacao.js';
 import { useState, Fragment } from "react";
 import { ESTADOS_CIVIS, POSSE, OBJETOS_REURB, INSTRUMENTOS_REURB, secoesOrdenadas, clone, uid, fmtCPF, fmtCEP, moeda, idade, getPath, setPath, pessoaVazia, enderecoVazio, fmtCNPJ, qtdSalarios, sugerirModalidade, alertasDados, municipioDe, remessaDe, nomeRemessa, nomeNucleo, Tag, Secao, ModalConfirmar, FormConfrontantes } from './App.jsx';
-
-const STATUS_CRM = [...ETAPAS_CRM, "Novo", "Contato feito", "Proposta enviada", "Cliente Ativo", "Perdido"];
 
 const STATUS_FINANCEIRO = ["Adimplente", "3 atrasado", "6+ atrasado", "Total Atrasado"];
 
@@ -27,7 +25,7 @@ const TIPOS_REQUERENTE = [
 
 const PARENTESCOS = ["Cônjuge ou companheiro(a)", "Filho(a)", "Enteado(a)", "Pai ou mãe", "Sogro(a)", "Irmão ou irmã", "Neto(a)", "Sobrinho(a)", "Namorado(a)", "Outro"];
 
-function Campo({ form, rot, path, span = 1, dis, opcoes, tipo = "text", fmt, erro, ph, im, vazio = "Não informado", ajuda }) {
+function Campo({ form, rot, path, span = 1, dis, opcoes, tipo = "text", fmt, erro, ph, im, vazio = "Não informado", semVazio = false, ajuda }) {
   const v = getPath(form.rascunho, path) ?? "";
   const ia = form.ia.includes(path);
   const cls = `inp${erro ? " erro" : ""}${ia ? " ia" : ""}`;
@@ -37,8 +35,8 @@ function Campo({ form, rot, path, span = 1, dis, opcoes, tipo = "text", fmt, err
       <label className="rot" htmlFor={path}>{rot}{ia && <span style={{ color: "var(--primary-3)", marginLeft: 6 }}>sugerido pela IA</span>}</label>
       {opcoes ? (
         <select id={path} className={cls} value={v} onChange={mudar} disabled={dis}>
-          <option value="">{vazio}</option>
-          {opcoes.map((o) => (typeof o === "string" ? <option key={o} value={o}>{o}</option> : <option key={o.v} value={o.v}>{o.t}</option>))}
+          <option value="" disabled={semVazio}>{vazio}</option>
+          {opcoes.map((o) => (typeof o === "string" ? <option key={o} value={o}>{o}</option> : <option key={o.v} value={o.v} disabled={o.dis}>{o.t}</option>))}
         </select>
       ) : (
         <input id={path} className={cls} type={tipo} value={v} onChange={mudar} disabled={dis} placeholder={ph} inputMode={im} autoComplete="off" />
@@ -46,6 +44,13 @@ function Campo({ form, rot, path, span = 1, dis, opcoes, tipo = "text", fmt, err
       {erro ? <div className="msg-erro">{erro}</div> : ajuda ? <div className="ajuda">{ajuda}</div> : null}
     </div>
   );
+}
+
+// PEND-01: o status do requerente da ficha é espelhado no cartão do CRM, que só aceita os cinco status de STATUS_CRM.
+// crm = { salvo: status já gravado do requerente da ficha }.
+function CampoStatusCRM({ form, path, dis, crm, ajuda }) {
+  const s = statusDaFicha({ atual: getPath(form.rascunho, path), salvo: path === "requerente.statusCRM" ? crm?.salvo : "" });
+  return <Campo form={form} rot="Status do cliente" path={path} opcoes={s.opcoes} vazio="Não definido" semVazio={s.semVazio} dis={dis} ajuda={(dis ? "" : s.ajuda) || ajuda} />;
 }
 
 function CampoCPF({ form, rot, path, dis }) {
@@ -124,7 +129,7 @@ function ExtrasSecao({ defs, secaoId, form, dis }) {
 /* ---------------- blocos de pessoa e endereço (campos do Integrado) ---------------- */
 // Ficha de uma pessoa. base = caminho no rascunho ("requerente", "conjuge", "corequerentes.0.pessoa", "ocupantes.2.pessoa").
 // papel: "requerente" (todos os campos), "conjuge" (sem PJ e sem status) ou "ocupante" (tudo opcional, só a qualificação conta).
-function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ = false, representantes = [], campoCodigoMorador = null }) {
+function BlocoPessoa({ form, base, papel = "requerente", dis, perm, crm, permitirPJ = false, representantes = [], campoCodigoMorador = null }) {
   const x = getPath(form.rascunho, base) || pessoaVazia();
   const pj = permitirPJ && ehPJ(x);
   const hojeISO = new Date().toISOString().slice(0, 10);
@@ -142,7 +147,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
           <Campo form={form} rot="Representante legal" path={P("representante")} opcoes={representantes.length ? representantes : undefined} vazio="Escolha ou informe abaixo" span={representantes.length ? 1 : 2} dis={dis} ajuda={representantes.length ? "Um dos requerentes cadastrados nesta ficha." : "Nome de quem assina pela empresa. Cadastre a pessoa em Outros requerentes para ter a qualificação completa."} />
           <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
           <Campo form={form} rot="E-mail" path={P("email")} tipo="email" dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
-          {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} />}
+          {papel === "requerente" && <CampoStatusCRM form={form} path={P("statusCRM")} dis={dis} crm={crm} />}
           {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} />}
         </>
       ) : (
@@ -171,7 +176,7 @@ function BlocoPessoa({ form, base, papel = "requerente", dis, perm, permitirPJ =
           <Campo form={form} rot="Telefone" path={P("telefone")} im="tel" fmt={formatarTelefone} dis={dis} erro={telefoneValido(x.telefone) ? "" : MENSAGEM_TELEFONE} />
           <Campo form={form} rot="Tem WhatsApp?" path={P("whatsapp")} opcoes={[{ v: "sim", t: "Sim" }, { v: "nao", t: "Não" }]} dis={dis} />
           <Campo form={form} rot="E-mail" path={P("email")} tipo="email" span={2} dis={dis} erro={emailValido(x.email) ? "" : MENSAGEM_EMAIL} />
-          {papel === "requerente" && <Campo form={form} rot="Status do cliente" path={P("statusCRM")} opcoes={STATUS_CRM} vazio="Não definido" dis={dis} ajuda="Mesma lista usada no CRM da Integral." />}
+          {papel === "requerente" && <CampoStatusCRM form={form} path={P("statusCRM")} dis={dis} crm={crm} ajuda="Mesma lista usada no CRM da Integral." />}
           {papel === "requerente" && <Campo form={form} rot="Status financeiro" path={P("statusFinanceiro")} opcoes={STATUS_FINANCEIRO} vazio="Não definido" dis={dis} ajuda="Será ligado à gestão de pagamentos." />}
         </>
       )}
@@ -248,6 +253,7 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
   const mostraConj = !ehPJ(req) && (COM_CONJUGE.includes(req.estadoCivil) || !!rascunho.conjuge.nome);
   const sug = sugerirModalidade(pd, nucleoDraft, db);
   const disCad = !pode("cadastro");
+  const crm = { salvo: p.requerente?.statusCRM };
   const disImovel = !pode("imovel");
   const copiarEndereco = (de, para) => form.set(para, clone(getPath(rascunho, de) || enderecoVazio()));
   // Quem pode representar uma PJ ou um menor: o requerente principal e os outros requerentes pessoa física
@@ -262,7 +268,7 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
     [SECAO_CONFRONTANTES.id]: <FormConfrontantes valores={confrontantesDe(pd)} pode={pode("imovel")} onChange={(lado, valor) => form.set(`extras.${CONFRONTANTES.find((c) => c.lado === lado).id}`, valor)}><ExtrasSecao defs={defs} secaoId={SECAO_CONFRONTANTES.id} form={form} dis={disImovel} /></FormConfrontantes>,
     requerente: (
       <Secao titulo="Requerente" nota={ehPJ(req) ? "Pessoa jurídica: o contrato e a procuração saem em nome da empresa, assinados pelo representante legal." : ""}>
-        <BlocoPessoa form={form} base="requerente" papel="requerente" dis={disCad} perm={perm} permitirPJ representantes={representantes.slice(1)} campoCodigoMorador={<Campo form={form} rot="Código do cliente" path="codigo" dis={disCad} fmt={normalizarCodigoMorador} erro={rascunho.codigo !== p.codigo ? erroCodigoMorador(rascunho.codigo, (db._baseArquivo || db).processos, p) : ""} ajuda="A alteração será aplicada ao salvar o cadastro." />} />
+        <BlocoPessoa form={form} base="requerente" papel="requerente" dis={disCad} perm={perm} crm={crm} permitirPJ representantes={representantes.slice(1)} campoCodigoMorador={<Campo form={form} rot="Código do cliente" path="codigo" dis={disCad} fmt={normalizarCodigoMorador} erro={rascunho.codigo !== p.codigo ? erroCodigoMorador(rascunho.codigo, (db._baseArquivo || db).processos, p) : ""} ajuda="A alteração será aplicada ao salvar o cadastro." />} />
         <ExtrasSecao defs={defs} secaoId="requerente" form={form} dis={disCad} />
       </Secao>
     ),
@@ -291,7 +297,7 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
                     {precisaRep && <Campo form={form} rot="Representante" path={`${B}.representanteId`} opcoes={representantes.filter((r) => r.v !== c.id)} vazio="Escolha o representante" span={2} dis={disCad} ajuda="Quem responde por esta pessoa: pai, mãe, tutor, curador ou procurador, cadastrado nesta ficha." />}
                     {unidadesDe(pd).length > 1 && <Campo form={form} rot="Unidade" path={`${B}.unidadeId`} opcoes={unidadesDe(pd).map((u, k) => ({ v: u.id, t: codigoUnidade(pd, k) }))} vazio="Todas as unidades" dis={disCad} />}
                   </div>
-                  <BlocoPessoa form={form} base={`${B}.pessoa`} papel="requerente" dis={disCad} perm={perm} permitirPJ={c.tipo === "juridica"} representantes={representantes.filter((r) => r.v !== c.id)} />
+                  <BlocoPessoa form={form} base={`${B}.pessoa`} papel="requerente" dis={disCad} perm={perm} crm={crm} permitirPJ={c.tipo === "juridica"} representantes={representantes.filter((r) => r.v !== c.id)} />
                   {conj && (
                     <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 10 }}>
                       <div className="rot" style={{ marginBottom: 8 }}>Cônjuge ou companheiro(a) de {c.pessoa.nome || "requerente"}</div>

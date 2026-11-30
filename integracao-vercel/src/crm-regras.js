@@ -9,6 +9,26 @@ export const STATUS_CRM = [...ETAPAS_CRM, 'Perdido'];
 const STATUS_ANTIGOS = new Map([['novo', 'Cliente novo'], ['contato feito', 'Cliente novo'], ['proposta enviada', 'Negociação']]);
 // Status atual de um texto já gravado: aceita caixa e acento diferentes e os status antigos. '' quando não reconhece.
 export const statusAtualCRM = v => { const n = normalizarCRM(v); return STATUS_CRM.find(s => normalizarCRM(s) === n) || STATUS_ANTIGOS.get(n) || ''; };
+// "Status do cliente" na ficha. atual = valor no formulário; salvo = valor já gravado.
+// - Só os cinco status são selecionáveis. Um valor antigo já gravado aparece como rótulo, não selecionável.
+// - semVazio: a ficha não sabe se o cliente tem cartão (o cartão só é lido no CRM, e cada comercial só lê os seus),
+//   então "Não definido" deixa de ser oferecido assim que há status gravado. O cartão recusaria o vazio e a ficha inteira ficaria sem gravar.
+export function statusDaFicha({ atual, salvo = '' } = {}) {
+  const valor = String(atual ?? ''), antigo = valor.trim() && !STATUS_CRM.includes(valor) ? valor : '', equivalente = statusAtualCRM(antigo);
+  return {
+    opcoes: [...STATUS_CRM.map(s => ({ v: s, t: s })), ...(antigo ? [{ v: antigo, t: `${antigo} (status antigo)`, dis: true }] : [])],
+    semVazio: String(salvo ?? '').trim() !== '',
+    ajuda: !antigo ? '' : equivalente ? `Status antigo. Hoje equivale a "${equivalente}".` : 'Status antigo, fora da lista do CRM. Escolha um status atual.',
+  };
+}
+// Conferência do Salvar: o status digitado nesta edição precisa ser um dos cinco. principal = requerente da ficha,
+// o único espelhado no cartão; para ele, apagar um status já gravado também é recusado.
+export function erroStatusFicha(novo, salvo, principal = true) {
+  const a = String(novo ?? ''), b = String(salvo ?? '');
+  if (a.trim() === b.trim()) return '';
+  if (!a.trim()) return principal ? 'que não pode voltar para "Não definido"' : '';
+  return STATUS_CRM.includes(a) ? '' : 'que precisa ser um da lista do CRM';
+}
 export function acessoCRM(u) {
   const tipo = normalizarCRM(u?.tipoERP || u?.tipo);
   const admin = u?.ativo !== false && ['administrador', 'diretor tecnico', 'diretor de projetos'].includes(tipo);
