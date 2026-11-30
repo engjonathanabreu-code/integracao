@@ -15,6 +15,7 @@ export const CAMPO_DO_ERRO_META = {
   "Informe a data de chegada da devolutiva": "chegadaDev",
   "Informe o prazo final para responder": "prazoDev",
   "O prazo não pode ser antes da chegada": "prazoDev",
+  "O prazo não pode ser antes do início da semana": "prazo",
   "Envie o arquivo da devolutiva": "arquivosDev",
 };
 
@@ -38,6 +39,7 @@ export function confirmacaoRemocaoMeta(tipo, nome) {
   const alvo = String(nome || "").trim();
   if (tipo === "checklist") return { titulo: "Remover este item do checklist?", texto: `"${alvo || "Item sem título"}" sairá do checklist da meta. A remoção fica registrada no histórico.`, rotuloBotao: "Remover item" };
   if (tipo === "anexo") return { titulo: "Remover este arquivo da meta?", texto: `"${alvo || "Arquivo"}" deixará de aparecer nos arquivos da meta. A remoção fica registrada no histórico.`, rotuloBotao: "Remover arquivo" };
+  if (tipo === "comentario") return { titulo: "Apagar este comentário?", texto: `"${alvo.length > 80 ? `${alvo.slice(0, 79)}…` : alvo || "Comentário"}" deixará de aparecer na meta. A remoção fica registrada no histórico.`, rotuloBotao: "Apagar comentário" };
   if (tipo === "setor") return { titulo: "Excluir este setor?", texto: `O setor "${alvo || "sem nome"}" deixará de aparecer nas metas e nos filtros.`, rotuloBotao: "Excluir setor" };
   throw new Error(`Tipo de remoção desconhecido: ${tipo}`);
 }

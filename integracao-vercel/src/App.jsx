@@ -25,7 +25,7 @@ import {camposAlteradosFicha,achatar} from './ficha-alteracoes.js';
 import {destinatariosPedidoConclusao} from './metas-avisos.js';
 import {secaoRecolhida,progressoFichaContrato,cepDoNucleo} from './ficha-progresso.js';
 import {textoBarraCadastro,textoCadastroSalvo,ESPERA_SALVAMENTO_AUTOMATICO_MS,podeSalvarSozinho,rascunhoAposSalvar} from './ficha-salvamento.js';
-import {mesclarChecklistEditado} from './metas-checklist.js';
+import {mesclarChecklistEditado,comAutoriaChecklist} from './metas-checklist.js';
 import {checklistModeloMeta} from './metas-checklist-modelo.js';
 import {resumoAntesDeSalvarMeta} from './metas-resumo-salvar.js';
 import {arquivarMeta,metaArquivada,metasAtivas} from './metas-arquivo.js';
@@ -143,7 +143,7 @@ import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, assinaturaCalendario} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
-import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta } from './metas-edicao.js';
+import { confirmacaoDesmarcarDevolutiva, devolutivaRestaurada, aplicarDevolutivaEditada, descreverMudancasMeta, erroPrazoSemanaMeta, autorDoComentarioMeta, historicoComentarioEditado, historicoComentarioApagado, podeEditarDadosMeta, statusMetaBloqueadoNaEdicao, opcoesResponsaveisMeta } from './metas-edicao.js';
 import { MENSAGEM_NOME_FALTANDO } from './interface-regras.js';
 import { errosDigitacaoFicha, telefoneValido, emailValido, MENSAGEM_TELEFONE, MENSAGEM_EMAIL } from './ficha-validacao.js';
 import { alteracoesFicha, caminhoPlano, textoAlteracao } from './ficha-historico.js';
@@ -3819,12 +3819,6 @@ function TabQuadro({ db, ps, ir, remessaId, nucleoId }) {
 
 /* ---------------- metas do ERP ---------------- */
 const setorMetaPadrao = (setor) => Object.entries(SETORES_METAS_ERP).find(([, s]) => s === setor)?.[0] || "Projetos";
-function podeEditarMeta(meta, usuario) {
-  const perm = permissoes(usuario);
-  if (perm.diretor) return true;
-  if (perm.setor === "consulta") return false;
-  return (meta.responsaveis || []).includes(usuario.id) || SETORES_METAS_ERP[meta.setor] === perm.setor;
-}
 function inicioDaSemana(d = new Date()) { const x = new Date(d); const dia = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dia); return x.toISOString().slice(0, 10); }
 function somarDias(iso, dias) { const x = new Date(`${iso}T12:00:00`); x.setDate(x.getDate() + dias); return x.toISOString().slice(0, 10); }
 
@@ -11079,6 +11073,8 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
   const setoresAtivosMeta = setoresUnicos(db.setoresMeta).filter((s) => s.ativo !== false);
   if (setoresAtivosMeta.length && !f.setor) erros.push("Selecione o setor da meta");
   if (f.associacao_tipo !== "avulsa" && !f.associacao_id) erros.push("Selecione o item que será associado à meta");
+  // EDI-M6: prazo antes da segunda-feira da semana não é aceito (a devolutiva segue a regra da chegada).
+  if (!f.devolutiva && erroPrazoSemanaMeta({ prazo: f.prazo, semana: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), semanaDigitada: f.semana_inicio }, nova ? null : camposIniciais.current)) erros.push("O prazo não pode ser antes do início da semana");
   if (f.devolutiva) {
     if (nova && !registroDev) erros.push("Cadastre a devolutiva em Metas > Devolutivas e selecione o registro acima");
     if (registroDev && f.associacao_id !== registroDev.associacao_id) erros.push("O núcleo deve ser o mesmo da devolutiva vinculada");
@@ -11128,7 +11124,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
     const base = { titulo: f.titulo.trim(), observacoes: f.observacoes.trim(), semana_inicio: semanaAoSalvar(f.semana_inicio, meta?.semana_inicio), prazo: f.devolutiva ? f.prazoDev : f.prazo, status: f.status, setor: f.setor, associacao_tipo: f.associacao_tipo, associacao_id: f.associacao_tipo === "avulsa" ? "" : f.associacao_id, responsaveis: f.responsaveis, icone: f.icone,
       devolutiva: f.devolutiva ? { ...devolutivaRestaurada(meta), ...(registroDev ? clone(registroDev.devolutiva) : {}), ...(registroDev ? {registroId:registroDev.devolutiva.registroId || registroDev.id} : {}), ...(novaAnalise ? {analiseIA:{etapa1:{...novaAnalise,arquivosAnalisados:anexos.map(a => ({id:a.id,nome:a.nome,chave:a.chave}))},etapa2:null}} : falhaIA ? {analiseIA:marcarAnalisePendenteDevolutiva((registroDev || meta)?.devolutiva?.analiseIA, falhaIA)} : {}), origem: f.origemDev, chegada: f.chegadaDev, prazo: f.prazoDev } : null };
     if (nova) {
-      const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => ({ id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido })), comentarios: [], historico: [], arquivos: anexos };
+      const m = { id: idMetaNova.current, erpId: null, ...base, criadoPor: usuario.id, nucleos: base.associacao_tipo === "nucleo" ? [base.associacao_id] : [], checklist: itens.map((x) => { const c = { id: x.id || uid("c"), titulo: x.titulo, concluido: !!x.concluido }; return c.concluido ? comAutoriaChecklist(c, { por: usuario.nome, em: new Date().toISOString() }) : c; }), comentarios: [], historico: [], arquivos: anexos };
       tentativaMeta.current=criarConfirmacaoMeta(() => (AMBIENTE.DEMO ? mutar : mutar.confirmado)((d) => {
         d.metas.unshift(m);
         registrarHistoricoMeta(d, m, "Criada", `${m.devolutiva ? `Devolutiva da ${m.devolutiva.origem} recebida em ${dataBR(m.devolutiva.chegada)}` : "Meta"} criada por ${usuario.nome}.`, usuario);
@@ -11170,8 +11166,10 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
         if (alterado.associacao_tipo || alterado.associacao_id) q.nucleos = base.associacao_tipo === "nucleo" ? [base.associacao_id] : [];
         const antesChecklist = q.checklist || [];
         if (checklistAlterado) {
-          const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"));
+          // EDI-M8: marcar ou desmarcar aqui grava quem e quando, como no detalhe da meta.
+          const checklistMesclado = mesclarChecklistEditado(antesChecklist, fi.checklistItens, itens, () => uid("c"), { por: usuario.nome, em: new Date().toISOString() });
           q.checklist = checklistMesclado.checklist;
+          checklistMesclado.alternados.forEach((c) => registrarHistoricoMeta(d, q, c.concluido ? "Checklist concluído" : "Checklist reaberto", c.titulo, usuario));
           checklistMesclado.adicionados.forEach((x) => registrarHistoricoMeta(d, q, "Checklist adicionado", x.titulo, usuario));
           checklistMesclado.removidos.forEach((c) => registrarHistoricoMeta(d, q, "Checklist removido", c.titulo, usuario));
         }
@@ -11251,8 +11249,8 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
           <div className="ajuda">Marque os que já estão feitos. O Enter cria o próximo item.</div>
         </div>
         <div><label className="rot" htmlFor="mts">Semana</label><input id="mts" type="date" className="inp" value={f.semana_inicio} onChange={(e) => set("semana_inicio", e.target.value)} />{semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) !== f.semana_inicio && <div className="ajuda">A semana começa na segunda-feira: será gravada como {dataBR(semanaAoSalvar(f.semana_inicio, meta?.semana_inicio))}.</div>}</div>
-        <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className="inp" value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}</div>
-        <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div><label className="rot" htmlFor="mtp">Prazo (opcional)</label><input id="mtp" type="date" className={`inp${ev.prazo ? " erro" : ""}`} min={f.devolutiva ? undefined : semanaAoSalvar(f.semana_inicio, meta?.semana_inicio) || undefined} value={f.devolutiva ? f.prazoDev : f.prazo} disabled={f.devolutiva} onBlur={() => tocar("prazo")} onChange={(e) => set("prazo", e.target.value)} />{f.devolutiva && <div className="ajuda">Vem do prazo final da devolutiva.</div>}{ev.prazo && <div className="msg-erro" role="alert">{ev.prazo}</div>}</div>
+        <div><label className="rot" htmlFor="mtst">Status</label><select id="mtst" className="inp" value={f.status} onChange={(e) => set("status", e.target.value)}>{META_STATUS.map((x) => <option key={x} disabled={statusMetaBloqueadoNaEdicao(x, nova ? "" : camposIniciais.current.status, aprovaMetas(usuario))}>{x}</option>)}</select></div>
         <div><label className="rot" htmlFor="mtse">{setoresAtivosMeta.length ? "Setor (obrigatório)" : "Setor"}</label><select id="mtse" className={`inp${ev.setor ? " erro" : ""}`} value={f.setor} aria-invalid={!!ev.setor} onBlur={() => tocar("setor")} onChange={(e) => { tocar("setor"); set("setor", e.target.value); }}><option value="">{setoresAtivosMeta.length ? "Selecione o setor" : "Sem setor"}</option>{setoresAtivosMeta.map((s) => <option key={s.id}>{s.nome}</option>)}</select>{ev.setor && <div className="msg-erro" role="alert">{ev.setor}</div>}</div>
         <div style={{ gridColumn: "1 / -1" }}>
           <label className="rot" htmlFor="mta">Associar meta a</label>
@@ -11270,9 +11268,10 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
       <details style={{ marginTop: 14 }} open={camposIniciais.current.icone ? true : undefined}><summary className="rot" style={{ cursor: "pointer", display: "list-item" }}>Ícone do card (opcional)</summary><SeletorIcone valor={f.icone} sugestao={sugerirIcone(f.titulo)} onEscolher={(v) => set("icone", v)} rotulo="Escolha um ícone ou deixe em auto (o card usa o sugerido)" /></details>
       <span className="rot" style={{ marginTop: 14 }}>Responsáveis (obrigatório)</span>
       <div className="flex flex-wrap gap-2">
-        {(db.usuarios || []).filter((u) => u.ativo && u.setor !== "consulta").map((u) => (
+        {/* EDI-M10: quem já estava atribuído aparece mesmo inativo, com etiqueta, para poder ser desmarcado. */}
+        {opcoesResponsaveisMeta(db.usuarios, nova ? [] : camposIniciais.current.responsaveis).map((u) => (
           <label key={u.id} className={`tag ${f.responsaveis.includes(u.id) ? "tag-neutra" : ""}`} style={{ border: "1px solid var(--line)", padding: "5px 10px", cursor: "pointer" }}>
-            <input type="checkbox" checked={f.responsaveis.includes(u.id)} onChange={() => { tocar("responsaveis"); set("responsaveis", f.responsaveis.includes(u.id) ? f.responsaveis.filter((x) => x !== u.id) : [...f.responsaveis, u.id]); }} style={{ accentColor: "#0F5F5B" }} />{u.nome}
+            <input type="checkbox" checked={f.responsaveis.includes(u.id)} onChange={() => { tocar("responsaveis"); set("responsaveis", f.responsaveis.includes(u.id) ? f.responsaveis.filter((x) => x !== u.id) : [...f.responsaveis, u.id]); }} style={{ accentColor: "#0F5F5B" }} />{u.nome}{u.etiqueta && <span className="ajuda" style={{ margin: "0 0 0 4px" }}>({u.etiqueta})</span>}
           </label>
         ))}
       </div>
@@ -11292,6 +11291,7 @@ function ModalMetaERP({ db, meta, usuario, prefill, mutar, setToast, onFechar, o
 function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, onFechar, focarComentario = false }) {
   const [item, setItem] = useState("");
   const [comentario, setComentario] = useState("");
+  const [comentarioEditado, setComentarioEditado] = useState(null);
   const [excluir, setExcluir] = useState(false);
   const [remocao, setRemocao] = useState(null);
   const [recusando, setRecusando] = useState(false);
@@ -11318,7 +11318,7 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     if (carregada && !campos.length) { onEditar(); return; }
     setMudancaMeta(campos);
   }, [versaoCarregada]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || motivoRecusa) && "rascunho"))) onFechar(); };
+  const fechar = () => { if (!enviando && confirmarSaidaEdicao(envio.estado?.fase || ((item || comentario || comentarioEditado || motivoRecusa) && "rascunho"))) onFechar(); };
   const m = (db.metas || []).find((x) => x.id === metaId);
   const editar = async () => {
     if (AMBIENTE.DEMO || mudancaMeta || !adiadaParaMeta(adiadas, metaId)) { onEditar(); return; }
@@ -11376,13 +11376,21 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
     alterar((q) => { q.arquivos = (q.arquivos || []).filter((x) => x.id !== a.id); }, "Arquivo removido", a.nome);
     setToast(AMBIENTE.DEMO ? "Anexo removido na demonstração." : "Remoção do anexo aguardando confirmação.");
   };
+  // EDI-M7: o autor corrige ou apaga o próprio comentário; o histórico guarda o antes e o depois.
+  const salvarComentarioEditado = () => {
+    const c = (m.comentarios || []).find((x) => x.id === comentarioEditado?.id), texto = comentarioEditado?.texto.trim();
+    if (!c || !texto) return;
+    if (texto !== c.texto) alterar((q) => { const x = (q.comentarios || []).find((y) => y.id === c.id); if (x) x.texto = texto; }, "Comentário editado", historicoComentarioEditado(c.texto, texto));
+    setComentarioEditado(null);
+  };
+  const apagarComentario = (c) => setRemocao({ ...confirmacaoRemocaoMeta("comentario", c.texto), onConfirmar: () => alterar((q) => { q.comentarios = (q.comentarios || []).filter((y) => y.id !== c.id); }, "Comentário apagado", historicoComentarioApagado(c.texto)) });
   const nucleo = nucleoDaMeta(db, m);
   const acaoConclusao = podeSolicitarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={concluir}>Enviar para aprovação</button>
     : podeAprovarConclusao(m, usuario) ? <button className="btn btn-primario" disabled={envio.bloqueada} onClick={aprovar}><Check size={15} />Aprovar conclusão</button>
     : vePendenteAprovacao(m) && respMeta(m, usuario) ? <Tag tipo="pend">Aguardando aprovação</Tag> : null;
   return (
     <Modal titulo={m.titulo} largura={680} onFechar={fechar}
-      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{gerencia && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
+      rodape={<><button className="btn" onClick={fechar}>Fechar</button>{gerencia && <button className="btn btn-perigo" onClick={() => setExcluir(true)}><FolderOpen size={15} />Arquivar</button>}{podeEditarDadosMeta(m, usuario, gerencia) && <button className="btn" disabled={envio.bloqueada || carregandoVersao} onClick={editar}>{carregandoVersao ? <Loader2 size={15} className="girando" /> : <Pencil size={15} />}{carregandoVersao ? "Carregando versão atual…" : "Editar"}</button>}{podeAprovarConclusao(m,usuario) && <button className="btn btn-perigo" onClick={() => setRecusando(true)}><Undo2 size={15} />Recusar conclusão</button>}{acaoConclusao}</>}>
       <EstadoConfirmacaoEdicao envio={envio} />
       {mudancaMeta && <div role="status" style={{ marginBottom: 12 }}><Aviso tipo="info">{mudancaMeta.length ? `Outra pessoa alterou esta meta enquanto você a via (${listaEmPortugues(mudancaMeta)}). Os dados desta janela já são os atuais; toque em Editar para continuar.` : "Outra pessoa alterou Metas enquanto esta janela estava aberta, e a versão atual ainda não pôde ser carregada. Feche e abra a meta de novo antes de editar, ou toque em Editar para continuar assim mesmo."}</Aviso></div>}
       {recusando && <section className="bloco-modal" aria-label="Recusar conclusão">
@@ -11475,11 +11483,12 @@ function ModalDetalheMeta({ db, metaId, usuario, ir, mutar, setToast, onEditar, 
       <section className="bloco-modal">
       <h3 className="titulo-bloco">Comentários <span className="conta-bloco">{(m.comentarios || []).length}</span></h3>
       {!(m.comentarios || []).length && <p className="ajuda" style={{ margin: 0 }}>Nenhum comentário ainda.</p>}
-      {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span></span><div style={{ marginTop: 2 }}>{c.texto}</div></div>)}
+      {(m.comentarios || []).map((c) => <div key={c.id} className="linha-comentario"><span className="flex flex-wrap items-baseline gap-2"><strong style={{ fontWeight: 700, color: "var(--titulo)" }}>{c.autor}</strong><span className="ajuda" style={{ margin: 0 }}>{dataHoraBR(c.data)}</span>{colabora && autorDoComentarioMeta(c, usuario) && comentarioEditado?.id !== c.id && <span className="flex gap-1" style={{ marginLeft: "auto" }}><button className="btn-icone" onClick={() => setComentarioEditado({ id: c.id, texto: c.texto || "" })} aria-label="Editar comentário"><Pencil size={13} /></button><button className="btn-icone" onClick={() => apagarComentario(c)} aria-label="Apagar comentário"><Trash2 size={13} /></button></span>}</span>
+        {comentarioEditado?.id === c.id ? <div className="flex gap-2" style={{ marginTop: 4 }}><input className="inp" autoFocus aria-label="Corrigir comentário" value={comentarioEditado.texto} onChange={(e) => setComentarioEditado({ id: c.id, texto: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setComentarioEditado(null); } if (e.key === "Enter") salvarComentarioEditado(); }} /><button className="btn btn-sm" onClick={() => setComentarioEditado(null)}>Cancelar</button><button className="btn btn-sm btn-primario" disabled={!comentarioEditado.texto.trim()} onClick={salvarComentarioEditado}>Salvar</button></div> : <div style={{ marginTop: 2 }}>{c.texto}</div>}</div>)}
       {colabora && (
         <div className="flex gap-2" style={{ marginTop: 6 }}>
-          <input ref={campoComentario} className="inp" value={comentario} placeholder="Escreva um comentário" aria-label="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
-          <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
+          <input ref={campoComentario} className="inp" value={comentario} placeholder="Escreva um comentário" aria-label="Escreva um comentário" onChange={(e) => setComentario(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && comentario.trim()) { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); } }} />
+          <button className="btn btn-sm" disabled={!comentario.trim()} onClick={() => { alterar((q) => { q.comentarios = [...(q.comentarios || []), { id: uid("cm"), autor: usuario.nome, autorId: usuario.id, texto: comentario.trim(), data: new Date().toISOString() }]; }, "Comentário adicionado", comentario.trim().slice(0, 60)); setComentario(""); }}><MessageSquare size={14} />Comentar</button>
         </div>
       )}
 

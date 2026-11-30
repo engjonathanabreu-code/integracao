@@ -1,4 +1,5 @@
 // Regras puras da edição de meta (formulário Editar meta).
+import { identidadeMeta } from './metas-identidade.js';
 
 /* ---------- EDI-M3: desmarcar "Esta meta é uma devolutiva" ---------- */
 // Campos de controle acrescentados ao guardar; não fazem parte da devolutiva.
@@ -77,4 +78,66 @@ export function descreverMudancasMeta(antes = {}, depois = {}, { campos, nomeUsu
   if (mudou('observacoes')) de('observações', entreAspas(antes.observacoes, 'em branco'), entreAspas(depois.observacoes, 'em branco'));
   if (mudou('devolutiva') && !antes.devolutiva !== !depois.devolutiva) linhas.push(depois.devolutiva ? 'marcada como devolutiva' : 'deixou de ser devolutiva (dados guardados)');
   return linhas;
+}
+
+/* ---------- EDI-M6: prazo antes do início da semana ---------- */
+export const ERRO_PRAZO_ANTES_DA_SEMANA = 'O prazo não pode ser antes do início da semana';
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+// Prazo (YYYY-MM-DD) anterior à segunda-feira em que a meta é gravada. Datas
+// incompletas (campo sendo apagado) não são julgadas aqui.
+export const prazoAntesDaSemana = (prazo, semana) => DATA_ISO.test(String(prazo || '')) && DATA_ISO.test(String(semana || '')) && prazo < semana;
+// Mensagem de erro do formulário, ou ''. `semana` é a segunda-feira que será
+// gravada. Na edição, só bloqueia se este formulário mexeu no prazo ou na
+// semana: meta antiga já incoerente continua editável nos outros campos.
+export function erroPrazoSemanaMeta({ prazo, semana, semanaDigitada = semana }, inicial = null) {
+  if (!prazoAntesDaSemana(prazo, semana)) return '';
+  if (inicial && prazo === inicial.prazo && semanaDigitada === inicial.semana_inicio) return '';
+  return ERRO_PRAZO_ANTES_DA_SEMANA;
+}
+
+/* ---------- EDI-M7: o autor corrige ou apaga o próprio comentário ---------- */
+// Só quem escreveu (pelo id gravado no comentário, nunca pelo nome) vê Editar e
+// Apagar. Comentário antigo sem id do autor fica como está. O banco aceita a
+// mesma coisa: meta_comentarios permite alterar e apagar ao autor.
+export function autorDoComentarioMeta(comentario, usuario) {
+  const autor = identidadeMeta(comentario?.autorId);
+  return !!autor && !!usuario && usuario.ativo !== false && [usuario.id, usuario.erpRef].filter(Boolean).some((id) => identidadeMeta(id) === autor);
+}
+// Texto do histórico ao corrigir ("de X para Y") e ao apagar.
+export const historicoComentarioEditado = (antes, depois) => `de ${entreAspas(antes, 'em branco')} para ${entreAspas(depois, 'em branco')}`;
+export const historicoComentarioApagado = (texto) => entreAspas(texto, 'comentário em branco');
+
+/* ---------- EDI-M9: regra única de quem edita os dados da meta ---------- */
+// É a regra que o banco aplica a todo o formulário: integracao_metas_privado.
+// visivel(meta, true), isto é, a gerência de Metas ou o autor da meta, vale para
+// os dados da meta, os responsáveis e a exclusão da linha. `gerencia` é
+// gerenciaMetas(usuario) da tela (Diretoria). Ficam de fora, por serem parciais
+// no banco: a ação metas.editar do contrato (libera a linha da meta, mas não os
+// responsáveis) e o Pós-protocolo, que edita a devolutiva pela regra própria
+// (podeGerirDevolutivaPosProtocolo). Ser responsável ou do mesmo setor não basta.
+export function podeEditarDadosMeta(meta, usuario, gerencia = false) {
+  if (!meta || !usuario || usuario.ativo === false || usuario.setor === 'consulta') return false;
+  if (gerencia) return true;
+  return !!meta.criadoPor && [usuario.id, usuario.erpRef].filter(Boolean).some((id) => identidadeMeta(id) === identidadeMeta(meta.criadoPor));
+}
+// Quem edita sem poder aprovar não escolhe "Concluído" no formulário: o banco
+// recusaria (a conclusão passa pelo pedido de aprovação). Se a meta já está
+// concluída, a opção continua disponível.
+export const statusMetaBloqueadoNaEdicao = (status, statusInicial, aprova) => status === 'Concluído' && !aprova && statusInicial !== 'Concluído';
+
+/* ---------- EDI-M10: responsável desativado continua visível para ser desmarcado ---------- */
+// Opções do campo Responsáveis: quem está ativo (fora do perfil de consulta) e,
+// com etiqueta, quem já estava atribuído à meta ao abrir o formulário mesmo que
+// tenha sido desativado, passado a consulta ou removido. Assim dá para
+// desmarcá-lo; ninguém inativo novo pode ser escolhido (o banco recusaria).
+export function opcoesResponsaveisMeta(usuarios = [], atribuidos = []) {
+  const lista = usuarios || [];
+  const opcoes = lista.filter((u) => u.ativo && u.setor !== 'consulta').map((u) => ({ id: u.id, nome: u.nome, etiqueta: '' }));
+  for (const id of atribuidos || []) {
+    if (!id || opcoes.some((o) => o.id === id)) continue;
+    const u = lista.find((x) => x.id === id) || lista.find((x) => x.erpRef && identidadeMeta(x.erpRef) === identidadeMeta(id));
+    if (u && opcoes.some((o) => o.id === u.id)) continue;
+    opcoes.push({ id, nome: u?.nome || 'Usuário removido', etiqueta: !u ? 'removido' : u.ativo === false ? 'inativo' : 'sem acesso a metas' });
+  }
+  return opcoes;
 }

@@ -6,8 +6,9 @@ import {transformSync} from 'esbuild';
 import {criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar} from '../src/confirmacao-criacao-meta.js';
 import {errosVisiveisMeta} from '../src/interface-regras.js';
 import {diaCivilEvento} from '../src/calendario-ocorrencias.js';
-import {confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta} from '../src/metas-edicao.js';
+import {confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta,erroPrazoSemanaMeta,statusMetaBloqueadoNaEdicao,opcoesResponsaveisMeta} from '../src/metas-edicao.js';
 import {checklistModeloMeta} from '../src/metas-checklist-modelo.js';
+import {comAutoriaChecklist} from '../src/metas-checklist.js';
 import {resumoAntesDeSalvarMeta} from '../src/metas-resumo-salvar.js';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const code=source.slice(source.indexOf('function ModalMetaERP('),source.indexOf('function ModalDetalheMeta('));
@@ -19,7 +20,7 @@ function harness({meta=null}={}){
  const mutar=()=>{throw Error('Produção não deve usar mutação otimista');};
  mutar.confirmado=(fn,acao,extra)=>{c.creations++;c.extras.push(extra);c.db=fn(structuredClone(c.db));return wait();};
  const empty=()=>null;
- const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar,confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
+ const deps={errosVisiveisMeta,diaCivilEvento,confirmarSaidaEdicao:()=>true,criarConfirmacaoMeta,emSegundoPlano,MENSAGEM_SEGUNDO_PLANO,camposAlterados,resumoEdicaoMeta,devolutivaAoSalvar,confirmacaoDesmarcarDevolutiva,devolutivaRestaurada,aplicarDevolutivaEditada,descreverMudancasMeta,erroPrazoSemanaMeta,comAutoriaChecklist,statusMetaBloqueadoNaEdicao,opcoesResponsaveisMeta,aprovaMetas:()=>true,AMBIENTE:{DEMO:false},React:{createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:'fragment'},
  useState:initial=>{const n=si++;if(!(n in states)){states[n]=typeof initial==='function'?initial():initial;if(n===0)states[n]={...states[n],titulo:'Meta teste',responsaveis:['destinatario']};}return [states[n],v=>states[n]=typeof v==='function'?v(states[n]):v];},useRef:initial=>refs[ri++]??(refs[ri-1]={current:initial}),
  semanaISO:()=> '2026-11-16',semanaAoSalvar,prazoSugeridoMeta:()=>'2026-11-30',podeUsarAgentes:()=>false,uid:()=>String(++seq),dataBR:String,rotuloAssociacao:()=>'',registrarHistoricoMeta:()=>{},novaNotificacao:()=>{},
  Modal:empty,BuscaItem:empty,catalogoDevolutivas:()=>[],ORIGENS_DEVOLUTIVA:[],Plus:empty,Trash2:empty,Copy:empty,checklistModeloMeta,resumoAntesDeSalvarMeta,SeletorIcone:empty,sugerirIcone:()=>'',META_STATUS:[],ASSOC_TIPOS:[],setoresUnicos:()=>[]};
