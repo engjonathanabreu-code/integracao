@@ -1,7 +1,7 @@
 # Fase 1 — PEND-09 (fila): composição da correção com a gravação recusada
 
 Frente 5 da onda 2 (01/12/2026). Origem: `A-fila.md`, achado 2.
-Regras em `src/composicao-intencoes.js`; a fila aplica dentro da própria transação (`fila.compor`, em `src/fila-intencoes.js`) e o diário busca a prova (`comporRecusas`, em `src/diario-compartilhado.js`). Casos em `tests/pend09-composicao.test.js` e, com IndexedDB real e duas abas, em `tests/fila-intencoes.browser.cjs`.
+Regras em `src/composicao-intencoes.js`; a fila aplica dentro da própria transação (`fila.compor`, em `src/fila-intencoes.js`) e o diário busca a prova (`comporRecusas`, em `src/diario-compartilhado.js`). Casos em `tests/pend09-composicao.test.js`; com IndexedDB real e duas abas, em `tests/fila-intencoes.browser.cjs`; com o hook real (recusa, correção pela tela, pendência fechada), em `tests/diario-composicao.browser.cjs`.
 
 Esta frente não mexe na tela. O botão "Corrigir e reenviar" e o reenvio por versão são da frente 6.
 
