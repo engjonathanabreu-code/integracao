@@ -2,7 +2,7 @@
 // por cadastro (decisão do dono F1-A, 01/12/2026). Um cadastro recusado não
 // segura os outros da mesma gravação. Ficam no mesmo pedido só os grupos G1 a
 // G4 (docs/auditoria-pendencias-20261130/fase1-gravacoes-varios-registros.md).
-// O aviso sai depois do cadastro.
+// O aviso sai depois do cadastro e não sai se o cadastro não gravar.
 // Fila real (IndexedDB em memória) + diário real sobre um servidor fictício;
 // relógio simulado; somente dados fictícios.
 import test,{after} from 'node:test';
@@ -13,7 +13,7 @@ import {terminal,motivoEspera} from '../src/estado-sincronizacao.js';
 import {extrairIntencao} from '../src/intencoes-edicao.js';
 import {pedidoDaAuditoria,registroUnico} from '../src/composicao-intencoes.js';
 import {criarConfirmacoesMutacoes} from '../src/confirmacao-mutacoes.js';
-import {dividirIntencao,registrosDaConfirmacao,idDaParte} from '../src/divisao-intencoes.js';
+import {dividirIntencao,registrosDaConfirmacao,idDaParte,avisoSemOrigemGravada} from '../src/divisao-intencoes.js';
 import {novaFila,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
 import {carregarFilaFicticia,CONTAS} from './apoio-fila-ficticia.js';
 
@@ -105,6 +105,26 @@ test('"Salvo" do formulário confere os cadastros do pedido da auditoria; sem di
  await assert.rejects(espera3,{code:'LEITURA_DIVERGENTE'});
 });
 
+test('aviso separado: só é encerrado quando a origem foi encerrada sem gravar e ele nunca saiu do aparelho',()=>{
+ const T=1000,aviso=(extra={})=>({id:'av',estado:'pendente_local',original:{divisao:{gravacao:'o1',parte:2,partes:2,origens:['o1']}},...extra});
+ const origem=extra=>({id:'o1',estado:'pendente_local',...extra});
+ const fechar=(o,a=aviso(),mais=[])=>avisoSemOrigemGravada(a,[a,o,...mais],T);
+ assert.equal(fechar(origem({estado:'dispensado',decisao:{tipo:'manter_remoto'}})),'o1','descartada sem gravar: encerra');
+ assert.equal(fechar(origem({estado:'confirmado'})),null,'gravada: o aviso segue');
+ assert.equal(fechar(origem({estado:'dispensado',decisao:{tipo:'campo_ja_presente_no_servidor'}})),null,'já estava no servidor');
+ assert.equal(fechar(origem({estado:'dispensado',recibo:{aliases:{}},decisao:{tipo:'recibo_sem_gravacao'}})),null,'lote vazio com recibo (PEND-03): nada faltava no servidor');
+ assert.equal(fechar(origem({estado:'bloqueado_validacao',erro:{rejeicaoConfirmada:true}})),null,'recusa ainda viva: a dependência segura, não encerra');
+ assert.equal(fechar(origem({estado:'dispensado'}),aviso({enviadoEm:T-1})),null,'aviso que já saiu do aparelho não é encerrado');
+ assert.equal(fechar(origem({estado:'dispensado'}),aviso({leaseAte:T+1})),null,'aviso em reserva não é encerrado');
+ // Origem composta (PEND-09): vale o pedido novo.
+ const composta=origem({estado:'substituido',substituidaPor:'n1'});
+ assert.equal(fechar(composta,aviso(),[{id:'n1',estado:'confirmado'}]),null);
+ assert.equal(fechar(composta,aviso(),[{id:'n1',estado:'dispensado',decisao:{tipo:'composicao_sem_mudanca'}}]),'n1');
+ assert.equal(fechar(composta,aviso(),[{id:'n1',estado:'pendente_local'}]),null);
+ // Item sem divisão (formato atual dos aparelhos): nunca.
+ assert.equal(avisoSemOrigemGravada({id:'x',estado:'pendente_local',original:{}},[origem({estado:'dispensado'})],T),null);
+});
+
 // Servidor fictício genérico: cada coleção é uma tabela. Recusa o registro com
 // status "invalido" (23514, HTTP 400), guarda o recibo por pedido.
 function ambiente(inicial){
@@ -138,7 +158,7 @@ function ambiente(inicial){
 const metas=()=>[{id:M,titulo:'Ana',status:'ok'},{id:N,titulo:'Bia',status:'ok'}];
 const porRegistro=(itens,c,id)=>itens.find(i=>i.original.intencao.edicoes.some(x=>x.colecao===c&&x.id===id));
 
-test('aceite: um cadastro recusado não segura os outros da mesma gravação; o aviso espera',async()=>{
+test('aceite: um cadastro recusado não segura os outros da mesma gravação; o aviso espera e não sai',async()=>{
  const a=ambiente({metas:metas()});
  await a.salvar(db=>{db.metas.find(m=>m.id===M).status='invalido';db.metas.find(m=>m.id===N).titulo='Bia 2';
   db.notificacoes.push({id:AV,texto:'Metas alteradas',rota:{pag:'metas'}});});
@@ -166,6 +186,14 @@ test('aceite: um cadastro recusado não segura os outros da mesma gravação; o 
  itens=await a.itens();
  assert.equal(porRegistro(itens,'notificacoes',AV).estado,'pendente_local');
  assert.equal(a.chamadas.envios.filter(p=>p===aviso.pedido).length,0);
+ // O usuário descarta a recusa (a consulta do pedido responde null): o aviso é encerrado junto, sem envio.
+ await a.diario.descartar(im.id);
+ await a.diario.executar();
+ itens=await a.itens();
+ const fechado=porRegistro(itens,'notificacoes',AV);
+ assert.deepEqual([porRegistro(itens,'metas',M).estado,fechado.estado,fechado.decisao.tipo,fechado.decisao.origem],['dispensado','dispensado','aviso_sem_cadastro_gravado',im.id]);
+ assert.deepEqual(fechado.original,aviso.original,'o original do aviso continua guardado');
+ assert.ok(!a.chamadas.envios.includes(aviso.pedido)&&!a.servidor.notificacoes.length);
 });
 
 test('aviso sai depois que o cadastro grava, inclusive cadastro que já existia (dependência declarada)',async()=>{
@@ -224,11 +252,12 @@ test('rascunho antigo: a parte nunca enviada vira um pedido por cadastro, com id
  assert.deepEqual(itens.map(i=>[i.id,i.original.intencao.edicoes.length]),[[idAntigo,2]]);
 });
 
-test('fila fictícia do agente 1: abre sem mudança e nenhum item antigo é dividido',async()=>{
+test('fila fictícia do agente 1: abre sem mudança e nenhum item antigo é dividido nem encerrado pela regra do aviso',async()=>{
  const f=await carregarFilaFicticia();
  for(const conta of CONTAS){
   const itens=await f.fila.listar(conta);
   assert.ok(itens.every(i=>i.original.divisao===undefined));
+  assert.ok(itens.every(i=>avisoSemOrigemGravada(i,itens,f.relogio.agora)===null));
  }
  const itens=await f.fila.listar(CONTA);
  for(const rotulo of ['recusa-varios','dep-b','dep-c','dep-d']){

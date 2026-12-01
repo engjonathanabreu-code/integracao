@@ -22,6 +22,7 @@ const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 import {planoComposicao} from './composicao-intencoes.js';
 import {podeReenviarPorVersao,marcarReenvioVersao} from './estado-sincronizacao.js';
 import {composicoesPendentes} from './composicao-intencoes.js';
+import {avisoSemOrigemGravada} from './divisao-intencoes.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -266,6 +267,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    const items=(await requisicao(s.intencoes.index('conta').getAll(conta))).sort((a,b)=>a.ordem-b.ordem),tempo=agora();
    for(const item of items)if(!somenteLeitura&&(!somenteId||item.id===somenteId)&&!(item.leaseAte>tempo)&&pendenciaSomenteLocal(item)){
     item.estado='dispensado';item.decisao={tipo:item.original.intencao.edicoes.some(edicaoDerivada)?'somente_projecao_derivada_local':'somente_presenca_ou_acesso_local',em:tempo};
+    await requisicao(s.intencoes.put(item));
+   }
+   // PEND-10: a notice split from its record goes with it when the record was closed without writing.
+   for(const item of items){
+    const origem=!somenteLeitura&&(!somenteId||item.id===somenteId)?avisoSemOrigemGravada(item,items,tempo):null;
+    if(!origem)continue;
+    item.decisao={tipo:'aviso_sem_cadastro_gravado',em:tempo,origem,estadoAnterior:item.estado};
+    item.estado='dispensado';item.atualizadoEm=tempo;
     await requisicao(s.intencoes.put(item));
    }
    if(!somenteLeitura){await coalescerArquivos(s,items,tempo);await congelarEscopos(s,items,tempo);}

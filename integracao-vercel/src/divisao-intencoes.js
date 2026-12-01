@@ -14,14 +14,18 @@
 //     núcleo juntos fora desses casos, então a regra é estrutural.
 // Aviso (notificação) é separado do cadastro que o gerou e só sai depois que
 // ele gravar (resposta B do dono): o pedido do aviso declara dependência de
-// todos os cadastros da gravação. Listas e importações gravam
+// todos os cadastros da gravação e é encerrado junto, sem envio, se algum deles
+// for encerrado sem gravar (avisoSemOrigemGravada). Listas e importações gravam
 // o que der certo (resposta C): cada cadastro é um pedido; quem cita um
 // cadastro criado por outro pedido da mesma gravação vem depois dele.
-// Regras puras; quem enfileira é o diário (diario-compartilhado.js).
+// Regras puras; quem enfileira é o diário (diario-compartilhado.js) e quem
+// encerra o aviso é a fila, dentro da própria transação (fila-intencoes.js).
 // Não dividem: tentativa congelada do rascunho antigo, substituição (um por
 // um), retomada remota do CRM e itens já gravados nos aparelhos.
 import {selecionarArquivosDaEdicao} from './arquivos-intencoes.js';
 import {referenciasIdentidades} from './aliases-tipados.js';
+import {terminal} from './estado-sincronizacao.js';
+import {nuncaSaiuDoAparelho} from './saidas-pendencias.js';
 
 const AVISO='notificacoes',VINCULO=['processos','nucleos'];
 const chaveDe=e=>JSON.stringify([e.colecao,e.id??null]);
@@ -103,4 +107,24 @@ export function idDaParte(idGravacao,parte){
   h+=x.toString(16).padStart(8,'0');
  }
  return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
+}
+
+// O aviso separado do cadastro (original.divisao.origens) que nunca saiu do
+// aparelho é encerrado sem envio quando um dos cadastros de origem foi
+// encerrado sem gravar (descartado, mantido o valor do servidor, composto sem
+// mudança). Devolve o id dessa origem, ou null. Origem gravada (confirmada, ou
+// encerrada por já estar no servidor ou com recibo, como o lote vazio do
+// PEND-03), viva ou ausente: null (a dependência declarada continua segurando o
+// aviso enquanto ela não grava).
+const gravou=d=>d.estado==='confirmado'||!!d.recibo||d.estado==='dispensado'&&/ja_presente/.test(String(d.decisao?.tipo||''));
+export function avisoSemOrigemGravada(item,itens,agora){
+ const origens=item?.original?.divisao?.origens;
+ if(!Array.isArray(origens)||!origens.length||typeof item.estado!=='string'||terminal(item)||item.leaseAte>agora||!nuncaSaiuDoAparelho(item))return null;
+ const porId=new Map((Array.isArray(itens)?itens:[]).map(i=>[i.id,i]));
+ for(const id of origens){
+  let d=porId.get(id);const vistos=new Set();
+  while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=porId.get(d.substituidaPor);}
+  if(d&&terminal(d)&&!gravou(d))return d.id;
+ }
+ return null;
 }
