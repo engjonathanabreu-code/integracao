@@ -208,6 +208,34 @@ test('PEND-12 tela: na lista, cada pendência da fila fictícia tem o seu grupo 
  }finally{await f.fila.fechar();await limpar();}
 });
 
+test('PEND-12 tela: recusa comprovada atrás de uma raiz que voltou a segurar fica como raiz própria, com "Revisar" e o texto da recusa',async()=>{
+ const {processarIntencao}=await import('../src/fila-intencoes.js'),{reciboLiberaSeguintes,revisaoDeRecusa}=await import('../src/estado-sincronizacao.js');
+ const {enfileirarMeta,erroCom}=await import('./apoio-sync-fila.js');
+ const f=novaFila(),{fila,relogio,ler}=f,recibos=new Map(),rede={leitura:false},{render,limpar}=await renderizador();
+ try{
+  let B=null;
+  const sessao={conta:CONTA_SYNC,dono:'t',sessaoAtual:()=>true,travas:null,
+   preparar:async item=>({operacoes:[{table:'metas',key:{id:uuid(1)},changes:{titulo:item.id}}],antes:{metas:[]},depois:{metas:[]}}),
+   consultarRecibo:async item=>recibos.get(item.pedido)??null,
+   enviar:async item=>{if(item.pedido===B.id)throw Object.assign(new Error('new row violates check constraint'),{status:400,code:'23514'});const r={aliases:{}};recibos.set(item.pedido,r);return r;},
+   reler:async()=>{if(rede.leitura){rede.leitura=false;throw new TypeError('fetch failed');}throw erroCom('diverge',{code:'LEITURA_DIVERGENTE',status:409});}};
+  // A grava com recibo e leitura divergente (libera o seguinte); B, do mesmo registro, sai e é recusado.
+  const A=await enfileirarMeta(fila,{para:'Um'});B=await enfileirarMeta(fila,{de:'Um',para:'Dois'});
+  for(let n=0;n<4;n++){try{await processarIntencao(fila,sessao);}catch{}relogio.agora+=1000;}
+  assert.deepEqual([reciboLiberaSeguintes(ler(A.id)),ler(B.id).estado,revisaoDeRecusa(ler(B.id))],[true,'bloqueado_validacao',true]);
+  // A conferência seguinte de A cai por rede: A volta a segurar o seguinte.
+  rede.leitura=true;relogio.agora=ler(A.id).proximaTentativa;
+  try{await processarIntencao(fila,sessao);}catch{}
+  assert.equal(reciboLiberaSeguintes(ler(A.id)),false);
+  const itens=await fila.listar(CONTA_SYNC),html=render(syncCom(itens),relogio.agora,()=>{});
+  assert.doesNotMatch(html,/<ul aria-label="Aguardando /,'B não aparece como quem só espera A');
+  assert.doesNotMatch(html,/será enviada depois que ela for concluída|seguinte aguarda este item/);
+  const acoesB=html.match(new RegExp(`role="group" aria-label="Ações: metas “Dois”[^"]*">(.*?)</div>`))?.[1]||'';
+  assert.match(acoesB,/>Revisar esta alteração</);
+  assert.match(acoesB,/>Descartar sem enviar</);
+ }finally{await fila.fechar();await limpar();}
+});
+
 // Recado da onda 2: a correção que deixa o registro como estava antes da
 // recusa é encerrada sem envio (composicao_sem_mudanca), mas a espera do
 // formulário só terminava no tempo limite, em "enviando em segundo plano".
