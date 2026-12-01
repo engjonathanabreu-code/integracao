@@ -427,6 +427,12 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const encerrado=await fila.encerrarSemGravacao(conta,id,{saida,ausencia,visto,copiaBaixada:!!baixarCopia});conferir();
   if(revisao?.id===id)revisao=null;sinalizar();await atualizar();return encerrado;
  }
+ // "Arquivar com cópia", for a request pending for DIAS_ARQUIVAR_COM_COPIA days
+ // or more: the copy first, then the same proof, then closed as dispensed.
+ async function arquivarComCopia(id,{baixarCopia}={}){
+  if(typeof baixarCopia!=='function')throw Error('Baixe a cópia de recuperação antes de arquivar esta pendência.');
+  return encerrarSemGravar(id,'arquivar_com_copia',baixarCopia);
+ }
  async function descartar(id){
   // PEND-12: outside the review of a proven refusal (below, unchanged), the
   // discard needs its own proof that nothing was written.
@@ -492,5 +498,5 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const salvo=await fila.exportar(conta),ids=new Set(salvo.intencoes.map(i=>i.id));
   return {...salvo,naoPersistidas:emCurso.filter(i=>!ids.has(i.id))};
  }
- return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
+ return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,arquivarComCopia,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
 }

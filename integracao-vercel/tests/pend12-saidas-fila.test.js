@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 import {revisaoDeRecusa,terminal,motivoEspera} from '../src/estado-sincronizacao.js';
-import {provaParaDescartar,nuncaSaiuDoAparelho,marcaDoPedido} from '../src/saidas-pendencias.js';
+import {provaParaDescartar,provaParaArquivarComCopia,nuncaSaiuDoAparelho,marcaDoPedido,DIAS_ARQUIVAR_COM_COPIA} from '../src/saidas-pendencias.js';
 import {novaFila,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
 
 const M=uuid(1),N=uuid(2);
@@ -304,5 +304,145 @@ test('PEND-12: o descarte de recusa comprovada pela prévia continua como era (l
   await a.diario.previa(A.id);await a.diario.descartar(A.id);
   assert.deepEqual(a.ler(A.id).decisao,{tipo:'manter_remoto',em:a.relogio.agora});
   assert.ok(a.chamadas.leituras>leituras);assert.deepEqual(a.chamadas.consultas,[]);
+ }finally{a.diario.fechar();}
+});
+
+// "Arquivar com cópia": o prazo vem da constante única (F1-B, 7 dias enquanto o dono não responde).
+const DIA=86400000,PRAZO=DIAS_ARQUIVAR_COM_COPIA*DIA;
+// A cópia como a tela a entrega: registra a chamada e confere que nada foi encerrado antes dela.
+const copia=(a,id,resultado=true)=>{const c={chamadas:0,estados:[]};c.baixar=async()=>{c.chamadas++;c.estados.push(a.ler(id).estado);if(resultado instanceof Error)throw resultado;return resultado;};return c;};
+
+test('PEND-12 regra: "Arquivar com cópia" só depois do prazo, e com a mesma prova de que nada foi gravado',()=>{
+ assert.equal(DIAS_ARQUIVAR_COM_COPIA,7,'F1-B: 7 dias até o dono decidir; o número só existe nesta constante');
+ const criadoEm=1_000_000,agora=criadoEm+PRAZO,original={modulo:'metas',preparar:true,intencao:{edicoes:[],arquivos:{}}};
+ const nunca={original,estado:'pendente_local',tentativas:0,tentativasTotais:0,criadoEm};
+ const enviado={...nunca,payload:[{table:'metas'}],preparado:{antes:{},depois:{}},tentativas:1,tentativasTotais:1,enviadoEm:criadoEm+10};
+ for(const [motivo,item,esperado] of [
+  ['só espera outra, nunca enviada',nunca,'nunca_enviado'],
+  ['conflito achado na preparação',{...nunca,estado:'bloqueado_conflito',erro:{codigo:'PT409',fase:'preparacao',rejeicaoConfirmada:true}},'nunca_enviado'],
+  ['resultado desconhecido há uma semana',{...enviado,estado:'resultado_desconhecido'},'consulta_pedido'],
+  ['recusa comprovada, já enviada',{...enviado,estado:'bloqueado_validacao',erro:{rejeicaoConfirmada:true,status:400}},'consulta_pedido'],
+  ['recusa não comprovada',{...enviado,estado:'bloqueado_validacao',erro:{rejeicaoConfirmada:false}},'consulta_pedido'],
+  ['tentativa do protocolo 1 importada',{...enviado,enviadoEm:undefined,tentativas:0,tentativasTotais:0,estado:'resultado_desconhecido',original:{...original,preparar:false,legado:{}}},'consulta_pedido'],
+  // Negadas.
+  ['com recibo',{...enviado,estado:'confirmado_aguardando_leitura',recibo:{aliases:{}}},null],
+  ['reserva ativa',{...nunca,leaseAte:agora+1},null],
+  ['encerrada',{...nunca,estado:'dispensado'},null],
+  ['sem data de criação',{...nunca,criadoEm:undefined},null],
+  ['aviso de rascunho antigo (fora da fila)',{...nunca,estado:'legado_revisao'},null],
+ ])assert.equal(provaParaArquivarComCopia(item,agora),esperado,motivo);
+ // Um milissegundo antes do prazo: ainda não.
+ assert.equal(provaParaArquivarComCopia(nunca,agora-1),null);
+ assert.equal(provaParaArquivarComCopia({...enviado,estado:'resultado_desconhecido'},agora-1),null);
+ // Falhas e conferências posteriores (atualizadoEm) não reiniciam nem adiantam a contagem.
+ assert.equal(provaParaArquivarComCopia({...nunca,atualizadoEm:agora},agora),'nunca_enviado');
+ assert.equal(provaParaArquivarComCopia({...nunca,atualizadoEm:1},agora-1),null);
+});
+
+test('PEND-12 "Arquivar com cópia": item nunca enviado, parado há mais do prazo, é exportado e depois encerrado, sem rede',async()=>{
+ const a=ambiente();
+ try{
+  const A=await a.alterar({status:'invalido'});
+  await a.diario.executar();
+  const B=await a.alterar({status:'bom'});
+  const antes=a.ler(B.id);
+  // Antes do prazo: nega e nem baixa a cópia.
+  a.relogio.agora=antes.criadoEm+PRAZO-1;
+  let c=copia(a,B.id);
+  await naoChama(a,async()=>{await assert.rejects(a.diario.arquivarComCopia(B.id,{baixarCopia:c.baixar}),{code:'REVISAO_NECESSARIA'});});
+  assert.equal(c.chamadas,0);assert.deepEqual(a.ler(B.id),antes);
+  // No prazo, sem rede: a cópia é baixada com o item ainda aberto e só então ele é encerrado.
+  a.relogio.agora=antes.criadoEm+PRAZO;a.ganchos.semRede=true;
+  c=copia(a,B.id);
+  await naoChama(a,async()=>{await a.diario.arquivarComCopia(B.id,{baixarCopia:c.baixar});});
+  assert.deepEqual([c.chamadas,c.estados],[1,['pendente_local']],'exporta antes de encerrar');
+  const depois=a.ler(B.id);
+  assert.equal(depois.estado,'dispensado');
+  assert.deepEqual(depois.decisao,{tipo:'manter_remoto',em:a.relogio.agora,saida:'arquivar_com_copia',prova:'nunca_enviado',estadoAnterior:'pendente_local',copiaBaixada:true,diasLimite:DIAS_ARQUIVAR_COM_COPIA});
+  preservado(depois,antes);
+  assert.deepEqual((await a.fila.exportar(CONTA)).intencoes.find(i=>i.id===B.id).original,antes.original);
+  // A recusada, já enviada, não foi arquivada junto.
+  assert.equal(a.ler(A.id).estado,'bloqueado_validacao');
+  // Repetir não muda nada nem baixa outra cópia.
+  c=copia(a,B.id);
+  await assert.rejects(a.diario.arquivarComCopia(B.id,{baixarCopia:c.baixar}),{code:'REVISAO_NECESSARIA'});
+  assert.equal(c.chamadas,0);assert.deepEqual(a.ler(B.id),depois);
+ }finally{a.diario.fechar();}
+});
+
+test('PEND-12 "Arquivar com cópia": pedido já enviado só é arquivado com o null da consulta, e nunca mais é reenviado',async()=>{
+ const a=ambiente();
+ try{
+  // Resposta perdida: resultado desconhecido. Uma semana sem rede depois, continua pendente.
+  a.ganchos.enviar=()=>{throw semRede();};
+  const A=await a.alterar({status:'novo'});
+  await a.diario.executar();
+  a.ganchos.enviar=null;
+  const antes=a.ler(A.id);
+  assert.deepEqual([antes.estado,Number.isFinite(antes.enviadoEm)],['resultado_desconhecido',true]);
+  a.relogio.agora=antes.criadoEm+PRAZO;a.chamadas.consultas.length=0;
+  const leituras=a.chamadas.leituras,c=copia(a,A.id);
+  await a.diario.arquivarComCopia(A.id,{baixarCopia:c.baixar});
+  const depois=a.ler(A.id);
+  assert.deepEqual([c.chamadas,c.estados],[1,['resultado_desconhecido']]);
+  assert.deepEqual(a.chamadas.consultas,[A.id],'a consulta do pedido é feita depois da cópia, na hora de encerrar');
+  assert.deepEqual(depois.decisao,{tipo:'manter_remoto',em:a.relogio.agora,saida:'arquivar_com_copia',prova:'consulta_pedido_ausente',estadoAnterior:'resultado_desconhecido',copiaBaixada:true,diasLimite:DIAS_ARQUIVAR_COM_COPIA});
+  preservado(depois,antes);
+  assert.equal(a.chamadas.leituras,leituras);
+  // Passagens seguintes não tocam mais no pedido arquivado.
+  const envios=[...a.chamadas.envios];
+  for(let n=0;n<3;n++){a.relogio.agora+=DIA;await a.diario.executar();}
+  assert.deepEqual(a.chamadas.envios,envios);assert.deepEqual(a.ler(A.id),depois);
+  assert.equal(a.atual(M).status,'ok');
+ }finally{a.diario.fechar();}
+});
+
+test('PEND-12 "Arquivar com cópia" negado: recibo no servidor, consulta sem resposta, cópia não baixada, reserva ativa e gravação com recibo',async()=>{
+ const a=ambiente();
+ try{
+  a.ganchos.enviar=()=>{throw semRede();};
+  const A=await a.alterar({status:'novo'});
+  await a.diario.executar();
+  a.ganchos.enviar=null;
+  const antes=a.ler(A.id);
+  a.relogio.agora=antes.criadoEm+PRAZO;
+  // Sem a função de cópia não há arquivamento.
+  await assert.rejects(a.diario.arquivarComCopia(A.id),/cópia/);
+  await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia:true}),/cópia/);
+  // Cópia que falha, ou que não confirma o download: nem consulta o servidor.
+  for(const resultado of [false,null,'sim',{ok:true},new Error('download bloqueado')]){
+   const c=copia(a,A.id,resultado);
+   await naoChama(a,async()=>{await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia:c.baixar}));});
+   assert.equal(c.chamadas,1);assert.deepEqual(a.ler(A.id),antes);
+  }
+  // O servidor tinha gravado (resposta perdida): a consulta devolve o recibo e nada é arquivado.
+  for(const [resposta,codigo] of [[async()=>({aliases:{}}),'REVISAO_NECESSARIA'],[async()=>undefined,'RECIBO_INCONCLUSIVO'],[async()=>{throw semRede();},'RECIBO_INCONCLUSIVO']]){
+   a.ganchos.consultar=resposta;
+   const c=copia(a,A.id);
+   await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia:c.baixar}),{code:codigo});
+   assert.equal(c.chamadas,1,'a cópia foi baixada, mas o item continua na fila');assert.deepEqual(a.ler(A.id),antes);
+  }
+  // A fila não arquiva sem a cópia confirmada, mesmo com a prova.
+  await assert.rejects(a.fila.encerrarSemGravacao(CONTA,A.id,{saida:'arquivar_com_copia',ausencia:null,visto:marcaDoPedido(antes)}),{code:'REVISAO_NECESSARIA'});
+  await assert.rejects(a.fila.encerrarSemGravacao(CONTA,A.id,{saida:'arquivar_com_copia',ausencia:null,visto:marcaDoPedido(antes),copiaBaixada:'sim'}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual(a.ler(A.id),antes);
+  // Outra aba reserva o item enquanto a cópia é baixada: nega no encerramento.
+  a.ganchos.consultar=null;
+  let c={baixar:async()=>{await reservadoPorOutro(a,A.id);return true;}};
+  await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia:c.baixar}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).decisao],['resultado_desconhecido',undefined]);
+  // Reserva ativa desde antes: nem baixa a cópia.
+  c=copia(a,A.id);
+  await naoChama(a,async()=>{await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia:c.baixar}),{code:'REVISAO_NECESSARIA'});});
+  assert.equal(c.chamadas,0);
+  // Reserva vencida; a fila reenvia sozinha e a leitura diverge: com recibo, não há arquivamento, por mais antigo que seja.
+  a.relogio.agora+=61000;a.ganchos.diverge=true;
+  await a.diario.executar();
+  const gravado=a.ler(A.id);
+  assert.deepEqual([gravado.estado,!!gravado.recibo],['confirmado_aguardando_leitura',true]);
+  a.relogio.agora+=30*DIA;
+  c=copia(a,A.id);
+  await naoChama(a,async()=>{await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia:c.baixar}),{code:'REVISAO_NECESSARIA'});});
+  assert.equal(c.chamadas,0);assert.deepEqual(a.ler(A.id),gravado);
  }finally{a.diario.fechar();}
 });
