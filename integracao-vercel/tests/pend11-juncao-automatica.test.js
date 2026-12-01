@@ -210,6 +210,27 @@ test('PEND-11 [usuarios]: preferência de notificação alterada em dois aparelh
  }
 });
 
+test('PEND-11 com PEND-12: a junção depois da recusa lê a edição sobre a base do pedido descartado, como a preparação leu',async()=>{
+ const a=ambienteConciliacao({colecao:'metas',registro:{id:R,titulo:'Título',observacoes:'Obs'}});
+ try{
+  // A edição 1 nunca saiu do aparelho; a edição 2 foi feita por cima do valor dela.
+  const primeira=await editar(a,'metas',r=>{r.titulo='Título 1';});
+  const visto=structuredClone(a.servidor);visto.metas[0].titulo='Título 1';
+  const segunda=await editar(a,'metas',r=>{r.titulo='Título 2';},visto);
+  await a.diario.descartar(primeira.id);
+  assert.equal(a.ler(primeira.id).estado,'dispensado');
+  // A preparação da 2 já usa a base da descartada; outra pessoa muda outro campo antes do envio.
+  a.ganchos.antesDoEnvio.push(()=>{a.atual(R).observacoes='Obs de outra pessoa';});
+  await passar(a);
+  const recusado=a.ler(segunda.id);
+  assert.equal(recusado.erro.codigo,'PT409');assert.equal(recusado.payload[0].expected.titulo,'Título');
+  assert.equal(recusado.estado,'substituido','sem a base da descartada, a junção veria conflito no título (Título 1 × Título) e deixaria em revisão');
+  await passar(a);
+  assert.deepEqual(await estados(a),['dispensado','substituido','confirmado']);
+  assert.deepEqual(a.atual(R),{id:R,titulo:'Título 2',observacoes:'Obs de outra pessoa'});
+ }finally{a.diario.fechar();}
+});
+
 test('PEND-11: pedido que leva arquivo ou muda a lista de anexos continua fora da junção automática (revisão)',async()=>{
  const a=ambienteConciliacao({colecao:'metas',registro:{id:R,titulo:'Título',observacoes:'Obs',arquivos:[]}});
  try{

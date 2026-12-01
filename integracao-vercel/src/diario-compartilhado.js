@@ -38,9 +38,9 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  // `db`, it is read over the base of the discarded request instead (rules in
  // saidas-pendencias.js). The stored original is never rewritten.
  let basesDe=null,basesItems=null;
- const semBaseDescartada=(item,edicoes,db,preparar=x=>x)=>{
+ const semBaseDescartada=(item,edicoes,db,preparar=x=>x,opcoes)=>{
   if(basesItems!==items){basesItems=items;basesDe=basesDescartadas(items);}
-  const alternativa=basesDe(item);
+  const alternativa=basesDe(item,opcoes);
   return alternativa?edicoesSemBaseDescartada(preparar(alternativa),edicoes,db,{aliases:aliases()}):edicoes;
  };
  function materializar(remoto){
@@ -145,10 +145,10 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    await atualizar();
   }
  }
- async function lerItem(item){
+ async function lerItem(item,opcoes){
   conferir();const ler=originais=>remapearIdentidades(originais,aliases()).filter(e=>preservarDerivadasFixadas(item)||!edicaoDerivada(e));
   const edicoes=ler(item.original.intencao.edicoes||[]);
-  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes:semBaseDescartada(item,edicoes,remoto.db,ler)};
+  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes:semBaseDescartada(item,edicoes,remoto.db,ler,opcoes)};
  }
  async function prepararItem(item){
   const {remoto,edicoes}=await lerItem(item);
@@ -195,7 +195,8 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  // record and merge by field. Order of guards: durable marker of the attempt
  // first (it counts the attempts and holds the wait between them); then the
  // receipt lookup of the refused request (only an explicit null proves it wrote
- // nothing); then the same field merge used by preparation. A clean merge
+ // nothing); then the same field merge used by preparation, over the base of a
+ // discarded request where the preparation used it (PEND-12). A clean merge
  // replaces the refused request through the review path (`substituirId`) and the
  // new request inherits the count; a merge that leaves nothing to write closes
  // it as already on the server; anything else leaves it in review exactly as
@@ -214,7 +215,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     const ausencia=await consultarRecibo(item);
     if(ausencia!==null)continue;
     conferir();verificar();
-    const {remoto,edicoes}=await lerItem(item),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
+    const {remoto,edicoes}=await lerItem(item,{recusado:true}),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
     if(r.conflitos.length)continue;
     await validar();conferir();verificar();
     if(!extrairIntencao(remoto.db,r.dados).length){

@@ -116,9 +116,12 @@ export function basesDescartadas(items){
  if(!items.some(descartadaSemGravar))return ()=>null;
  const porId=new Map(items.map(i=>[i.id,i]));
  const resolver=id=>{let d=porId.get(id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=porId.get(d.substituidaPor);}return d;};
- return item=>{
+ // PEND-11, `recusado`: the request was refused on send with proof and a new one
+ // is being made from its edits (automatic merge). Its payload stays as it is;
+ // the new request reads the edits over the same bases its preparation used.
+ return (item,{recusado=false}={})=>{
   const o=item?.original,originais=o?.intencao?.edicoes;
-  if(!Array.isArray(originais)||!originais.length||item.payload!=null||o.preparar!==true||o.substitui||o.legado)return null;
+  if(!Array.isArray(originais)||!originais.length||item.payload!=null&&!recusado||o.preparar!==true||o.substitui||o.legado)return null;
   const descartadas=[...new Set((item.dependencias||o.dependencias||[]).map(resolver))]
    .filter(d=>descartadaSemGravar(d)&&d.id!==item.id&&d.ordem<item.ordem).sort((a,b)=>b.ordem-a.ordem);
   let edicoes=originais;
