@@ -28,7 +28,8 @@ const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
 import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
-import {podeRetomarLeituraAutomaticamente,requerRevisaoFila} from './estado-sincronizacao.js';
+import {podeRetomarLeituraAutomaticamente} from './estado-sincronizacao.js';
+import {pedeRevisao} from './acoes-pendencias.js';
 import {atrasoProximaPassagem} from './agenda-passagem.js';
 import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
@@ -62,7 +63,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   // A timed-out confirmation is reported as background work only while its
   // queued intention does not require review.
   // PEND-09: after a composition the audit line is also in the archived entries; the live request answers.
-  const exigeRevisao=id=>{const item=pedidoDaAuditoria(diario.current?.itens()||[],id);return !!item&&requerRevisaoFila(item);};
+  const exigeRevisao=id=>{const item=pedidoDaAuditoria(diario.current?.itens()||[],id);return !!item&&pedeRevisao(item);};
   if(!confirmacoes.current)confirmacoes.current=criarConfirmacoesMutacoes({exigeRevisao});
   const rejeitarConfirmacoes=(mensagem,codigo,causa)=>confirmacoes.current.falhar(erroConfirmacao(mensagem,codigo,causa));
   const municipioAtivo=useRef(null),desatualizados=useRef(new Set());
@@ -130,7 +131,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     setPendencias(ativas);
     setPreviaPendencia(p=>p&&!ativas.some(i=>i.id===p.id)?null:p);
     pending.current=ativas.length>0;
-    const bloqueadas=ativas.filter(requerRevisaoFila);
+    // PEND-12: a junção automática ainda por fazer não conta como revisão.
+    const bloqueadas=ativas.filter(i=>pedeRevisao(i));
     setStatus(bloqueadas.length?`${bloqueadas.length} alteração(ões) aguardando revisão; as demais podem sincronizar.`:gravacoesLocais.current>0?'Guardando alterações neste aparelho…':pending.current?'Alterações guardadas neste aparelho; aguardando confirmação.':'Dados compartilhados no Supabase');
   };
   const edicoesDiario=()=>{
@@ -847,7 +849,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     }catch{return false;}finally{if(gen===generation.current){busy.current=false;if(pending.current){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
   };
   const erroFila=pendencias.some(i=>i.estado==='persistencia_falhou')?'O navegador não conseguiu guardar uma alteração. Baixe uma cópia antes de sair.':'';
-  const filaRevisavel=pendencias.some(requerRevisaoFila);
+  const filaRevisavel=pendencias.some(i=>pedeRevisao(i));
   const erroGlobal=[erroFila,error,avisoExportacao].filter(Boolean).join(' ');
-  return {avisoSessao,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
+  return {avisoSessao,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
 }

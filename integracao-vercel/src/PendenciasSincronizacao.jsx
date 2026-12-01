@@ -12,15 +12,21 @@ import {avisoAguardandoEnvio} from './aviso-aguardando-envio.js';
 import {temConexao} from './conexao-rede.js';
 import {temSessao} from './dados-compartilhados.js';
 import {correcaoPelaTela,correcaoJaGuardada,TEXTO_CORRIGIR,TEXTO_RETOMAR_MESMO,TEXTO_JA_GUARDADA,textoDescartarRecusa} from './correcao-pendencia.js';
+import {acoesPendencia,situacaoPendencia,tentandoSozinho,pedeRevisao,gruposRecusasIguais} from './acoes-pendencias.js';
 const estados={persistencia_falhou:'Ainda não guardada — exporte antes de sair',legado_revisao:'Original preservado para revisão',pendente_local:'Guardada no aparelho',resultado_desconhecido:'Resultado desconhecido',confirmado_aguardando_leitura:'Confirmada; aguardando leitura',bloqueado_conflito:'Valores diferentes — revisar',bloqueado_validacao:'Campos ou vínculos — revisar',falha_transitoria:'Aguardando nova tentativa'};
 const motivos={RESPONSAVEL_INDISPONIVEL:'O responsável escolhido não está ativo no cadastro atual.',IDENTIDADE_OUTRA_META:'Um item pertence a outra meta. Preserve o histórico.',23503:'Uma referência está indisponível.',ARQUIVO_LOCAL_AUSENTE:'O arquivo original não está disponível neste aparelho.'};
 // PEND-04: gravada no servidor (há recibo); só a leitura continua sendo conferida.
-const rotulo=i=>{if(leituraDivergenteComRecibo(i))return 'Gravado; conferindo';if(falhaPreparacaoSemEnvio(i))return 'Falhou antes de enviar';if(i.erro?.tempoLimiteRepetido)return 'Banco demorando — nova tentativa em cerca de 1 hora';const categoria=i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;return categoria==='sessao'?'Sessão expirada — autenticar novamente':categoria==='permissao'?'Permissão insuficiente — solicitar revisão':categoria==='versao'&&!i.estado.startsWith('bloqueado')?'Aguardando atualização do sistema':estados[i.estado]||i.estado;};
+const rotulo=(i,agora=Date.now())=>{if(leituraDivergenteComRecibo(i))return 'Gravado; conferindo';if(tentandoSozinho(i,agora))return 'Tentando resolver sozinho';if(falhaPreparacaoSemEnvio(i))return 'Falhou antes de enviar';if(i.erro?.tempoLimiteRepetido)return 'Banco demorando — nova tentativa em cerca de 1 hora';const categoria=i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;return categoria==='sessao'?'Sessão expirada — autenticar novamente':categoria==='permissao'?'Permissão insuficiente — solicitar revisão':categoria==='versao'&&!i.estado.startsWith('bloqueado')?'Aguardando atualização do sistema':estados[i.estado]||i.estado;};
 const categoriaDe=i=>i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;
 const ativa=i=>!!i&&!['confirmado','substituido','dispensado'].includes(i.estado);
 // Transient failures keep retrying on their own; from 8 failures on they are
 // shown as late, never as something the user must review.
 const atrasada=i=>!!i.erro&&(i.falhas||0)>=8&&categoriaDe(i)==='transitoria'&&!requerRevisaoFila(i)&&!i.erro.tempoLimiteRepetido;
+// PEND-12 (tela): os botões de cada item (regras em acoes-pendencias.js).
+// "Revisar" é o de sempre; os outros só aparecem quando o hook oferece a função
+// (no aplicativo, sempre: "Baixar cópia" existe para todo item).
+const LIGACOES={corrigir:'abrirRegistro',revisar:'abrirPendencia',enviar:'flush',descartar:'descartarPendencia',arquivar:'arquivarPendencia',dispensar_legado:'dispensarAvisoLegado',baixar:'reopen'};
+const botoes={display:'flex',flexWrap:'wrap',gap:6,alignItems:'center'};
 const registroIndisponivel=i=>categoriaDe(i)==='registro_indisponivel';
 function tituloPendencia(i){
  const e=(i?.original?.intencao?.edicoes||[]).find(e=>e.colecao!=='auditoria'),v=[e?.depois?.valor,e?.antes?.valor].find(x=>x&&typeof x==='object')||{};
@@ -55,7 +61,7 @@ function agruparPorCausa(itens){
 // recusado) não tem ação própria: a ação única fica no item que segura o grupo.
 export function textoCausaRaiz(raiz,n){
  const quantas=n===1?'1 alteração seguinte aguarda':`${n} alterações seguintes aguardam`;
- return requerRevisaoFila(raiz)?`${quantas} este item. Revise só este item para liberar ${n===1?'a seguinte':'todas'}; ${n===1?'ela continua guardada':'elas continuam guardadas'} neste aparelho.`:`${quantas} este item e ${n===1?'será enviada':'serão enviadas'} automaticamente depois dele.`;
+ return pedeRevisao(raiz)?`${quantas} este item. Revise só este item para liberar ${n===1?'a seguinte':'todas'}; ${n===1?'ela continua guardada':'elas continuam guardadas'} neste aparelho.`:`${quantas} este item e ${n===1?'será enviada':'serão enviadas'} automaticamente depois dele.`;
 }
 function DetalhesValidacao({item}){
  const dados=detalhesValidacaoLocal(item);
@@ -79,26 +85,47 @@ function EnviarSemResponsaveis({lista,ocupado,enviar}){
  return <><p>{t.aviso}</p><button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(t.confirmar))enviar();}}>{t.botao}</button></>;
 }
 const valor=v=>v===undefined?'Não disponível nesta leitura':v===null?'Ausente':typeof v==='object'?JSON.stringify(v,null,2):String(v);
-export default function PendenciasSincronizacao({sync,abrirRegistro}){
+export default function PendenciasSincronizacao({sync,abrirRegistro,agora:agoraFixo}){
  const [ocupado,setOcupado]=useState(false);
  const p=sync.previaPendencia&&sync.pendencias?.some(i=>i.id===sync.previaPendencia.id)?sync.previaPendencia:null;
  // PEND-09: na recusa de validação de um registro com formulário, a ação principal é corrigir pela tela.
  const correcao=p&&!p.somenteExportar&&typeof abrirRegistro==='function'?correcaoPelaTela(p.item):null;
  const jaGuardada=!!correcao&&correcaoJaGuardada(p.item,sync.pendencias);
+ const [lote,setLote]=useState('');
  const executar=async fn=>{if(ocupado)return;setOcupado(true);try{await fn();}finally{setOcupado(false);}};
+ const agora=agoraFixo??Date.now(),todas=typeof sync.todasIntencoes==='function'?sync.todasIntencoes():sync.pendencias||[];
+ // PEND-09: "Corrigir e reenviar" também na lista, não só na prévia.
+ const corrigirNaLista=i=>{const c=typeof abrirRegistro==='function'?correcaoPelaTela(i,agora):null;return c&&!correcaoJaGuardada(i,sync.pendencias,agora)?c:null;};
+ const acionar=(i,a)=>{
+  if(a.confirmar&&!window.confirm(a.confirmar))return;
+  if(a.tipo==='corrigir'){const c=correcaoPelaTela(i);if(c){sync.fecharPrevia?.();abrirRegistro(c.rota);}return;}
+  const fn=sync[LIGACOES[a.tipo]];
+  executar(()=>a.tipo==='enviar'||a.tipo==='baixar'?fn():fn(i.id));
+ };
  const item=(i,raiz=null)=>{
-  const atraso=atrasada(i),indisponivel=registroIndisponivel(i);
-  return <>{i.original.modulo} · {raiz?`aguardando ${tituloPendencia(raiz)}`:atraso?'atrasado (tentando novamente automaticamente)':indisponivel?'Registro indisponível — recriar ou descartar':rotulo(i)} · tentativa {i.tentativas}{motivos[i.erro?.codigo]&&<span> · {motivos[i.erro.codigo]}</span>}
-   <p>{raiz?'Esta alteração será enviada depois que a anterior for concluída. Ela continua guardada neste aparelho.':atraso?'A conexão com o servidor está instável. As tentativas continuam automaticamente; nenhuma ação é necessária.':indisponivel?'O registro foi apagado ou ficou sem permissão para esta conta. Na revisão você pode descartar esta alteração; para recriá-lo, cadastre o registro novamente. O original continua preservado.':orientacaoPendencia(i)}</p>
+  const atraso=atrasada(i),indisponivel=registroIndisponivel(i),sozinho=!raiz&&tentandoSozinho(i,agora);
+  const acoes=acoesPendencia(i,{itens:todas,agora,raiz,atrasada:atraso,corrigir:!raiz&&!!corrigirNaLista(i)}).filter(a=>['corrigir','revisar'].includes(a.tipo)||typeof sync[LIGACOES[a.tipo]]==='function');
+  const situacao=raiz?'':situacaoPendencia(i,{agora});
+  return <>{i.original.modulo} · {raiz?`aguardando ${tituloPendencia(raiz)}`:atraso?'atrasado (tentando novamente automaticamente)':indisponivel?'Registro indisponível — recriar ou descartar':rotulo(i,agora)} · tentativa {i.tentativas}{motivos[i.erro?.codigo]&&<span> · {motivos[i.erro.codigo]}</span>}
+   <p>{raiz?`Esta alteração espera ${tituloPendencia(raiz)} e será enviada depois que ela for concluída. Ela continua guardada neste aparelho; se não quiser mais enviá-la, você pode descartá-la.`:atraso?'A conexão com o servidor está instável. As tentativas continuam automaticamente; nenhuma ação é necessária.':sozinho?situacao:indisponivel?'O registro foi apagado ou ficou sem permissão para esta conta. Na revisão você pode descartar esta alteração; para recriá-lo, cadastre o registro novamente. O original continua preservado.':orientacaoPendencia(i)}</p>
+   {situacao&&!sozinho&&!atraso&&<p>{situacao}</p>}
    {!raiz&&<DetalhesValidacao item={i}/>}
    <details><summary>Diagnóstico desta alteração</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(sync.diagnosticarPendencia?.(i.id)||diagnosticoOperacao(i),null,2)}</pre><p>A propagação para outros aparelhos exige observação na outra sessão.</p></details>
-   {!atraso&&!raiz&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.abrirPendencia(i.id))}>Revisar esta alteração</button>}</>;
+   {acoes.length>0&&<div style={botoes} role="group" aria-label={`Ações: ${tituloPendencia(i)}`}>{acoes.map(a=><button key={a.tipo} className={a.principal?'btn btn-sm btn-primario':'btn btn-sm'} disabled={ocupado} onClick={()=>acionar(i,a)}>{a.rotulo}</button>)}</div>}</>;
+ };
+ const lotes=typeof sync.descartarEmLote==='function'?gruposRecusasIguais(sync.pendencias||[],{agora,itens:todas}):[];
+ const descartarLote=g=>{
+  if(!window.confirm(g.confirmar))return;
+  executar(async()=>{
+   const r=await sync.descartarEmLote(g.ids),feitas=r?.descartadas?.length||0,ficaram=r?.mantidas?.length||0;
+   setLote(feitas||ficaram?`${feitas===1?'1 alteração descartada':`${feitas} alterações descartadas`}.`+(ficaram?` ${ficaram===1?'1 continua':`${ficaram} continuam`} na lista: não foi possível confirmar com o servidor que nada foi gravado.`:''):'');
+  });
  };
  if(!sync.pendencias?.length&&!p&&!sync.falhasAtualizacao?.length)return null;
  const aguardandoEnvio=avisoAguardandoEnvio(sync.pendencias,{online:temConexao(),sessao:temSessao()});
  return <section style={{padding:'8px 18px'}} aria-label="Sincronização de alterações">
   {aguardandoEnvio&&<p role="status" style={{margin:'0 0 6px',fontSize:13}}>{aguardandoEnvio}</p>}
-  {sync.pendencias?.some(requerRevisaoFila)&&!sync.erroGlobal&&<div className="topo-acoes" aria-label="Ações da fila">
+  {sync.pendencias?.some(i=>pedeRevisao(i,agora))&&!sync.erroGlobal&&<div className="topo-acoes" aria-label="Ações da fila">
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.flush)}>Retomar tentativas automáticas</button>
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.reopen)}>Baixar cópia completa de recuperação</button>
   </div>}
@@ -108,6 +135,9 @@ export default function PendenciasSincronizacao({sync,abrirRegistro}){
   {sync.pendencias?.length>0&&sync.exportarSomentePendencias&&<><button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.exportarSomentePendencias)}>Baixar somente pendências</button>
    <p>Este arquivo local inclui apenas mudanças em aberto e referências dos arquivos pendentes, sem fotos, documentos ou dados de contexto. Para resgatar o contexto e os anexos, use a cópia completa de recuperação separada.</p></>}
 
+  {lote&&<p role="status">{lote}</p>}
+  {lotes.map(g=><div key={g.chave} role="group" aria-label={g.titulo} style={{margin:'6px 0'}}><p><strong>{g.titulo}.</strong> {g.motivo}</p>
+   <div style={botoes}><button className="btn btn-sm" disabled={ocupado} onClick={()=>descartarLote(g)}>{g.rotulo}</button></div></div>)}
   <ul>{agruparPorCausa(sync.pendencias||[]).map(({raiz,dependentes,listada})=><li key={raiz.id}>{listada?item(raiz):<span>{tituloPendencia(raiz)}</span>}
    {dependentes.length>0&&<p role="note">{textoCausaRaiz(raiz,dependentes.length)}</p>}
    {dependentes.length>0&&<ul aria-label={`Aguardando ${tituloPendencia(raiz)}`}>{dependentes.map(i=><li key={i.id}>{item(i,raiz)}</li>)}</ul>}</li>)}</ul>
@@ -128,7 +158,7 @@ export default function PendenciasSincronizacao({sync,abrirRegistro}){
      <button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm('Reconhecer os valores e arquivos atuais desta prévia sem reenviar a alteração? O pedido e o conteúdo original continuarão arquivados neste aparelho.'))executar(sync.reconhecerPendencia);}}>Reconhecer valores atuais sem reenviar</button>
     </section>:p.conflitos.length&&!(p.item.estado.startsWith('bloqueado')&&!revisaoDeRecusa(p.item)&&!p.item.recibo)?<RevisaoConcorrencia key={p.id} conflitos={p.conflitos} dados={p.dados} resolver={escolhas=>executar(()=>sync.resolverPendencia(escolhas))}/>:<><details><summary>Ver alterações preservadas</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:300,overflow:'auto'}}>{JSON.stringify(p.edicoes,null,2)}</pre></details><button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.resolverPendencia({}))}>Confirmar retomada deste item</button>
      {p.responsaveisIndisponiveis?.length>0&&<EnviarSemResponsaveis lista={p.responsaveisIndisponiveis} ocupado={ocupado} enviar={()=>executar(()=>sync.resolverPendencia({},{semResponsaveis:true}))}/>}</>}
-    {revisaoDeRecusa(p.item)&&!p.item.recibo&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(textoDescartarRecusa(p.item)))executar(sync.descartarPendencia);}}>Descartar esta alteração sem aplicar</button>}
+    {revisaoDeRecusa(p.item)&&!p.item.recibo&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(textoDescartarRecusa(p.item,todas)))executar(sync.descartarPendencia);}}>Descartar esta alteração sem aplicar</button>}
    </>}
    <button className="btn btn-sm" disabled={ocupado} onClick={sync.fecharPrevia}>Fechar prévia</button>
   </section>}

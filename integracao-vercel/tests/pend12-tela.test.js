@@ -5,9 +5,18 @@
 // somente dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 import {provaParaDescartar,provaParaArquivarComCopia,levaArquivo,DIAS_ARQUIVAR_COM_COPIA} from '../src/saidas-pendencias.js';
 import {recuperarAnexosMetas} from '../src/recuperacao-anexos-metas.js';
-import {carregarFilaFicticia,CONTA} from './apoio-fila-ficticia.js';
+import {carregarFilaFicticia,CONTA,CONTAS} from './apoio-fila-ficticia.js';
+import {terminal,LIMITE_REENVIOS_VERSAO} from '../src/estado-sincronizacao.js';
+import {acoesPendencia,situacaoPendencia,motivoSemSaida,textoSemSaida,tentandoSozinho,pedeRevisao,reenviosEsgotados,gruposRecusasIguais,gravacoesJuntadas,textoConfirmarDescarte,TEXTO_TENTANDO_SOZINHO} from '../src/acoes-pendencias.js';
+import {textoDescartarRecusa} from '../src/correcao-pendencia.js';
 
 const DIA=86400000;
 
@@ -46,4 +55,145 @@ test('PEND-12 anexo de meta ainda não enviado: sem descarte nem arquivamento, e
   assert.equal(levaArquivo({original:{intencao:{edicoes:[{colecao:'metas',id:'m',antes:{existe:false},depois:{existe:true,valor:{id:'m',arquivos:[anexo]}}}]}}}),true);
   assert.equal(levaArquivo({original:{legado:{before:{metas:[{id:'m',arquivos:[]}]},after:{metas:[{id:'m',arquivos:[anexo]}]}},intencao:{edicoes:[]}}}),true);
  }finally{await f.fila.fechar();}
+});
+
+// Um item de cada tipo da fila fictícia, aberto pelo código integrado.
+async function abertos(){
+ const f=await carregarFilaFicticia(),lista=[];
+ for(const conta of CONTAS)for(const i of await f.fila.listar(conta))if(!terminal(i))lista.push(i);
+ return {f,lista,R:i=>f.rotuloDe(i.id,i.conta)};
+}
+const SAIDAS=['corrigir','descartar','arquivar','dispensar_legado'];
+
+test('PEND-12 tela: nenhuma pendência da fila fictícia fica sem botão nem sem dizer o que acontece',async()=>{
+ const {f,lista,R}=await abertos(),agora=f.relogio.agora;
+ try{
+  const porMotivo={},sozinhos=[];
+  for(const i of lista){
+   const acoes=acoesPendencia(i,{itens:lista,agora}),tipos=acoes.map(a=>a.tipo);
+   assert.ok(tipos.includes('baixar'),R(i)+': sempre há "Baixar cópia"');
+   const motivo=motivoSemSaida(i,agora);
+   if(tentandoSozinho(i,agora)){sozinhos.push(R(i));assert.deepEqual(tipos,['baixar'],R(i)+': não pede ação');assert.equal(pedeRevisao(i,agora),false);assert.equal(situacaoPendencia(i,{agora}),TEXTO_TENTANDO_SOZINHO);continue;}
+   if(motivo){(porMotivo[motivo]||=[]).push(R(i));assert.ok(!tipos.some(t=>['descartar','arquivar'].includes(t)),R(i));assert.ok(situacaoPendencia(i,{agora}).length>40,R(i)+': diz por que não sai');}
+   else assert.ok(tipos.some(t=>SAIDAS.includes(t)),R(i)+': tem uma saída');
+   // Confirmação de toda saída que encerra, em português e sem código de erro como texto principal.
+   for(const a of acoes.filter(a=>['descartar','arquivar','dispensar_legado'].includes(a.tipo)))assert.match(a.confirmar,/^(Descartar|Arquivar|Baixar)/,R(i));
+  }
+  for(const lista of Object.values(porMotivo))lista.sort();
+  // Os mesmos grupos do teste (g) de tests/fase0-integracao.test.js, cada um com o seu texto.
+  assert.deepEqual(porMotivo,{
+   gravado:['foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','recibo-lote-vazio'],
+   leva_arquivo:['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','meta-anexo','recusa-anexo'],
+   resultado_desconhecido:['desconhecido-rede','falha-429','pausa-versao','recusa-crm','recusa-notificacao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
+   em_reserva:['reserva-ativa']});
+  // PEND-11: conflito no envio com junção automática ainda por fazer (até 3 tentativas): tentando sozinho.
+  assert.deepEqual(sozinhos.sort(),['conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo']);
+  assert.match(textoSemSaida('leva_arquivo'),/não pode ser descartada nem arquivada/);
+  assert.match(textoSemSaida('resultado_desconhecido',{criadoEm:agora},agora),new RegExp(`em ${DIAS_ARQUIVAR_COM_COPIA} dias`));
+  // Passado o prazo, quem tinha resultado desconhecido ganha "Arquivar com cópia", que baixa a cópia antes.
+  const noPrazo=agora+DIAS_ARQUIVAR_COM_COPIA*DIA;
+  for(const r of porMotivo.resultado_desconhecido){
+   const i=lista.find(x=>R(x)===r),a=acoesPendencia(i,{itens:lista,agora:noPrazo}).find(a=>a.tipo==='arquivar');
+   assert.ok(a,r);assert.equal(a.prova,'consulta_pedido');assert.match(a.confirmar,/Primeiro a cópia completa de recuperação é baixada; depois o sistema consulta o servidor/);
+   assert.equal(motivoSemSaida(i,noPrazo),null);
+  }
+  // Quem só espera outro item: descartar (nunca saiu) e baixar; sem revisão e sem "Enviar agora".
+  const dep=lista.find(i=>R(i)==='dep-b'),raiz=lista.find(i=>R(i)==='recusa-varios');
+  assert.deepEqual(acoesPendencia(dep,{itens:lista,agora,raiz}).map(a=>a.tipo),['descartar','baixar']);
+  // Pedido livre que nunca saiu: pode ser enviado agora ou descartado sem rede.
+  assert.deepEqual(acoesPendencia(lista.find(i=>R(i)==='pendente-ficha'),{itens:lista,agora}).map(a=>a.tipo),['revisar','enviar','descartar','baixar']);
+  // Em reserva por outra aba: nada de enviar nem descartar.
+  assert.deepEqual(acoesPendencia(lista.find(i=>R(i)==='reserva-ativa'),{itens:lista,agora}).map(a=>a.tipo),['revisar','baixar']);
+  // O rascunho antigo ilegível: dispensar o aviso depois de baixar o original.
+  const aviso={id:'legado:x',estado:'legado_revisao',original:{modulo:'Rascunho antigo',intencao:{edicoes:[]}},tentativas:0};
+  assert.deepEqual(acoesPendencia(aviso,{agora}).map(a=>a.tipo),['revisar','dispensar_legado','baixar']);
+ }finally{await f.fila.fechar();}
+});
+
+test('PEND-09 na tela: reenvio automático esgotado tem texto próprio; "Corrigir e reenviar" vem primeiro',async()=>{
+ const {f,lista,R}=await abertos(),agora=f.relogio.agora;
+ try{
+  const base=lista.find(i=>R(i)==='recusa-evento');
+  const esgotado={...base,reenvioVersao:{versao:'outra',reenvios:LIMITE_REENVIOS_VERSAO,em:agora}};
+  assert.equal(reenviosEsgotados(esgotado),true);
+  assert.match(situacaoPendencia(esgotado,{agora}),/já reenviou esta alteração sozinho em 5 atualizações do aplicativo/);
+  assert.equal(reenviosEsgotados({...esgotado,reenvioVersao:{reenvios:LIMITE_REENVIOS_VERSAO-1}}),false);
+  assert.doesNotMatch(situacaoPendencia(base,{agora}),/reenviou/);
+  assert.deepEqual(acoesPendencia(esgotado,{itens:lista,agora,corrigir:true}).map(a=>[a.tipo,!!a.principal]),[['corrigir',true],['revisar',false],['descartar',false],['baixar',false]]);
+ }finally{await f.fila.fechar();}
+});
+
+test('PEND-12 tela: recusas iguais (mesmo módulo, código e regra) ganham ação em lote, com a contagem e a cópia antes',()=>{
+ const agora=1_000_000,enviado=(id,erro,extra={})=>({id,estado:'bloqueado_validacao',tentativas:1,tentativasTotais:1,enviadoEm:10,criadoEm:1,payload:[{table:'processos'}],preparado:{antes:{},depois:{}},
+  erro:{status:400,categoria:'validacao',rejeicaoConfirmada:true,fase:'envio',...erro},original:{modulo:'processos',preparar:true,intencao:{edicoes:[],arquivos:{}}},...extra});
+ const regra={codigo:'23514',regra:'processos_etapa_check'};
+ const itens=[enviado('a',regra),enviado('b',regra),enviado('c',{codigo:'23514',regra:'outra'}),enviado('d',{codigo:'P0001'}),
+  enviado('e',regra,{recibo:{aliases:{}}}),enviado('f',regra,{leaseAte:agora+1}),enviado('g',{...regra,rejeicaoConfirmada:false}),
+  enviado('h',regra,{original:{modulo:'metas',preparar:true,intencao:{edicoes:[],arquivos:{}}}})];
+ const grupos=gruposRecusasIguais(itens,{agora});
+ assert.equal(grupos.length,1);
+ assert.deepEqual(grupos[0].ids,['a','b'],'com recibo, em reserva, sem prova da recusa, outra regra e outro módulo ficam fora');
+ assert.equal(grupos[0].rotulo,'Descartar as 2 sem enviar');
+ assert.match(grupos[0].titulo,/^2 alterações de processos recusadas pelo mesmo motivo$/);
+ assert.match(grupos[0].confirmar,/Primeiro a cópia completa de recuperação é baixada\. Depois, para cada uma, o sistema consulta o servidor/);
+ assert.doesNotMatch(grupos[0].titulo,/23514/,'o código não é o texto principal');
+ assert.deepEqual(gruposRecusasIguais([itens[0],itens[2]],{agora}),[],'uma só não é lote');
+ // A contagem de gravações inclui as que um pedido composto juntou.
+ const composto=enviado('k',regra,{original:{modulo:'processos',preparar:true,compoe:['x','y','z'],intencao:{edicoes:[],arquivos:{}}}});
+ assert.match(gruposRecusasIguais([itens[0],composto],{agora})[0].confirmar,/elas juntam 4 gravações/);
+});
+
+test('PEND-09 e 11 na tela: o pedido novo da junção automática avisa que junta várias gravações, seguindo original.substitui',()=>{
+ const composto={id:'A',estado:'substituido',substituidaPor:'B',original:{modulo:'processos',compoe:['x','y','z'],intencao:{edicoes:[]}}};
+ const juntado={id:'B',estado:'substituido',substituidaPor:'C',original:{modulo:'processos',substitui:'A',intencao:{edicoes:[]}}};
+ const novo={id:'C',estado:'bloqueado_conflito',original:{modulo:'processos',substitui:'B',intencao:{edicoes:[]}}};
+ assert.equal(gravacoesJuntadas(novo,[composto,juntado,novo]),3);
+ assert.match(textoDescartarRecusa(novo,[composto,juntado,novo]),/Ela junta 3 gravações deste registro/);
+ // Sem a fila inteira, ou sem pedido composto na cadeia, o texto é o de uma alteração só.
+ assert.match(textoDescartarRecusa(novo),/^Descartar somente esta alteração/);
+ assert.equal(gravacoesJuntadas({...novo,original:{...novo.original,substitui:'Z'}},[composto,novo]),1);
+ // Cadeia circular não trava.
+ assert.equal(gravacoesJuntadas({id:'P',original:{substitui:'Q'}},[{id:'Q',original:{substitui:'P'}}]),1);
+ assert.match(textoConfirmarDescarte(novo,'consulta_pedido',[composto,juntado,novo]),/junta 3 gravações/);
+});
+
+// A lista de verdade (componente React renderizado no servidor) com a fila fictícia aberta.
+async function renderizador(){
+ const dir=await mkdtemp(join(tmpdir(),'integracao-pend12-tela-')),arquivo=join(dir,'ui.cjs');
+ await build({stdin:{contents:`import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';
+   import Pendencias from './src/PendenciasSincronizacao.jsx';
+   export const render=(sync,agora,abrirRegistro)=>renderToStaticMarkup(<Pendencias sync={sync} agora={agora} abrirRegistro={abrirRegistro}/>);`,
+   resolveDir:fileURLToPath(new URL('../',import.meta.url)),sourcefile:'ui.jsx',loader:'jsx'},jsx:'automatic',bundle:true,platform:'node',format:'cjs',outfile:arquivo,logLevel:'silent'});
+ return {render:createRequire(import.meta.url)(arquivo).render,limpar:()=>rm(dir,{recursive:true,force:true})};
+}
+const nada=async()=>true;
+const syncCom=(pendencias,todas=pendencias)=>({pendencias,todasIntencoes:()=>todas,abrirPendencia:nada,flush:nada,descartarPendencia:nada,arquivarPendencia:nada,dispensarAvisoLegado:nada,descartarEmLote:async()=>({descartadas:[],mantidas:[]}),reopen:nada,fecharPrevia:()=>{}});
+
+test('PEND-12 tela: na lista, cada pendência da fila fictícia tem o seu grupo de botões',async()=>{
+ const {f,lista,R}=await abertos(),agora=f.relogio.agora,{render,limpar}=await renderizador();
+ try{
+  for(const conta of CONTAS){
+   const pendencias=lista.filter(i=>i.conta===conta);if(!pendencias.length)continue;
+   const html=render(syncCom(pendencias,await f.fila.listar(conta)),agora,()=>{});
+   const grupos=html.match(/role="group" aria-label="Ações: [^"]*">(.*?)<\/div>/g)||[];
+   assert.equal(grupos.length,pendencias.length,conta+': um grupo de ações por pendência, dependentes incluídos');
+   for(const g of grupos)assert.match(g,/<button[^>]*>Baixar cópia<\/button>/,conta);
+   if(conta===CONTA){
+    assert.equal(html.match(/Tentando resolver sozinho/g)?.length,3);
+    assert.match(html,/não pode ser descartada nem arquivada por aqui/);
+    assert.match(html,/Outra aba ou janela deste aparelho está enviando esta alteração agora/);
+    assert.match(html,/já foi gravada no servidor \(há recibo\)/);
+    assert.match(html,/a resposta do servidor ainda não foi confirmada/);
+    assert.match(html,/>Descartar sem enviar</);
+    assert.match(html,/>Descartar esta alteração</,'quem só espera também pode ser descartado');
+    assert.match(html,/>Enviar agora</);
+   }
+  }
+  // Passado o prazo, "Arquivar com cópia" aparece na lista.
+  const pendencias=lista.filter(i=>i.conta===CONTA);
+  assert.match(render(syncCom(pendencias),agora+DIAS_ARQUIVAR_COM_COPIA*DIA,()=>{}),/>Arquivar com cópia</);
+  // Recusas iguais ganham o botão do lote.
+  const recusa=pendencias.find(i=>R(i)==='recusa-evento'),outra={...recusa,id:'outra-recusa-igual'};
+  assert.match(render(syncCom([recusa,outra]),agora,()=>{}),/2 alterações de eventos recusadas pelo mesmo motivo\.<\/strong>.*>Descartar as 2 sem enviar</s);
+ }finally{await f.fila.fechar();await limpar();}
 });
