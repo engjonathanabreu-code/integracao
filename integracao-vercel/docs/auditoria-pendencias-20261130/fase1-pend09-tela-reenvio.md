@@ -54,6 +54,7 @@ Não alcança, de propósito:
 | Recusa do espelho do status do CRM com o rearme do PEND-01 ainda valendo | PEND-01 |
 | Falha de versão em pausa, esgotada ou do cliente antigo | PEND-07 |
 | Conflito PT409 (qualquer número de junções gastas) | junção automática, PEND-11 (frente 7) |
+| Permissão negada (42501) e registro indisponível: um build novo não muda isso (ajuste da integração da onda 2) | revisão pela tela |
 | Recusa com edição mais nova do mesmo registro esperando composição | composição, frente 5 |
 | Recusa na preparação, pedido nunca enviado, rascunho antigo, ficha em retomada de vínculo | revisão |
 

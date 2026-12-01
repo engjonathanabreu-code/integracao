@@ -251,7 +251,7 @@ export function podeReenviarPorVersao(i,versaoAtual,agora){
  return typeof versaoAtual==='string'&&!!versaoAtual&&i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&
   revisaoDeRecusa(i)&&e?.rejeicaoConfirmada===true&&(e.fase??i.fase)==='envio'&&Number.isFinite(i.enviadoEm)&&
   Array.isArray(i.payload)&&i.payload.length>0&&!!o&&!o.legado&&
-  !['conflito','versao','sessao'].includes(e.categoria)&&e.codigo!=='PT409'&&!e.versaoEsgotada&&!CODIGOS_VERSAO_SISTEMA.includes(e.codigo)&&
+  !['conflito','versao','sessao','permissao','registro_indisponivel'].includes(e.categoria)&&e.codigo!=='PT409'&&!e.versaoEsgotada&&!CODIGOS_VERSAO_SISTEMA.includes(e.codigo)&&
   e.codigo!=='CLIENTE_SEM_VINCULO_CANONICO'&&!i.vinculoCanonicoReavaliado&&!i.vinculoFixadoReavaliado&&
   i.reenvioVersao?.versao!==versaoAtual&&reenviosPorVersao(i)<LIMITE_REENVIOS_VERSAO&&
   !podeRearmarStatusCrm(i,agora)&&!podeRetomarFalhaVersao(i,versaoAtual,agora);

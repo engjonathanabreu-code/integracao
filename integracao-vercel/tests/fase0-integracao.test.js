@@ -595,11 +595,11 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  assert.deepEqual(f.fotografia(),aberta,'perguntar pela saída não grava nada');
  const grupo=(par,rotulos)=>Object.fromEntries(rotulos.map(r=>[r,par]));
  const ANTIGAS=['legado-rascunho','conflito-preparacao-meta','recusa-vinculo','corr-crm','dep-b','dep-c','dep-d','dep-evento'];
- const EM_REVISAO=['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-evento',
+ const EM_REVISAO=['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-evento','recusa-permissao','recusa-indisponivel',
    'recusa-nao-comprovada','recusa-nao-comprovada-consultada','versao-esgotada','repetida-500'];
  // PEND-09: as recusas comprovadas que a abertura rearmou pelo reenvio por versão ficam com resultado
  // desconhecido até a consulta do pedido da primeira passagem com rede, como recusa-crm (PEND-01).
- const REENVIO_VERSAO=['recusa-varios','recusa-notificacao','recusa-permissao','recusa-indisponivel'];
+ const REENVIO_VERSAO=['recusa-varios','recusa-notificacao'];
  const SEM_RESULTADO=['recusa-crm','tempo-limite',...REENVIO_VERSAO];
  // Na fotografia nenhum item tem os DIAS_ARQUIVAR_COM_COPIA dias (15, decisão F1-B do dono): só há descarte.
  assert.deepEqual(saidas,{
@@ -623,7 +623,7 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  assert.deepEqual(porMotivo,{
   'gravado, aguardando leitura':['foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','recibo-lote-vazio'],
   'leva arquivo':['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','recusa-anexo'],
-  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','recusa-crm','recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
+  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','recusa-crm','recusa-notificacao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
   'em reserva':['reserva-ativa'],
  });
  await f.fila.fechar();
@@ -638,7 +638,7 @@ test('(g) fila fictícia no código integrado: sete dias de passagens sem laço,
  // nunca confere a leitura de quem já estava "gravado; conferindo".
  // PEND-09: as recusas comprovadas que a abertura rearmou (reenvio por versão) são recusadas de novo, pela mesma regra.
  const reenvioVersao=new Map(aberta.filter(i=>i.reenvioVersao).map(i=>[R(i),arquivo.find(x=>x.conta===i.conta&&x.id===i.id).erro]));
- assert.deepEqual([...reenvioVersao.keys()].sort(),['recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios']);
+ assert.deepEqual([...reenvioVersao.keys()].sort(),['recusa-notificacao','recusa-varios']);
  const recibos=new Map(Object.entries(f.dados.recibosNoServidor)),chamadas=[];
  const opcoes={
   preparar:async item=>{chamadas.push(['preparar',R(item)]);return {operacoes:[{table:'t',key:{id:item.id},changes:{v:1}}],antes:{},depois:{}};},
@@ -662,7 +662,7 @@ test('(g) fila fictícia no código integrado: sete dias de passagens sem laço,
  }
  assert.ok(de('consultar').includes('resposta-perdida')&&!enviados.includes('resposta-perdida'),'o que o servidor já tinha gravado não é reenviado');
  assert.deepEqual([...enviados].sort(),['comercial-v1','conflito-preparacao-meta','corr-crm','dep-c','dep-d','desconhecido-rede','falha-429','foto-v2','meta-anexo','meta-comentario','pausa-versao',
-  'pendente-config','pendente-ficha','pendente-meta-nova','pendente-remessa','preparacao-sem-rede','recusa-crm','recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios',
+  'pendente-config','pendente-ficha','pendente-meta-nova','pendente-remessa','preparacao-sem-rede','recusa-crm','recusa-notificacao','recusa-varios',
   'reserva-abandonada','reserva-ativa','sessao-401','tempo-limite']);
  // PEND-09: cada recusa rearmada saiu uma vez neste build, depois da consulta; recusada de novo, volta à revisão e
  // não sai mais na semana (o mesmo build nunca reenvia). O marcador guarda o build e a contagem.

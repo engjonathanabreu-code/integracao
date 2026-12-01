@@ -130,8 +130,9 @@ const MUDANCAS_AO_ABRIR={
  // recusados pelo código de antes, ou seja, por outro build. Mesmo pedido, mesma carga; o marcador guarda
  // o build e a contagem. recusa-anexo e recusa-evento não: a correção que espera atrás delas
  // (corr-anexo, dep-evento) é composta com elas na passagem. recusa-crm fica com o PEND-01; conflitos
- // (PT409) com a junção automática; a recusa local de vínculo e a não comprovada não saem desta regra.
- ...Object.fromEntries(['recusa-varios','recusa-notificacao','recusa-permissao','recusa-indisponivel'].map(n=>[n,(i,agora)=>({...i,estado:'resultado_desconhecido',
+ // (PT409) com a junção automática; a recusa local de vínculo e a não comprovada não saem desta regra;
+ // permissão negada (recusa-permissao) e registro indisponível (recusa-indisponivel) ficam na revisão.
+ ...Object.fromEntries(['recusa-varios','recusa-notificacao'].map(n=>[n,(i,agora)=>({...i,estado:'resultado_desconhecido',
   reenvioVersao:{versao:VERSAO_CLIENTE,reenvios:1,em:agora},proximaTentativa:agora,atualizadoEm:agora})])),
 };
 
@@ -194,7 +195,7 @@ test('uma passagem sem rede sobre a fila fictícia não envia, não encerra e n�
  const depois=f.fotografia().intencoes;
  assert.deepEqual(chamadas.enviar,[],'sem a consulta do pedido responder, nenhum pedido que já saiu do aparelho é reenviado; os demais nem chegam ao envio');
  // Quem já saiu do aparelho passa pela consulta do pedido; quem nunca saiu, pela preparação.
- assert.deepEqual(chamadas.consultarRecibo.sort(),['desconhecido-rede','foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','pausa-versao','recusa-crm','recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401']);
+ assert.deepEqual(chamadas.consultarRecibo.sort(),['desconhecido-rede','foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','pausa-versao','recusa-crm','recusa-notificacao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401']);
  // Fase 1: entra na preparação o conflito reavaliado pela versão de regras (PEND-11). dep-c não: a raiz
  // recusa-varios foi rearmada pelo reenvio por versão (PEND-09) e, enquanto o resultado dela é desconhecido,
  // ninguém passa à frente (PEND-10). Recusada de novo, dep-c volta a andar (fase0-integracao, (g)).

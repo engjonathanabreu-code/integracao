@@ -61,6 +61,9 @@ test('regra pura: recusa comprovada no envio, sem recibo e de outro build; marca
   // PEND-01: a recusa do espelho do status do CRM é do rearme dele enquanto ele valer.
   'espelho do status do CRM':[{...base,original:{...base.original,modulo:'processos'},erro:{...base.erro,codigo:'23514',regra:'integracao_crm_cards_status_check'}}],
   'ficha em retomada de vínculo':[{...base,vinculoFixadoReavaliado:true}],
+  // Permissão negada e registro indisponível não mudam com um build novo: ficam na revisão.
+  'permissão negada':[{...base,erro:{...base.erro,status:403,codigo:'42501',categoria:'permissao'}}],
+  'registro indisponível':[{...base,erro:{...base.erro,categoria:'registro_indisponivel'}}],
  };
  for(const [nome,[item,build='B1']] of Object.entries(negados))assert.equal(podeReenviarPorVersao(item,build,10),false,nome);
  // Gasto o rearme do espelho do CRM e recusado por outra regra, o item segue a regra geral.

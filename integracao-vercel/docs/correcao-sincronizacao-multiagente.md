@@ -438,7 +438,8 @@ Regra completa em `docs/auditoria-pendencias-20261130/fase1-pend09-tela-reenvio.
   e ganha a tentativa na primeira abertura do código novo.
 - **Um caminho por build:** não alcança o que o PEND-01 (espelho do status do CRM) ou o PEND-07 (pausa por versão)
   reenviam, conflito PT409 (junção automática do PEND-11), recusa na preparação, pedido nunca enviado, rascunho
-  antigo, ficha em retomada de vínculo, nem recusa com correção do mesmo registro esperando composição.
+  antigo, ficha em retomada de vínculo, recusa de permissão (42501) ou de registro indisponível (um build novo não
+  muda isso), nem recusa com correção do mesmo registro esperando composição.
 - **Tela:** a prévia de uma recusa de validação de um registro com formulário oferece "Corrigir e reenviar" em
   destaque; salvar a correção aciona a composição. "Confirmar retomada" continua, sem destaque.
 
