@@ -260,7 +260,7 @@ export function podeRetomarReleituraDivergente(i,agora){
 // version. Bump it whenever those rules change: an entry that exhausted its
 // read-back or was blocked before any send under older rules gets exactly one
 // new evaluation per version, never a resend and never an automatic acceptance.
-export const VERSAO_REGRAS_CONFIRMACAO=2;
+export const VERSAO_REGRAS_CONFIRMACAO=3;
 const regrasAnteriores=v=>!(Number.isSafeInteger(v)&&v>=VERSAO_REGRAS_CONFIRMACAO);
 // Form of podeRetomarReleituraDivergente used by the automatic resumption.
 // PEND-04: no longer limited to one comparison per rules version. An entry

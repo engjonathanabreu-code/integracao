@@ -11,6 +11,9 @@ import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {extrairIntencao,aplicarIntencao} from '../src/intencoes-edicao.js';
 import {esperadoNaExclusao,esperadoComplementoNaExclusao,exclusaoSemDisputa} from '../src/exclusao-sem-disputa.js';
 import {fixture,blank,id} from './fixture.js';
+import {novaFila,CONTA,erroCom} from './apoio-sync-fila.js';
+import {processarIntencao} from '../src/fila-intencoes.js';
+import {VERSAO_REGRAS_CONFIRMACAO} from '../src/estado-sincronizacao.js';
 
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const HORA='2026-11-30T12:00:00+00:00',DEPOIS='2026-11-30T15:30:00+00:00';
@@ -103,6 +106,49 @@ test('regra da junção: lista de itens, resumo e coleção desconhecida',()=>{
  assert.equal(exclusaoSemDisputa('',[],{id:'m',status:'a'},{id:'m',status:'a',titulo:'x'}),false);
  assert.equal(exclusaoSemDisputa(undefined,[],{id:'m',status:'a'},{id:'m',status:'a',titulo:'x'}),false);
  assert.equal(exclusaoSemDisputa('metas',[],{id:'m',status:'a'},undefined),false);
+});
+
+// Fila já gravada nos aparelhos: a exclusão que parou em conflito na preparação
+// pelas regras anteriores (marcador 2) é preparada de novo uma única vez.
+test('fila existente: conflito de exclusão anterior ao envio ganha uma nova preparação com as regras novas, uma vez só',async()=>{
+ const edicoes=excluir('metas');
+ const outra=base();Object.assign(outra.metas[0],{titulo:'Renomeada por outro',updated_at:DEPOIS});
+ const concluida=base();Object.assign(concluida.metas[0],{status:'Concluída',updated_at:DEPOIS});
+ const sessao={conta:CONTA,dono:'teste',sessaoAtual:()=>true,travas:null};
+ // A preparação da fila, com a leitura do servidor de cada cenário.
+ const prepararCom=(baseRemota,contagem)=>async()=>{
+  contagem.n++;const p=preparar(edicoes,baseRemota);
+  if(p.conflitos)throw erroCom('Há valores diferentes no servidor. Revise esta alteração.',{code:'PT409',status:409});
+  return {operacoes:p.operacoes,antes:{metas:[]},depois:{metas:[]}};
+ };
+ const parada=async()=>{
+  const f=novaFila(),pedido=crypto.randomUUID();
+  await f.fila.enfileirar({conta:CONTA,id:pedido,unidade:JSON.stringify(['metas',id(7)]),recursos:[JSON.stringify(['metas',id(7)])],modulo:'metas',dependencias:[],operacoes:[],preparar:true,base:{},intencao:{edicoes,arquivos:{}}});
+  const original=structuredClone((await f.ler(pedido)).original);
+  await f.editar(pedido,i=>Object.assign(i,{estado:'bloqueado_conflito',fase:'preparacao',falhas:1,falhouEm:1,proximaTentativa:5000,conflitoRegrasVersao:2,
+   erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}}));
+  await f.fila.fechar();
+  return {...f,pedido,original};
+ };
+ assert.equal(VERSAO_REGRAS_CONFIRMACAO,3);
+ // Campo sem relação alterado por outro: agora a exclusão é enviada, com o mesmo pedido.
+ const a=await parada(),enviados=[],preparos={n:0};let fila=a.abrir();await fila.listar(CONTA);
+ let item=await a.ler(a.pedido);
+ assert.deepEqual([item.estado,item.conflitoRegrasVersao,item.pedido],['pendente_local',3,a.pedido]);
+ assert.deepEqual(item.original,a.original,'o original não muda');
+ const pronto=await processarIntencao(fila,{...sessao,preparar:prepararCom(outra,preparos),consultarRecibo:async()=>null,enviar:async i=>{enviados.push(i);return {aliases:{}};},reler:async()=>{}});
+ assert.equal(pronto.estado,'confirmado');assert.equal(preparos.n,1);
+ assert.deepEqual(enviados.map(i=>[i.pedido,i.payload.map(o=>[o.table,o.remove,o.expected])]),[[a.pedido,[['integracao_metas',true,{referencia_tabela:'metas',referencia_id:id(7)}],['metas',true,{status:'Em andamento'}]]]]);
+ // Situação alterada por outro: volta para revisão, nada sai, e nenhuma abertura posterior tenta de novo.
+ const b=await parada(),tentativas={n:0};fila=b.abrir();await fila.listar(CONTA);
+ await assert.rejects(()=>processarIntencao(fila,{...sessao,preparar:prepararCom(concluida,tentativas),enviar:async()=>assert.fail('não envia')}),{code:'PT409'});
+ for(let dia=0;dia<30;dia++){
+  b.relogio.agora+=86400000;await fila.fechar();fila=b.abrir();await fila.listar(CONTA);
+  assert.equal(await fila.reservar(CONTA,{dono:'teste'}),null);
+ }
+ item=await b.ler(b.pedido);
+ assert.deepEqual([item.estado,item.conflitoRegrasVersao,item.payload,item.enviadoEm,tentativas.n],['bloqueado_conflito',3,undefined,undefined,1]);
+ assert.deepEqual(item.original,b.original);
 });
 
 test('integracao_gravar real: pedido de exclusão já preparado passa por mudança alheia sem relação e é recusado no campo que decide',async()=>{
