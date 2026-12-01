@@ -420,3 +420,22 @@ Regra completa em `docs/auditoria-pendencias-20261130/fase1-pend09-composicao.md
   Quem esperava um composto passa a esperar o pedido novo por `substituidaPor`.
 - **Sem laço:** os compostos ficam terminais; o pedido novo recusado de novo fica em revisão. Pausa de 1 minuto
   depois de uma consulta sem resposta (número escolhido sem decisão do dono).
+
+## Adendo — Fase 1 das pendências, PEND-09 (tela e reenvio): "Corrigir e reenviar" e reenvio por build (01/12/2026)
+
+Regra completa em `docs/auditoria-pendencias-20261130/fase1-pend09-tela-reenvio.md`; código em
+`src/estado-sincronizacao.js` (`podeReenviarPorVersao`), `src/fila-intencoes.js` (abertura da fila e
+`registrarFalha`) e `src/correcao-pendencia.js`; casos em `tests/pend09-reenvio-versao.test.js`,
+`tests/pend09-corrigir-reenviar.test.js` e `tests/diario-corrigir-reenviar.browser.cjs`.
+
+- **Garantia 5 — segunda alteração, explícita:** a recusa comprovada no envio, sem recibo, deixa de esperar só
+  pela revisão: a cada build novo do aplicativo ganha uma nova tentativa do mesmo pedido (mesmo id e carga), com a
+  consulta do pedido antes, até 5 builds por item; depois, só pela tela. Garantias 1 a 4 não mudam.
+- **Marcador:** `reenvioVersao` `{versao, reenvios, em}`. `registrarFalha` grava o build de cada recusa
+  comprovada; a abertura num build diferente rearma e soma um. Item gravado pelo código anterior não tem marcador
+  e ganha a tentativa na primeira abertura do código novo.
+- **Um caminho por build:** não alcança o que o PEND-01 (espelho do status do CRM) ou o PEND-07 (pausa por versão)
+  reenviam, conflito PT409 (junção automática do PEND-11), recusa na preparação, pedido nunca enviado, rascunho
+  antigo, ficha em retomada de vínculo, nem recusa com correção do mesmo registro esperando composição.
+- **Tela:** a prévia de uma recusa de validação de um registro com formulário oferece "Corrigir e reenviar" em
+  destaque; salvar a correção aciona a composição. "Confirmar retomada" continua, sem destaque.
