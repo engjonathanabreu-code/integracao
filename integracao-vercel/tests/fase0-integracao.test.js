@@ -42,6 +42,7 @@ import {avisoAguardandoEnvio} from '../src/aviso-aguardando-envio.js';
 import {identificadorBuild} from '../scripts/versao-build.mjs';
 import {CONTA,uuid,novaFila,enfileirarMeta,erroCom} from './apoio-sync-fila.js';
 import {textoDescartarRecusa} from '../src/correcao-pendencia.js';
+import {extrairIntencao} from '../src/intencoes-edicao.js';
 
 const MAX=Number.MAX_SAFE_INTEGER,MIN=60000,HORA=3600000;
 const sessao={conta:CONTA,dono:'consumidor-teste',sessaoAtual:()=>true,travas:null};
@@ -376,6 +377,15 @@ function ambienteMetas(){
   for(const [id,mudanca] of mudancas)Object.assign(depois.metas.find(m=>m.id===id),mudanca);
   return a.diario.adicionar(antes,depois);
  };
+ // Onda 3 (PEND-10 completo): a gravação de vários registros feita agora vira um
+ // pedido por registro. `alterarInteira` é o item de vários registros que o
+ // aparelho já guardava antes disso: entra pronto, sem se dividir.
+ a.alterarInteira=async(...mudancas)=>{
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(servidor),depois=structuredClone(antes);
+  for(const [id,mudanca] of mudancas)Object.assign(depois.metas.find(m=>m.id===id),mudanca);
+  return a.diario.adicionar(antes,depois,{},{edicoes:extrairIntencao(antes,depois)});
+ };
  a.criar=async registro=>{
   await a.diario.atualizar();
   const antes=a.diario.materializar(servidor),depois=structuredClone(antes);
@@ -385,12 +395,12 @@ function ambienteMetas(){
  a.tela=async()=>{await a.diario.atualizar();return a.diario.materializar(servidor).metas;};
  return a;
 }
-// A cadeia do PEND-10 pela tela: A muda o status de M1 (o servidor decide); B, numa
-// gravação só, muda o nome de M1 e o de M2; C muda só a observação de M2.
+// A cadeia do PEND-10 pela tela: A muda o status de M1 (o servidor decide); B, num
+// item de vários registros já guardado (alterarInteira), muda o nome de M1 e o de M2; C muda só a observação de M2.
 async function cadeiaMetas(a,statusDeA='invalido'){
  const A=await a.alterar([M1,{status:statusDeA}]);
  await a.diario.executar();
- const B=await a.alterar([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
+ const B=await a.alterarInteira([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
  assert.deepEqual([a.ler(B.id).dependencias,a.ler(C.id).dependencias],[[A.id],[B.id]],'B nasce atrás de A (M1) e C atrás de B (M2)');
  return {A,B,C};
 }
@@ -488,7 +498,7 @@ test('(e) PEND-10 e 12: raiz com resultado desconhecido — ninguém anda e ela 
   const A=await a.alterar([M1,{status:'novo'}]);
   a.ganchos.semResposta.add(A.id);a.ganchos.semConsulta.add(A.id);
   await a.diario.executar();
-  const B=await a.alterar([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
+  const B=await a.alterarInteira([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
   assert.equal(a.ler(A.id).estado,'resultado_desconhecido');
   a.relogio.agora=a.ler(A.id).proximaTentativa+1;
   await a.diario.executar();
@@ -883,8 +893,8 @@ test('(k) PEND-09, reenvio por build e composição: sem composição possível,
  try{
   const A=await a.alterar([M1,{status:'invalido'}]);
   await a.diario.executar();
-  // A correção está numa gravação de vários registros: não compõe (onda 3) e espera a recusa.
-  const D=await a.alterar([M1,{status:'ativo'}],[M2,{obs:'x'}]);
+  // A correção é um item de vários registros já guardado no aparelho (não se divide): não compõe e espera a recusa.
+  const D=await a.alterarInteira([M1,{status:'ativo'}],[M2,{obs:'x'}]);
   const envios=()=>a.chamadas.envios.filter(p=>p===A.id).length;
   const porBuild=[];
   for(const build of ['B1','B1','B2','B2','B3']){
@@ -938,5 +948,30 @@ test('(l) PEND-12 e 09: descartada a recusa com uma edição guardada atrás, a 
   await executarAteParar(a);
   assert.deepEqual([B,C].map(i=>[a.ler(i.id).estado,a.ler(i.id).substituidaPor]),[['confirmado',undefined],['confirmado',undefined]]);
   assert.deepEqual([a.chamadas.envios,a.atual(M1)],[[A.id,B.id,C.id],{id:M1,status:'ativo',nome:'Ana B',obs:''}],'a base de B tinha o valor descartado; nenhum conflito');
+ }finally{a.diario.fechar();}
+});
+
+// ───────────────────────── Fase 1, onda 3 ─────────────────────────
+test('(m) PEND-10 completo e PEND-09: a gravação de vários registros feita agora vira um pedido por registro; a recusa de M1 não segura M2 e a correção pela tela compõe com a parte recusada',async()=>{
+ const a=ambienteMetas();
+ try{
+  const B=await a.alterar([M1,{status:'invalido',nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]);
+  const itens=await a.itens(),parte=id=>itens.find(i=>i.original.unidade===JSON.stringify(['metas',id]));
+  const [p1,p2]=[parte(M1),parte(M2)];
+  assert.equal(itens.length,2,'um pedido por registro');
+  assert.equal(B.id,p1.id,'a gravação responde pelo pedido do primeiro registro');
+  assert.deepEqual([p1.original.divisao,p2.original.divisao],[{gravacao:p1.id,parte:1,partes:2},{gravacao:p1.id,parte:2,partes:2}]);
+  assert.deepEqual([p1.dependencias,p2.dependencias],[[],[]],'registros diferentes não esperam um pelo outro');
+  await a.diario.executar();
+  assert.deepEqual([a.ler(p1.id).estado,a.ler(p1.id).erro.rejeicaoConfirmada,a.ler(p2.id).estado],['bloqueado_validacao',true,'confirmado']);
+  assert.deepEqual(a.atual(M2),{id:M2,status:'ok',nome:'Bia Souza',obs:''},'M2 gravou mesmo com M1 recusada');
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ok',nome:'Ana',obs:''},'nada de M1 gravou');
+  // "Corrigir e reenviar": a correção de M1 compõe com a parte recusada, que é de um registro só.
+  const D=await a.alterar([M1,{status:'ativo'}]);
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.estado,a.ler(p1.id).estado],[[p1.id,D.id],'confirmado','substituido']);
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ativo',nome:'Ana Maria',obs:''},'o nome da gravação original vai junto com a correção');
+  assert.deepEqual([a.chamadas.envios,a.chamadas.consultas],[[p1.id,p2.id,N.id],[p1.id]],'cada pedido sai uma vez; a parte recusada só é arquivada depois do null da consulta');
  }finally{a.diario.fechar();}
 });

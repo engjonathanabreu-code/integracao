@@ -23,6 +23,7 @@ import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
 import {projetar,prepararEdicao} from '../src/dados-compartilhados.js';
 import {igualSemantico} from '../src/igualdade-semantica.js';
+import {extrairIntencao} from '../src/intencoes-edicao.js';
 import {CONTA,uuid,novaFila,erroCom} from './apoio-sync-fila.js';
 import {fixture,blank,id} from './fixture.js';
 
@@ -445,7 +446,9 @@ test('PEND-10 no diário: a edição liberada grava só os próprios campos e o 
   const v1=structuredClone(v0);ficha(v1,F4).endereco.bairro='Centro';
   const v2=structuredClone(v1);ficha(v2,F4).endereco.rua='Rua A';ficha(v2,F5).endereco.bairro='Norte';
   const v3=structuredClone(v2);mudarC(ficha(v3,F5).endereco);
-  const a=await d.adicionar(v0,v1),b=await d.adicionar(v1,v2),c=await d.adicionar(v2,v3);
+  // B é um item de vários registros já guardado no aparelho (antes da divisão
+  // em um pedido por registro, PEND-10 completo): as edições vão prontas e não se dividem.
+  const a=await d.adicionar(v0,v1),b=await d.adicionar(v1,v2,{},{edicoes:extrairIntencao(v1,v2)}),c=await d.adicionar(v2,v3);
   return {sv,fila,d,a,b,c,liberarA:()=>{recusar=null;}};
  };
  // Campos diferentes: C anda com a recusa de A ainda em revisão.

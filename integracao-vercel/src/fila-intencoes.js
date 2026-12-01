@@ -205,7 +205,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(escopo){item.escopoArquivos=escopo;await requisicao(s.intencoes.put(item));}
   }
  }
- async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[],compor=false}){
+ async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[],compor=false,divisao=null}){
   contaValida(conta);
   if(!unidade||!modulo||!Array.isArray(operacoes)||(!operacoes.length&&!preparar)||dependencias.includes(id))throw erro('Unidade, módulo ou operações inválidos.','INTENCAO_INVALIDA');
   // Copy before the first await; callers may keep editing their objects.
@@ -214,6 +214,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // SYNC-M3: comes after live entries of these units/resources without
   // becoming one of them (later entries of that unit do not wait on it).
   if(Array.isArray(apos)&&apos.length)original.apos=[...new Set(apos)];
+  // PEND-10: which part of a split recording this is (divisao-intencoes.js).
+  if(divisao)original.divisao=structuredClone(divisao);
   canonico(original);
   const checksum=await checksumIntencao(original);
   await migrarConta(conta);

@@ -24,6 +24,7 @@ import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.j
 import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js';
 import {composicoesPendentes} from './composicao-intencoes.js';
 import {marcaDoPedido} from './saidas-pendencias.js';
+import {dividirIntencao,idDaParte} from './divisao-intencoes.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 // SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
 const podeEnviarSemResponsaveis=i=>i?.erro?.codigo==='RESPONSAVEL_INDISPONIVEL'&&!i.recibo&&revisaoDeRecusa(i);
@@ -81,16 +82,26 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  function adicionar(antes,depois,arquivos={},opcoes={}){
   // Notification retention is local; the encoder never sends these removals.
   // Do not make a new sync entry or dependency out of unsent changes.
-  const edicoes=extrairIntencao(antes,depois).filter(e=>opcoes.legado||opcoes.substituirId||
+  const edicoes=opcoes.edicoes||extrairIntencao(antes,depois).filter(e=>opcoes.legado||opcoes.substituirId||
    !(e.colecao==='notificacoes'&&e.id&&e.antes?.existe===true&&e.antes.valor?.id===e.id&&e.depois?.existe===false));
   const id=opcoes.id||crypto.randomUUID();
   if(!edicoes.length&&!Object.keys(arquivos).length&&!opcoes.legado)return Promise.resolve(null);
+  // PEND-10: one request per record, except the atomic groups (divisao-intencoes.js).
+  // A frozen attempt, a replacement (one for one) and a remote resume never split.
+  const partes=opcoes.legado||opcoes.substituirId||opcoes.retomadaRemota||opcoes.edicoes?null:dividirIntencao(edicoes,arquivos);
+  if(partes?.length>1){
+   const ids=partes.map(p=>opcoes.id?idDaParte(opcoes.id,p):crypto.randomUUID()),origens=ids.filter((_,k)=>!partes[k].aviso);
+   return Promise.all(partes.map((p,k)=>adicionar(antes,depois,p.arquivos,{...opcoes,id:ids[k],edicoes:p.edicoes,
+    dependencias:[...(opcoes.dependencias||[]),...(p.aviso?origens:[])],
+    divisao:{gravacao:ids[0],parte:k+1,partes:partes.length,...(p.aviso&&origens.length?{origens}:{})}}))).then(r=>r[0]);
+  }
   // SYNC-M3: an attachment-only meta edit gets its own unit and runs after
   // (apos) the meta's queued data edits; later data edits do not wait on it.
   const meta=recursosComAnexosMetas(edicoes,recursosIntencao(edicoes));
   const recursos=[...meta.recursos,...Object.keys(arquivos).map(k=>'arquivo:'+k)];
   const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,...(meta.apos.length?{apos:meta.apos}:{}),modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasIdentidades(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
   if(opcoes.substituirId)payload.substituirId=opcoes.substituirId;
+  if(opcoes.divisao)payload.divisao=opcoes.divisao;
   volateis.set(id,payload);
   // Serialization stays local to this controller; the database also orders other tabs.
   const trabalho=corrente.catch(()=>{}).then(async()=>{let item;try{item=await fila.enfileirar({...payload,retomadaRemota:opcoes.retomadaRemota,compor:opcoes.compor===true});}catch(e){if(opcoes.retomadaRemota||(opcoes.substituirId&&e.code==='REVISAO_NECESSARIA'))volateis.delete(id);throw e;}volateis.delete(id);sinalizar();if(ativo())await atualizar();return item;});corrente=trabalho;return trabalho;
