@@ -193,6 +193,45 @@ remove a restauração do pacote em outro aparelho.
   carona no relógio de 3 s quando há dependentes e passa a depender do tick de 120 s, como já acontecia com um
   conflito sem dependentes.
 
+## Adendo — Fase 1 das pendências, PEND-10, passo imediato (01/12/2026)
+
+Auditoria: `docs/auditoria-pendencias-20261130/A-fila.md`, seção 2 e achado 6. Regra em
+`src/liberacao-dependentes.js`; casos em `tests/pend-10-dependente-liberado.test.js`. Fica junto do PEND-06
+porque muda a mesma espera (C5).
+
+- **Antes:** a espera era transitiva. Com A recusada, B (edita o registro de A e mais outro, na mesma gravação)
+  esperava A, e C (edita só o outro registro) esperava B, sem prazo.
+- **Agora — alteração explícita da ordem:** um item passa à frente de outro que o segura quando, ao mesmo tempo:
+  1. o que segura nunca saiu do aparelho (`pendente_local`, sem carga fixada, sem envio, sem recibo, fora de
+     reserva) e tudo o que o segura, direta ou indiretamente, é recusa comprovada sem recibo (`bloqueado_*` com
+     `erro.rejeicaoConfirmada===true`, sem recibo, fora de reserva: nada foi gravado) ou outro item nessa mesma
+     situação;
+  2. os dois são edições comuns de registros que já existem: preparadas contra leitura nova, sem operações
+     fixas, sem anexo, sem dependência explícita, sem `apos`, e nenhum cita identidade que o outro criaria;
+  3. em cada registro que os dois editam, as edições não se cruzam: a junção por campo da preparação
+     (`conciliarEdicoes`) dá o mesmo resultado nas duas ordens, sem conflito (`edicoesComutam`).
+- **Continua esperando:** quem divide registro, arquivo ou identidade criada com a própria recusa (ela é
+  dependência direta e nunca é ultrapassada); quem regrava ou desfaz um campo do item à frente; qualquer cadeia
+  que passe por resultado desconhecido, item em envio ou em reserva, recusa não comprovada, item com recibo ou
+  dependência ausente; item com anexo, coleção sem identidade de registro, criação ou remoção de registro; e
+  listas com identidade (checklist, comentários) em que os dois acrescentam itens, porque a ordem final muda.
+- **Ordem entre gravações do mesmo registro:** passa a ser garantida por campo nesses casos. Quando as edições
+  não se cruzam, a ordem de chegada ao servidor pode inverter e o resultado final é o mesmo; quando se cruzam,
+  a ordem de criação continua valendo. Garantias 1 a 5 não mudam: nenhum pedido novo, nenhum reenvio, nenhuma
+  composição, original intacto.
+- **Registro no item (`ultrapassados`, campo novo e opcional):** ids dos itens à frente dos quais ele passou,
+  gravado na mesma transação da reserva. Com a carga já fixada, o item não volta a esperar por eles (vale
+  também para o substituto de um deles); e eles, enquanto não saírem do aparelho, esperam o resultado dele,
+  salvo recusa comprovada: dois pedidos do mesmo registro não ficam em curso ao mesmo tempo. Item gravado por
+  versão anterior, sem o campo, segue a regra de sempre.
+- **Onde vale:** `reservar`, `motivoEspera` (agora recebe o relógio; a agenda do PEND-06 passa a marcar passagem
+  para o item liberado), o diagnóstico (`pronto_para_verificacao` e `dependencia`; nenhum motivo novo, os
+  validadores do banco não mudam) e o agrupamento por causa da tela de Pendências.
+- **Limites conhecidos:** só destrava cadeia que passa por uma gravação de vários registros; a divisão em um
+  pedido por registro é da onda 3. Uma aba ainda aberta na versão anterior ignora `ultrapassados`: nela o item
+  que passou à frente volta a esperar e o ultrapassado pode sair ao lado dele; o pior caso é um conflito
+  `PT409` comprovado no envio, nunca gravação perdida (a comparação do valor anterior continua no servidor).
+
 ## Adendo — pendências de 30/11/2026, Fase 0: classificação de erros (PEND-07)
 
 Auditoria em `docs/auditoria-pendencias-20261130/` (`A-fila.md` seção 4 e achado 7; `B-validacao.md` L10, L11 e L13).
