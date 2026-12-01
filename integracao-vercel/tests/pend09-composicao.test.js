@@ -69,22 +69,26 @@ function ambiente({registros=REGISTROS}={}){
   },
   confirmar:async()=>{}});diariosAbertos.push(d);return d;};
  const diario=abrir(f.fila);
- // Como a tela: a base da edição é o que está materializado (servidor + pendências),
- // e cada gravação leva a sua linha de auditoria.
+ // Como a tela (mutate): a base da edição é o que está materializado (servidor +
+ // pendências), cada gravação leva a sua linha de auditoria e o diário é chamado
+ // sem opções. No aplicativo a composição só acontece na passagem, com recusa
+ // (comporRecusas). `alterarComCompor` é a API da fila ({compor:true}), que o
+ // aplicativo não usa: fica só para os casos marcados como tal.
  let n=0;
- const salvar=async(d,mudar,arquivos={})=>{
+ const salvar=async(d,mudar,arquivos={},opcoes)=>{
   await d.atualizar();
   const antes=d.materializar(servidor),depois=structuredClone(antes);
   mudar(depois);
   depois.auditoria=[{id:'aud-'+(++n),acao:'Cadastro alterado'},...depois.auditoria];
-  return d.adicionar(antes,depois,arquivos,{compor:true});
+  return opcoes?d.adicionar(antes,depois,arquivos,opcoes):d.adicionar(antes,depois,arquivos);
  };
  const alterar=(mudanca,id=M,arquivos={},d=diario)=>salvar(d,db=>Object.assign(db.metas.find(m=>m.id===id),mudanca),arquivos);
+ const alterarComCompor=(mudanca,id=M)=>salvar(diario,db=>Object.assign(db.metas.find(m=>m.id===id),mudanca),{},{compor:true});
  const tela=async(d=diario)=>{await d.atualizar();return d.materializar(servidor).metas;};
  const itens=()=>f.fila.listar(CONTA);
  // O pedido novo em que `item` foi composto (ou o próprio, se não foi).
  const composta=async item=>{const todos=await itens();let d=todos.find(i=>i.id===item.id);while(d?.substituidaPor)d=todos.find(i=>i.id===d.substituidaPor);return d;};
- return {...f,abrirFila:f.abrir,diario,abrirDiario:abrir,servidor,arquivosNoServidor,chamadas,ganchos,atual,salvar,alterar,tela,itens,composta};
+ return {...f,abrirFila:f.abrir,diario,abrirDiario:abrir,servidor,arquivosNoServidor,chamadas,ganchos,atual,salvar,alterar,alterarComCompor,tela,itens,composta};
 }
 const edicao=(id,de,para)=>({colecao:'metas',id,antes:de===undefined?{existe:false}:{existe:true,valor:{id,...de}},depois:para===undefined?{existe:false}:{existe:true,valor:{id,...para}}});
 // `de: null` é criação (o registro não existia); sem `para` é remoção.
@@ -167,7 +171,11 @@ test('regras puras: as edições são aplicadas em ordem, pela junção por camp
  assert.equal(pedidoDaAuditoria([fila[0],{...fila[2],estado:'confirmado'}],'a1').id,'C');
 });
 
-test('enfileirar: a edição seguinte de um registro nunca enviado vira um pedido novo, e as duas ficam arquivadas apontando para ele',async()=>{
+// API da fila: enfileirar com {compor:true}. O aplicativo não passa essa opção
+// (use-dados-compartilhados.js chama o diário sem opções); nele a composição é
+// só a da passagem, com recusa no caminho. Os casos pelo caminho do aplicativo
+// usam ambiente().alterar.
+test('API da fila (enfileirar com compor): a edição seguinte de um registro nunca enviado vira um pedido novo, e as duas ficam arquivadas apontando para ele',async()=>{
  const {fila,ler,relogio}=novaFila();
  const a=await pedido(fila,{para:{status:'rascunho'},compor:true});
  assert.equal(a.estado,'pendente_local','sem anterior não há o que compor');
@@ -468,7 +476,8 @@ test('criação seguida de edição: o pedido composto cria o registro já com o
  assert.deepEqual(a.chamadas.envios,[A.id,nova.id,D.id]);
  assert.deepEqual([a.atual(X),a.atual(N).metaId,a.ler(D.id).estado,a.ler(D.id).dependencias],[{id:X,status:'certo',nome:'Nova'},X,'confirmado',[A.id]]);
  assert.deepEqual(vivos(await a.itens()),[]);
- // Criação seguida de remoção (nada a criar): sem composição; ficam como estavam, porque outro pedido pode citar o registro.
+ // Criação seguida de remoção (nada a criar), pela API da fila ({compor:true}): sem composição; ficam como
+ // estavam, porque outro pedido pode citar o registro.
  const {fila}=novaFila();
  const c=await pedido(fila,{registro:X,de:null,para:{status:'um'},compor:true}),r=await pedido(fila,{registro:X,de:{status:'um'},compor:true});
  assert.deepEqual((await fila.listar(CONTA)).map(i=>i.estado),['pendente_local','pendente_local']);
@@ -489,7 +498,17 @@ test('duas abas enfileirando ao mesmo tempo: nenhuma edição se perde, qualquer
  assert.deepEqual([nova.estado,[...nova.original.compoe].sort(),a.atual(M)],['confirmado',[A.id,B1.id,B2.id].sort(),{id:M,status:'certo',nome:'Ana',fone:'9'}]);
  assert.deepEqual(a.chamadas.envios,[A.id,nova.id],'um envio só, de uma aba só');
  assert.deepEqual(vivos(await a.itens()),[]);
- // (2) Sem recusa, direto na fila, por duas conexões: as duas edições da mesma tela acabam num pedido vivo só.
+ // (2) Caminho do aplicativo (o diário sem compor): sem recusa no caminho nada é composto no enfileiramento;
+ // as três gravações saem em ordem, cada uma no seu pedido, e o servidor fica com as duas edições.
+ const c=ambiente(),abaC=c.abrirDiario(c.abrirFila());
+ const R0=await c.alterar({status:'rascunho'});
+ const [R1,R2]=await Promise.all([c.alterar({status:'final'},M,{},c.diario),c.alterar({fone:'9'},M,{},abaC)]);
+ assert.equal(vivos(await c.itens()).length,3,'nada é composto no enfileiramento pelo caminho do aplicativo');
+ await c.diario.executar();
+ assert.deepEqual([R0,R1,R2].map(i=>c.ler(i.id).estado),['confirmado','confirmado','confirmado']);
+ assert.deepEqual([c.chamadas.envios,c.atual(M)],[[R0.id,R1.id,R2.id],{id:M,status:'final',nome:'Ana',fone:'9'}]);
+ // (2b) API da fila ({compor:true}, que o aplicativo não passa), por duas conexões: as duas edições da mesma
+ // tela acabam num pedido vivo só.
  for(let rodada=0;rodada<8;rodada++){
   const f=novaFila(),outra=f.abrir(),base={status:'ok',fone:'1'},visto={status:'rascunho',fone:'1'};
   const p=await pedido(f.fila,{de:base,para:visto,compor:true});
@@ -504,7 +523,8 @@ test('duas abas enfileirando ao mesmo tempo: nenhuma edição se perde, qualquer
   for(const i of [p,n1,n2])assert.deepEqual([f.ler(i.id).estado,f.ler(i.id).original],['substituido',i.original]);
   await f.fila.fechar();await outra.fechar();
  }
- // (3) As duas abas mudam o MESMO campo para valores diferentes: não há composição da segunda; ela segue atrás, como antes.
+ // (3) API da fila ({compor:true}): as duas abas mudam o MESMO campo para valores diferentes: não há composição
+ // da segunda; ela segue atrás, como antes.
  const g=novaFila(),outra=g.abrir(),p=await pedido(g.fila,{para:{status:'rascunho'},compor:true});
  const n1=await pedido(g.fila,{de:{status:'rascunho'},para:{status:'final'},compor:true});
  const n2=await pedido(outra,{de:{status:'rascunho'},para:{status:'outro'},compor:true});
@@ -514,7 +534,7 @@ test('duas abas enfileirando ao mesmo tempo: nenhuma edição se perde, qualquer
 });
 
 test('sem mudança contra a base: desfazer a gravação encerra tudo sem envio; com a recusada, só depois do null da consulta',async()=>{
- // Nunca enviados.
+ // Nunca enviados, pela API da fila ({compor:true}, que o aplicativo não passa: lá a composição é só na passagem, com recusa).
  const {fila,ler,relogio}=novaFila();
  const p=await pedido(fila,{para:{status:'rascunho'},compor:true}),n=await pedido(fila,{de:{status:'rascunho'},para:{status:'ok'},compor:true});
  assert.deepEqual([n.estado,n.decisao],['dispensado',{tipo:'composicao_sem_mudanca',em:relogio.agora,compoe:[p.id],estadoAnterior:'pendente_local'}]);
@@ -617,8 +637,9 @@ test('PEND-12 com PEND-09: descartada a recusa, a correção composta parte da b
  await a.diario.descartar(A.id);
  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).decisao.tipo,a.ler(B.id).estado],['dispensado','manter_remoto','pendente_local']);
  assert.deepEqual((await a.tela()).find(m=>m.id===M),{...base,nome:'Ana B'},'a tela não mostra mais o valor descartado');
- // Nova edição do mesmo registro, mexendo no campo que a recusa tinha mudado: compõe com B, que nunca saiu do aparelho.
- const C=await a.alterar({status:'certo'});
+ // Nova edição do mesmo registro, mexendo no campo que a recusa tinha mudado. API da fila ({compor:true}, que o
+ // aplicativo não passa): compõe com B, que nunca saiu do aparelho. O caminho do aplicativo está no fim do teste.
+ const C=await a.alterarComCompor({status:'certo'});
  const nova=await a.composta(C);
  assert.deepEqual([nova.original.compoe,nova.dependencias,nova.baseDescartadaReavaliada],[[B.id,C.id],[A.id],undefined],'o pedido novo continua ligado ao pedido descartado');
  const antes={leituras:a.chamadas.leituras,envios:a.chamadas.envios.length};
@@ -634,6 +655,17 @@ test('PEND-12 com PEND-09: descartada a recusa, a correção composta parte da b
  const n=await pedido(g.fila,{de:{status:'um'},para:{status:'dois'},compor:true});
  assert.equal(g.ler(n.substituidaPor).baseDescartadaReavaliada,true);
  await g.fila.fechar();
+ // Caminho do aplicativo (sem compor no enfileiramento): B e C saem cada um no seu pedido, em ordem, sem conflito.
+ const b=ambiente();
+ const A2=await pedido(b.fila,{de:base,para:{...base,status:'invalido'}});
+ await b.diario.executar();
+ const B2=await pedido(b.fila,{de:{...base,status:'invalido'},para:{...base,status:'invalido',nome:'Ana B'}});
+ await b.diario.descartar(A2.id);
+ const C2=await b.alterar({status:'certo'});
+ assert.deepEqual([b.ler(B2.id).estado,C2.estado,C2.original.compoe],['pendente_local','pendente_local',undefined]);
+ await b.diario.executar();
+ assert.deepEqual([b.ler(B2.id).estado,b.ler(C2.id).estado,b.chamadas.envios.slice(1),b.atual(M)],['confirmado','confirmado',[B2.id,C2.id],{...base,status:'certo',nome:'Ana B'}]);
+ b.diario.fechar();
 });
 
 test('fila fictícia (formato do commit f0ef086): abrir não compõe nada; com o null da consulta, só as correções que esperavam atrás de uma recusa do mesmo registro são compostas',async()=>{
