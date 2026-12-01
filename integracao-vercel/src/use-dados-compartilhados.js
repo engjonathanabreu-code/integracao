@@ -771,7 +771,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const abrirPendencia=async id=>{const gen=generation.current;try{const previa=await diario.current.previa(id);conferirGeracao(gen);setPreviaPendencia(previa);}catch(e){if(gen===generation.current)setError(e.message);}};
   const resolverPendencia=async(escolhas,opcoes)=>{const gen=generation.current;try{await diario.current.resolver(previaPendencia.id,escolhas,opcoes);conferirGeracao(gen);setPreviaPendencia(null);await flush();}catch(e){if(gen===generation.current)setError(e.message);}};
   const reconhecerPendencia=async()=>{const gen=generation.current;try{const d=diario.current;await d.reconhecerLeitura(previaPendencia.id);conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();await flush();}catch(e){if(gen===generation.current)setError(e.message);}};
-  const descartarPendencia=async(id)=>{const gen=generation.current;try{const d=diario.current;await d.descartar(typeof id==='string'?id:previaPendencia.id);conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
+  // PEND-12: a string id comes from the list, which always discards with the queue's proof (daLista); none, from the preview's button.
+  const descartarPendencia=async(id)=>{const gen=generation.current;try{const d=diario.current;await (typeof id==='string'?d.descartar(id,{daLista:true}):d.descartar(previaPendencia.id));conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
   // PEND-12 (tela): the exits of the list (rules in saidas-pendencias.js; the
   // journal decides again and asks for the proof). The copy is the complete
   // recovery copy (reopen), downloaded before anything is closed.
@@ -785,7 +786,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     try{
       if(await reopen()!==true)throw Error('A cópia não foi baixada. Nada foi descartado.');
       conferirGeracao(gen);const d=diario.current;
-      for(const id of ids){try{await d.descartar(id);resultado.descartadas.push(id);}catch(e){if(e.code==='SESSAO_ALTERADA'||gen!==generation.current)throw e;resultado.mantidas.push(id);}}
+      for(const id of ids){try{await d.descartar(id,{daLista:true});resultado.descartadas.push(id);}catch(e){if(e.code==='SESSAO_ALTERADA'||gen!==generation.current)throw e;resultado.mantidas.push(id);}}
       setPreviaPendencia(p=>p&&resultado.descartadas.includes(p.id)?null:p);
       await aposSaida(gen);
     }catch(e){if(gen===generation.current)setError(e.message);}

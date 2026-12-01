@@ -518,10 +518,12 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(typeof baixarCopia!=='function')throw Error('Baixe a cópia de recuperação antes de arquivar esta pendência.');
   return encerrarSemGravar(id,'arquivar_com_copia',baixarCopia);
  }
- async function descartar(id){
+ async function descartar(id,{daLista=false}={}){
   // PEND-12: outside the review of a proven refusal (below, unchanged), the
-  // discard needs its own proof that nothing was written.
-  if(!revisao||revisao.id!==id||!revisaoDeRecusa(revisao.item))return encerrarSemGravar(id,'descarte');
+  // discard needs its own proof that nothing was written. The list's button
+  // (daLista) always takes this path, even with the preview of this item open:
+  // its confirmation promises the request lookup (saidas-lista-pendencias.js).
+  if(daLista||!revisao||revisao.id!==id||!revisaoDeRecusa(revisao.item))return encerrarSemGravar(id,'descarte');
   const item=revisao.item,{remoto}=await lerItem(item),arquivos=arquivosDaIntencao(item,items);
   conferir();await fila.aceitarRemoto(conta,id);conferir();
   await aceitarLeitura({...item,preparado:{...item.preparado,sent:arquivos}},remoto);conferir();
