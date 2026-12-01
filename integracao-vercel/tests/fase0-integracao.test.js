@@ -509,3 +509,45 @@ test('(e) PEND-10 e 12: raiz com resultado desconhecido — ninguém anda e ela 
   assert.equal(atrasoProximaPassagem(await a.itens(),a.relogio.agora),null);
  }finally{a.diario.fechar();}
 });
+
+test('(f) PEND-11 e 12: o conflito antigo que veio de um descarte ganha uma única nova preparação ao abrir com o código novo, não uma por regra; se persistir, fica em revisão',async()=>{
+ // Como o cliente publicado (f0ef086) deixou: conflito achado na preparação, antes de qualquer envio, com a versão de regras anterior.
+ const conflitoDoClienteAnterior=i=>Object.assign(i,{estado:'bloqueado_conflito',fase:'preparacao',falhas:1,falhouEm:i.criadoEm+1,proximaTentativa:MAX,conflitoRegrasVersao:VERSAO_REGRAS_CONFIRMACAO-1,
+  erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}});
+ for(const persiste of [false,true]){
+  const a=ambienteMetas();
+  try{
+   const A=await a.alterar([M1,{status:'invalido'}]);
+   await a.diario.executar();
+   // A correção do usuário, feita em cima do valor recusado; depois a recusa foi descartada pela prévia.
+   const B=await a.alterar([M1,{status:'bom'}]);
+   await a.fila.aceitarRemoto(CONTA,A.id);
+   assert.equal(a.ler(A.id).decisao.tipo,'manter_remoto');
+   a.editar(B.id,conflitoDoClienteAnterior);
+   assert.equal(conflitoPreEnvio(a.ler(B.id)),true);
+   if(persiste)a.atual(M1).status='de outra pessoa';
+   const original=structuredClone(a.ler(B.id).original),leituras=a.chamadas.leituras;
+   // Abertura da fila pelo código novo: as duas regras valem para o mesmo item, e ele é rearmado uma vez só.
+   await a.fila.fechar();a.relogio.agora+=5000;
+   await a.itens();
+   let b=a.ler(B.id);
+   assert.deepEqual([b.estado,b.conflitoRegrasVersao,b.baseDescartadaReavaliada,b.proximaTentativa,b.payload??null],['pendente_local',VERSAO_REGRAS_CONFIRMACAO,true,a.relogio.agora,null],
+    'a preparação pedida pela versão das regras já lê a edição sobre a base do item descartado: o marcador do PEND-12 é gravado junto');
+   await a.diario.executar();
+   // Trinta dias de aberturas e passagens.
+   for(let dia=0;dia<30;dia++){a.relogio.agora+=DIA;await a.fila.fechar();await a.diario.executar();}
+   b=a.ler(B.id);
+   // Uma leitura para a única nova preparação; quando o pedido sai, mais a leitura de conferência depois do recibo.
+   assert.equal(a.chamadas.leituras,leituras+(persiste?1:2),persiste?'conflito real: preparado uma vez só em trinta dias':'conflito desfeito: preparado uma vez e conferido');
+   assert.deepEqual(b.original,original,'o original não é reescrito');
+   if(persiste){
+    assert.deepEqual([b.estado,b.erro.codigo,b.erro.fase,b.falhas,b.payload??null],['bloqueado_conflito','PT409','preparacao',2,null]);
+    assert.deepEqual([a.chamadas.envios,a.atual(M1).status],[[A.id],'de outra pessoa']);
+    assert.equal(atrasoProximaPassagem(await a.itens(),a.relogio.agora),null,'parado em revisão: nenhuma passagem agendada por ele');
+   }else{
+    assert.deepEqual([b.estado,a.chamadas.envios,a.atual(M1).status],['confirmado',[A.id,B.id],'bom']);
+    assert.deepEqual([b.payload[0].expected.status,b.payload[0].changes.status],['ok','bom'],'o pedido parte do valor do servidor, não do valor recusado');
+   }
+  }finally{a.diario.fechar();}
+ }
+});

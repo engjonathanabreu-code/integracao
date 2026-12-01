@@ -102,6 +102,9 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // recorded again as bloqueado_conflito, with the marker, and stays in review.
     if(podeReprepararConflito(i,tempo)){
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     // Fase 1 (PEND-11 + PEND-12): this same preparation already reads the edit
+     // over the base of a discarded request, so it also spends the marker below.
+     if((bases||=basesDescartadas(todas))(i))i.baseDescartadaReavaliada=true;
      await requisicao(s.intencoes.put(i));continue;
     }
     // PEND-12: a conflict found before any send, on an edit made on top of a
