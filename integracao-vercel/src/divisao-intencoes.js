@@ -28,10 +28,14 @@ import {terminal} from './estado-sincronizacao.js';
 import {nuncaSaiuDoAparelho} from './saidas-pendencias.js';
 
 const AVISO='notificacoes',VINCULO=['processos','nucleos'];
+// Every text value of a record, in any field. Who cites a record created by
+// another part is found by these, not only by the alias fields: the AI rule
+// cites the new document type in `tipos` (item 16 of the approved list).
+const textos=(v,saida=new Set())=>{if(typeof v==='string')saida.add(v);else if(Array.isArray(v))v.forEach(x=>textos(x,saida));else if(v&&typeof v==='object')Object.values(v).forEach(x=>textos(x,saida));return saida;};
 const chaveDe=e=>JSON.stringify([e.colecao,e.id??null]);
 const valida=e=>e&&typeof e.colecao==='string'&&e.antes&&e.depois&&(e.id===undefined||typeof e.id==='string');
 
-// Partes da gravação, em ordem de envio: [{edicoes, arquivos, aviso}]. Uma
+// Partes da gravação, em ordem de envio: [{edicoes, arquivos, aviso, depende}]. Uma
 // parte só quando não há o que dividir (ou a lista não é a esperada): nesse
 // caso a parte é exatamente a gravação recebida, como antes.
 export function dividirIntencao(edicoes,arquivos={}){
@@ -55,7 +59,7 @@ export function dividirIntencao(edicoes,arquivos={}){
  const grupos=[...new Set(chaves.map(raiz))].map(r=>{
   const membros=new Set(chaves.filter(c=>raiz(c)===r)),eds=dados.filter(e=>membros.has(chaveDe(e)));
   return {membros,eds,aviso:[...membros].every(c=>colecao(c)===AVISO),
-   criadas:eds.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),referencias:new Set(referenciasIdentidades(eds))};
+   criadas:eds.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),referencias:new Set([...referenciasIdentidades(eds),...textos(eds.map(e=>e.depois.valor))])};
  });
  if(grupos.length<2)return inteira;
  // Ordem: quem cita um cadastro criado por outra parte vem depois dela; aviso
@@ -75,7 +79,11 @@ export function dividirIntencao(edicoes,arquivos={}){
  }).map(({g,arquivos:a})=>{
   // G1, e arquivo sem cadastro que o cite: com o cadastro principal.
   if(g===principal)for(const [id,arquivo] of Object.entries(todos))if(!usados.has(id))a[id]=structuredClone(arquivo);
-  return {edicoes:lista.filter(e=>e.colecao==='auditoria'?g===principal:g.membros.has(chaveDe(e))),arquivos:a,aviso:g.aviso};
+  // Ordem obrigatória: `depende` são as partes anteriores cujo cadastro criado
+  // esta cita. O diário declara a dependência e a origem (a parte vai junto,
+  // sem envio, se a que cria for encerrada sem gravar).
+  const depende=g.aviso?[]:ordem.map((o,k)=>o!==g&&o.criadas.some(id=>g.referencias.has(id))?k:-1).filter(k=>k>=0);
+  return {edicoes:lista.filter(e=>e.colecao==='auditoria'?g===principal:g.membros.has(chaveDe(e))),arquivos:a,aviso:g.aviso,depende};
  });
 }
 

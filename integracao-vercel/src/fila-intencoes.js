@@ -269,11 +269,12 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     item.estado='dispensado';item.decisao={tipo:item.original.intencao.edicoes.some(edicaoDerivada)?'somente_projecao_derivada_local':'somente_presenca_ou_acesso_local',em:tempo};
     await requisicao(s.intencoes.put(item));
    }
-   // PEND-10: a notice split from its record goes with it when the record was closed without writing.
+   // PEND-10: a notice split from its record, or a part that cites a record
+   // created by another part, goes with it when that part was closed without writing.
    for(const item of items){
     const origem=!somenteLeitura&&(!somenteId||item.id===somenteId)?avisoSemOrigemGravada(item,items,tempo):null;
     if(!origem)continue;
-    item.decisao={tipo:'aviso_sem_cadastro_gravado',em:tempo,origem,estadoAnterior:item.estado};
+    item.decisao={tipo:item.original.modulo==='notificacoes'?'aviso_sem_cadastro_gravado':'parte_sem_cadastro_gravado',em:tempo,origem,estadoAnterior:item.estado};
     item.estado='dispensado';item.atualizadoEm=tempo;
     await requisicao(s.intencoes.put(item));
    }

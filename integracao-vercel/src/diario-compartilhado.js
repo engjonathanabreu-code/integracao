@@ -91,9 +91,11 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const partes=opcoes.legado||opcoes.substituirId||opcoes.retomadaRemota||opcoes.edicoes?null:dividirIntencao(edicoes,arquivos);
   if(partes?.length>1){
    const ids=partes.map(p=>opcoes.id?idDaParte(opcoes.id,p):crypto.randomUUID()),origens=ids.filter((_,k)=>!partes[k].aviso);
-   return Promise.all(partes.map((p,k)=>adicionar(antes,depois,p.arquivos,{...opcoes,id:ids[k],edicoes:p.edicoes,
-    dependencias:[...(opcoes.dependencias||[]),...(p.aviso?origens:[])],
-    divisao:{gravacao:ids[0],parte:k+1,partes:partes.length,...(p.aviso&&origens.length?{origens}:{})}}))).then(r=>r[0]);
+   // The notice, and a part that cites a record created by an earlier part
+   // (p.depende), wait for those parts and are closed with them (origens).
+   return Promise.all(partes.map((p,k)=>{const de=p.aviso?origens:(p.depende||[]).map(n=>ids[n]);return adicionar(antes,depois,p.arquivos,{...opcoes,id:ids[k],edicoes:p.edicoes,
+    dependencias:[...(opcoes.dependencias||[]),...de],
+    divisao:{gravacao:ids[0],parte:k+1,partes:partes.length,...(de.length?{origens:de}:{})}});})).then(r=>r[0]);
   }
   // SYNC-M3: an attachment-only meta edit gets its own unit and runs after
   // (apos) the meta's queued data edits; later data edits do not wait on it.

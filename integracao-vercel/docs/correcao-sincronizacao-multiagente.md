@@ -497,11 +497,15 @@ dentro dos grupos G1 a G4 (resposta F1-A do dono).
   `retomadaRemota` e chamada com `opcoes.edicoes`. Item já gravado nos aparelhos nunca é dividido.
 - **Campos novos gravados nos itens** (opcionais; item sem eles segue a regra de antes):
   - `original.divisao` `{gravacao, parte, partes, origens?}` em cada parte; `gravacao` é o id da primeira parte;
-    `origens` (ids dos cadastros da gravação) só no aviso, que também os declara em `dependencias`.
+    `origens` (ids dos cadastros da gravação) no aviso, que também os declara em `dependencias`; e na parte que
+    cita, em qualquer campo de texto (por exemplo `tipos` da regra da IA), um cadastro criado por outra parte da
+    mesma gravação (item 16: tipo de documento novo antes da regra): `origens` e `dependencias` são as partes que
+    criam esse cadastro.
   - `decisao` `{tipo:'aviso_sem_cadastro_gravado', em, origem, estadoAnterior}` no aviso encerrado como
     `dispensado` porque um cadastro de origem (seguindo `substituidaPor`) terminou sem gravar. Só vale para aviso que
     nunca saiu do aparelho e não está em reserva; é feito por `reservar`, na transação da reserva. Origem confirmada,
-    com recibo ou já presente no servidor libera o aviso. O original continua guardado e exportável.
+    com recibo ou já presente no servidor libera o aviso. O original continua guardado e exportável. A parte que
+    cita um cadastro criado por outra parte é encerrada pela mesma regra, com `tipo:'parte_sem_cadastro_gravado'`.
   - Parte do rascunho antigo: id calculado do conteúdo (`idDaParte`, nunca o id da gravação inteira), para a
     reimportação a cada abertura não duplicar.
 - **Marcadores e tetos:** nenhum novo. A divisão não cria tentativa automática; o encerramento do aviso é terminal

@@ -216,6 +216,40 @@ test('aviso sai depois que o cadastro grava, inclusive cadastro que já existia 
  assert.equal(b.servidor.metas.find(m=>m.id===M).titulo,'Ana 2');
 });
 
+test('item 16: tipo de documento novo antes da regra da IA que o cita em `tipos`; recusado e descartado o tipo, a regra vai junto sem envio',async()=>{
+ const T='tipo-novo-1',R='regra-1';
+ // Divisão pura, com a ordem real das chaves do banco local (regrasIA antes de tiposDocumento).
+ const pura=dividirIntencao([aud('a1'),e('regrasIA',R,undefined,{nome:'Regra nova',tipos:['rg',T]}),e('tiposDocumento',T,undefined,{nome:'Certidão X'})]);
+ assert.deepEqual(pura.map(registros),[[chave('tiposDocumento',T)],[chave('regrasIA',R)]]);
+ assert.deepEqual(pura.map(p=>p.depende),[[],[0]]);
+ // Pela fila: o servidor recusa o tipo; a regra espera e não grava citando um tipo que não existe.
+ const a=ambiente({regrasIA:[{id:'r0',nome:'Padrão',tipos:['rg']}],tiposDocumento:[]});
+ await a.salvar(db=>{db.regrasIA.push({id:R,nome:'Regra nova',tipos:['rg',T]});db.tiposDocumento.push({id:T,nome:'Certidão X',status:'invalido'});});
+ let itens=await a.itens();
+ const [it,ir]=[porRegistro(itens,'tiposDocumento',T),porRegistro(itens,'regrasIA',R)];
+ assert.ok(it.ordem<ir.ordem,'o tipo vai antes');
+ assert.deepEqual([ir.original.dependencias,ir.original.divisao.origens,it.original.dependencias],[[it.id],[it.id],[]]);
+ await a.diario.executar();
+ itens=await a.itens();
+ assert.deepEqual([porRegistro(itens,'tiposDocumento',T).estado,porRegistro(itens,'regrasIA',R).estado],['bloqueado_validacao','pendente_local']);
+ assert.equal(motivoEspera(porRegistro(itens,'regrasIA',R),itens,a.relogio.agora)?.itemId,it.id);
+ assert.ok(!a.chamadas.envios.includes(ir.pedido)&&!a.servidor.regrasIA.some(r=>r.id===R),'a regra não sai antes do tipo gravar');
+ // Descartado o tipo, a regra é encerrada junto, sem envio, com o original guardado.
+ await a.diario.descartar(it.id);
+ await a.diario.executar();
+ itens=await a.itens();
+ const fechada=porRegistro(itens,'regrasIA',R);
+ assert.deepEqual([fechada.estado,fechada.decisao.tipo,fechada.decisao.origem,fechada.original],['dispensado','parte_sem_cadastro_gravado',it.id,ir.original]);
+ assert.ok(!a.chamadas.envios.includes(ir.pedido)&&!a.servidor.regrasIA.some(r=>r.id===R));
+ // Sem recusa: o tipo grava primeiro e a regra sai depois.
+ const b=ambiente({regrasIA:[],tiposDocumento:[]});
+ await b.salvar(db=>{db.regrasIA.push({id:R,nome:'Regra nova',tipos:[T]});db.tiposDocumento.push({id:T,nome:'Certidão X'});});
+ await b.diario.executar();
+ itens=await b.itens();
+ assert.deepEqual(b.chamadas.envios,[porRegistro(itens,'tiposDocumento',T).pedido,porRegistro(itens,'regrasIA',R).pedido]);
+ assert.ok(itens.every(i=>i.estado==='confirmado'));
+});
+
 test('cada grupo atômico vira um pedido só na fila (G3/G4), e uma recusa nele não grava nada do grupo',async()=>{
  const a=ambiente({processos:[{id:M,nucleoId:'',status:'ok'}],nucleos:[{id:NUC,remessaId:null}]});
  await a.salvar(db=>{db.processos[0].nucleoId=NUC;db.processos[0].status='invalido';db.nucleos[0].remessaId=REM;});
