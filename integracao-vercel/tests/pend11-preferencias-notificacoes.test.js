@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {extrairIntencao,aplicarIntencao} from '../src/intencoes-edicao.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
-import {alterarNotificacoes,juntarPreferenciaNotificacao} from '../src/notificacoes-usuario.js';
+import {alterarNotificacoes,desfazerNotificacoes,notificacaoLida,juntarPreferenciaNotificacao} from '../src/notificacoes-usuario.js';
 import {fixture,blank,id} from './fixture.js';
 
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
@@ -43,7 +43,7 @@ test('regra da junção: campos diferentes somam, mesmo campo vale a ação mais
  // Ler aqui, arquivar lá: as duas valem; a marca da ação é a deste aparelho, que grava.
  const arquivadaA={arquivada:true,arquivadaEm:T1,alteradaEm:T1,versao:'a'};
  assert.deepEqual(juntarPreferenciaNotificacao(undefined,lidaB,arquivadaA),{arquivada:true,arquivadaEm:T1,lida:true,alteradaEm:T2,versao:'b'});
- // Mesmo campo, valores diferentes: a ação mais recente inteira.
+ // Mesmo campo, valores diferentes: nesse campo, a ação mais recente (e o carimbo de arquivamento vai com `arquivada`).
  const restauradaA={lida:true,arquivada:false,alteradaEm:T3,versao:'a'},arquivadaB={lida:true,arquivada:true,arquivadaEm:T2,alteradaEm:T2,versao:'b'};
  const antes={lida:true,arquivada:true,arquivadaEm:T1,alteradaEm:T1,versao:'0'};
  assert.deepEqual(juntarPreferenciaNotificacao({lida:true,alteradaEm:T1,versao:'0'},arquivadaB,restauradaA),restauradaA,'o servidor tem a ação mais recente');
@@ -78,11 +78,15 @@ test('junção no aparelho: a mesma notificação tratada em dois aparelhos não
  const restaurada={lida:true,arquivada:false,arquivadaEm:T1,alteradaEm:T3,versao:'versao-a'};
  const maisRecenteLa=preparar(arquivar.edicoes,base({[N]:restaurada}));
  assert.deepEqual(maisRecenteLa.conflitos,[]);assert.deepEqual(preferencia(maisRecenteLa.dados),restaurada);assert.deepEqual(maisRecenteLa.operacoes,[]);
- // A mais recente é a deste aparelho: ela é gravada inteira.
- const maisRecenteAqui=preparar(agir(base(lida),'arquivar',T3,'versao-b').edicoes,base({[N]:{...restaurada,arquivadaEm:T2,arquivada:true,alteradaEm:T2}}));
+ // A mais recente é a deste aparelho (arquivar depois de o outro restaurar): ela vale.
+ const maisRecenteAqui=preparar(agir(base(lida),'arquivar',T3,'versao-b').edicoes,base({[N]:{...restaurada,alteradaEm:T2}}));
  assert.deepEqual(maisRecenteAqui.conflitos,[]);
  assert.deepEqual(preferencia(maisRecenteAqui.dados),{lida:true,arquivada:true,arquivadaEm:T3,alteradaEm:T3,versao:'versao-b'});
  assert.equal(maisRecenteAqui.operacoes.length,1);
+ // Os dois aparelhos arquivaram: o carimbo do servidor fica e não há nada a gravar.
+ const arquivadaLa={...restaurada,arquivadaEm:T2,arquivada:true,alteradaEm:T2};
+ const ambosArquivaram=preparar(agir(base(lida),'arquivar',T3,'versao-b').edicoes,base({[N]:arquivadaLa}));
+ assert.deepEqual([ambosArquivaram.conflitos,preferencia(ambosArquivaram.dados),ambosArquivaram.operacoes],[[],arquivadaLa,[]]);
  // Outros campos do usuário continuam com a regra de sempre.
  const visto=projetar(base(),local()),tema=copy(visto.db);tema.usuarios[0].tema='escuro';
  const outroTema=base();outroTema.integracao_usuarios=[{colecao:'usuarios',registro_id:U,dados:{tema:'alto-contraste'},referencia_tabela:'profiles',referencia_id:id(1)}];
@@ -134,4 +138,33 @@ test('integracao_gravar real: na janela entre preparar e enviar o servidor ainda
   await enviar(operacoes);
   assert.equal((await db.query('select dados from integracao_usuarios')).rows[0].dados.notificacoesPreferencias[N].versao,'versao-b');
  }finally{await db.close();}
+});
+
+test('dois aparelhos arquivam a mesma notificação: a leitura feita no outro aparelho não se perde',()=>{
+ // Servidor: o aparelho B leu e arquivou (T2). O aparelho A, sem ter visto nada disso, arquiva em T3.
+ const servidor={[N]:{lida:true,arquivada:true,arquivadaEm:T2,alteradaEm:T2,versao:'b'}};
+ const p=preparar(agir(base(),'arquivar',T3,'a').edicoes,base(servidor));
+ assert.deepEqual(p.conflitos,[]);
+ assert.deepEqual(preferencia(p.dados),servidor[N],'fica o que o servidor tem, com a leitura');
+ assert.deepEqual(p.operacoes,[],'nada a gravar');
+ assert.equal(notificacaoLida(p.dados,{id:N,lidaPor:[]},p.dados.usuarios[0]),true);
+ // Campos que só o outro lado mudou somam mesmo quando outro campo está em disputa.
+ assert.deepEqual(juntarPreferenciaNotificacao({arquivada:false},{arquivada:true,arquivadaEm:T3,alteradaEm:T3,versao:'a'},{lida:true,arquivada:false,obs:'x',alteradaEm:T2,versao:'b'}),
+  {lida:true,arquivada:true,arquivadaEm:T3,obs:'x',alteradaEm:T3,versao:'a'});
+});
+
+test('"Desfazer" é a ação mais recente: vale contra o arquivamento que o outro aparelho fez antes dele',()=>{
+ // Aparelho A: lida em T1, arquiva em T2 (pedido confirmado) e clica em "Desfazer" depois de T3.
+ const lida={[N]:{lida:true,alteradaEm:T1,versao:'0'}};
+ const visto=projetar(base(lida),local()),usuario=visto.db.usuarios[0];
+ const {db:arquivado,undo}=alterarNotificacoes(copy(visto.db),usuario,[N],'arquivar',T2,'a');
+ const T4='2026-11-30T12:15:00.000Z',desfeito=desfazerNotificacoes(copy(arquivado),usuario,undo,T4,'desfazer');
+ assert.deepEqual(desfeito.usuarios[0].notificacoesPreferencias[N],{lida:true,alteradaEm:T4,versao:'desfazer'},'o desfazer leva instante e versão novos');
+ // Enquanto isso o aparelho B (que não via o arquivamento de A) arquivou em T3.
+ const servidor={[N]:{lida:true,arquivada:true,arquivadaEm:T3,alteradaEm:T3,versao:'b'}};
+ const p=preparar(extrairIntencao(arquivado,desfeito),base(servidor));
+ assert.deepEqual(p.conflitos,[]);
+ assert.notEqual(preferencia(p.dados).arquivada,true,'o desfazer não some');
+ assert.equal(preferencia(p.dados).lida,true);
+ assert.equal(p.operacoes.length,1,'o desfazer é gravado');
 });

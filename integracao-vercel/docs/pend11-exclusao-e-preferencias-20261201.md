@@ -49,9 +49,14 @@ Cada ação grava `versao` aleatória e `alteradaEm` na entrada da notificação
 (`alterarNotificacoes`). Dois aparelhos da mesma conta sempre diferiam nesses dois campos.
 
 - Junção no aparelho (`juntarPreferenciaNotificacao`, em `src/notificacoes-usuario.js`): campos
-  diferentes somam; no mesmo campo com valores diferentes vale a entrada da ação mais recente
-  (`alteradaEm`), inteira; no empate ou com data ilegível no servidor, a deste aparelho. Se o
-  resultado é o que o servidor já tem, nada é gravado.
+  diferentes somam; no mesmo campo com valores diferentes vale, só nesse campo, o valor da ação
+  mais recente (`alteradaEm`); no empate ou com data ilegível no servidor, a deste aparelho. Os
+  outros campos continuam somando (revisão da Fase 1: a leitura feita no outro aparelho se perdia
+  quando os dois arquivavam). `arquivadaEm` acompanha `arquivada`: vem do lado cujo `arquivada`
+  valeu, e se os dois arquivaram fica o carimbo do servidor. Se o resultado é o que o servidor já
+  tem, nada é gravado.
+- "Desfazer" (`desfazerNotificacoes`) grava `alteradaEm` e `versao` novos (o instante do desfazer),
+  em vez de restaurar os antigos: na junção ele é a ação mais recente que é.
 - Conferência depois do recibo (C4): `versao` e `alteradaEm` têm adaptador `gerado_servidor` em
   `usuarios.notificacoesPreferencias.*`; `lida`, `arquivada` e `arquivadaEm` continuam estritos.
 
