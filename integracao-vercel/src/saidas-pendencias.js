@@ -18,11 +18,18 @@ const DIA_MS=86400000;
 // by the old client) and a request reserved with ready operations also have.
 export const nuncaSaiuDoAparelho=i=>!!i&&i.payload==null&&i.preparado==null&&i.recibo==null&&i.enviadoEm==null&&
  i.confirmadoEm==null&&!(i.tentativas>0)&&!(i.tentativasTotais>0);
+// A request that carries a file is left out of these exits, as in PEND-03:
+// closing it also drops this device's copy of the file in favour of the
+// server's (reconhecerArquivos), which for the offline packages of Campo and
+// Comercial takes the work not yet synchronised off the screen. It keeps the
+// exits it already had (review of a proven refusal, newer version of the file).
+const vazio=v=>Object.keys(v||{}).length===0;
+export const levaArquivo=i=>!vazio(i?.original?.intencao?.arquivos)||!vazio(i?.preparado?.sent);
 // A request with a receipt was written (its way out is the read-back), one that
 // another consumer holds may be sending right now, and the two states that live
 // outside the queue have their own exits.
 const semSaida=(i,agora)=>!i?.original||typeof i.estado!=='string'||terminal(i)||!!i.recibo||i.leaseAte>agora||
- ['persistencia_falhou','legado_revisao'].includes(i.estado);
+ ['persistencia_falhou','legado_revisao'].includes(i.estado)||levaArquivo(i);
 // Proof that lets the user discard a pending request, or null when it cannot be
 // discarded:
 //  'nunca_enviado'   nothing left this device, so no network is needed;
@@ -49,9 +56,8 @@ export function provaParaArquivarComCopia(i,agora){
 // leaves) changes it; a consumer still holding the entry is refused by its lease.
 export const marcaDoPedido=i=>JSON.stringify([i?.pedido??null,i?.estado??null,i?.enviadoEm??null,i?.tentativas??null,i?.tentativasTotais??null]);
 // Recorded on the closed entry. The type is the existing "keep the shared
-// value" decision, so the file queue is settled by the same recovery that
-// already completes a discard (use-dados-compartilhados.js); `saida` and
-// `prova` say which way out was used and what proved that nothing was written.
+// value" decision of the review, which is what happened; `saida` and `prova`
+// say which way out was used and what proved that nothing was written.
 export const SAIDAS_SEM_GRAVACAO=Object.freeze(['descarte','arquivar_com_copia']);
 export function decisaoSemGravacao(i,{saida,prova,em}){
  return {tipo:'manter_remoto',em,saida,prova:prova==='nunca_enviado'?'nunca_enviado':'consulta_pedido_ausente',estadoAnterior:i.estado,

@@ -86,6 +86,8 @@ test('PEND-12 regra: prova exigida para descartar, por situação do item',()=>{
   ['reserva ativa',{...nunca,leaseAte:agora+1},null],
   ['reserva ativa, bloqueada',{...enviado,estado:'bloqueado_validacao',erro:{rejeicaoConfirmada:false},leaseAte:agora+1},null],
   ['encerrada',{...nunca,estado:'dispensado'},null],
+  ['pedido com arquivo, nunca enviado (pacote do Campo, anexo)',{...nunca,original:{...original,modulo:'arquivos',intencao:{edicoes:[],arquivos:{'conta|integracao-campo-offline-v1':{key:'integracao-campo-offline-v1',value:'{}',version:'v1'}}}}},null],
+  ['pedido com arquivo já enviado, bloqueado',{...enviado,estado:'bloqueado_conflito',erro:{codigo:'PT409',rejeicaoConfirmada:false},preparado:{antes:{},depois:{},sent:{'a:1':{key:'k',version:'v1'}}}},null],
   ['substituída',{...nunca,estado:'substituido'},null],
   ['aviso de rascunho antigo (fora da fila)',{...nunca,estado:'legado_revisao'},null],
   ['ainda não guardada (fora da fila)',{...nunca,estado:'persistencia_falhou'},null],
@@ -330,6 +332,7 @@ test('PEND-12 regra: "Arquivar com cópia" só depois do prazo, e com a mesma pr
   ['reserva ativa',{...nunca,leaseAte:agora+1},null],
   ['encerrada',{...nunca,estado:'dispensado'},null],
   ['sem data de criação',{...nunca,criadoEm:undefined},null],
+  ['pedido com arquivo',{...nunca,original:{...original,intencao:{edicoes:[],arquivos:{'a:1':{key:'k',value:'bytes',version:'v1'}}}}},null],
   ['aviso de rascunho antigo (fora da fila)',{...nunca,estado:'legado_revisao'},null],
  ])assert.equal(provaParaArquivarComCopia(item,agora),esperado,motivo);
  // Um milissegundo antes do prazo: ainda não.

@@ -405,8 +405,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  // in between leaves the entry untouched. `baixarCopia` runs before anything is
  // closed and must resolve to true (the copy was handed to the user). No server
  // read is made here: the edits of the closed request leave the screen with the
- // next materialization, and a file of that request is taken out of the file
- // queue by the recovery that already completes a discard (`manter_remoto`).
+ // next materialization. A request that carries a file never takes this path.
  async function encerrarSemGravar(id,saida,baixarCopia=null){
   await corrente.catch(()=>{});conferir();
   if(typeof fila.provaSemGravacao!=='function')throw Error('Abra a prévia de uma tentativa recusada antes de descartá-la.');
