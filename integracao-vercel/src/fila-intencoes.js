@@ -104,14 +104,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      // Fase 1 (PEND-11 + PEND-12): this same preparation already reads the edit
      // over the base of a discarded request, so it also spends the marker below.
-     if((bases||=basesDescartadas(todas))(i))i.baseDescartadaReavaliada=true;
+     if((bases=bases||basesDescartadas(todas))(i))i.baseDescartadaReavaliada=true;
      await requisicao(s.intencoes.put(i));continue;
     }
     // PEND-12: a conflict found before any send, on an edit made on top of a
     // request that was discarded afterwards, is prepared once more: it is now
     // read over the base of the discarded request. The marker is durable, so a
     // conflict that persists parks again and stays in review.
-    if(podeReprepararSobreBaseDescartada(i,tempo)&&(bases||=basesDescartadas(todas))(i)){
+    if(podeReprepararSobreBaseDescartada(i,tempo)&&(bases=bases||basesDescartadas(todas))(i)){
      marcarConflitoRepreparado(i);i.baseDescartadaReavaliada=true;i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
     }
