@@ -191,16 +191,19 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  function verificarMetas(item,remoto,edicoes){
   try{return provarMetasNoServidor(item,edicoes,projetarProvaMetas(remoto,edicoes),items,planejarMetas);}catch{return null;}
  }
- // SYNC-M4: after a conflict refused by the server on send, reread the record
- // and merge by field once. Order of guards: durable one-shot marker first;
- // then the receipt lookup of the refused request (only an explicit null proves
- // it wrote nothing); then the same field merge used by preparation. A clean
- // merge replaces the refused request through the review path (`substituirId`);
- // anything else leaves it in review exactly as before. Never repeated.
- async function conciliarRecusas(tentados,validar,verificar){
-  const destaPassagem=new Set(tentados);
+ // SYNC-M4, PEND-11: after a conflict refused by the server on send, reread the
+ // record and merge by field. Order of guards: durable marker of the attempt
+ // first (it counts the attempts and holds the wait between them); then the
+ // receipt lookup of the refused request (only an explicit null proves it wrote
+ // nothing); then the same field merge used by preparation. A clean merge
+ // replaces the refused request through the review path (`substituirId`) and the
+ // new request inherits the count; a merge that leaves nothing to write closes
+ // it as already on the server; anything else leaves it in review exactly as
+ // before. Every pass looks at every refused conflict that still has an attempt
+ // due, in any module: the ceiling is the marker, not the pass.
+ async function conciliarRecusas(validar,verificar){
   const sessaoUtilizavel=()=>typeof estadoSessao!=='function'||['valida','renovando'].includes(estadoSessao());
-  const candidatos=items.filter(i=>destaPassagem.has(i.id)&&podeConciliarRecusaAutomaticamente(i,Date.now())).map(i=>i.id);
+  const candidatos=items.filter(i=>podeConciliarRecusaAutomaticamente(i,Date.now())).map(i=>i.id);
   let total=0;
   for(const id of candidatos){
    conferir();if(!sessaoUtilizavel())break;
@@ -208,12 +211,19 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     await validar();conferir();verificar();
     const item=await fila.marcarConciliacaoAutomatica?.(conta,id);conferir();verificar();
     if(!item)continue;
-    if(await consultarRecibo(item)!==null)continue;
+    const ausencia=await consultarRecibo(item);
+    if(ausencia!==null)continue;
     conferir();verificar();
     const {remoto,edicoes}=await lerItem(item),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
-    if(r.conflitos.length||!extrairIntencao(remoto.db,r.dados).length)continue;
+    if(r.conflitos.length)continue;
     await validar();conferir();verificar();
-    await adicionar(remoto.db,r.dados,{},{substituirId:id});conferir();verificar();total++;
+    if(!extrairIntencao(remoto.db,r.dados).length){
+     if(await fila.encerrarConciliadaJaPresente?.(conta,id,{ausencia,em:item.conciliacaoAutomatica.em}))total++;
+     conferir();continue;
+    }
+    const novo=await adicionar(remoto.db,r.dados,{},{substituirId:id});conferir();verificar();
+    if(novo)await fila.herdarConciliacaoAutomatica?.(conta,novo.id);
+    conferir();total++;
    }catch(e){if(e.code==='SESSAO_ALTERADA')throw e;/* stays in review */}
   }
   if(candidatos.length){await atualizar();if(total)sinalizar();}
@@ -294,7 +304,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    }
    await atualizar();if(!resultado)break;sinalizar();
   }
-  if(!id)await conciliarRecusas(tentados,validar,verificar);
+  if(!id)await conciliarRecusas(validar,verificar);
   return items;
  }
  async function consultarExistente(id,{modo='consulta',validar=async()=>{},verificar=()=>{}}={}){

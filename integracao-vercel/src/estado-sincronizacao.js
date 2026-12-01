@@ -318,6 +318,8 @@ export function orientacaoPendencia(i){
  if(leituraDivergenteComRecibo(i))return 'Esta alteração já foi gravada no servidor e tem recibo. O sistema continua conferindo a leitura sozinho, sem reenviar nada; nenhuma ação é necessária. Se preferir, abra a prévia para comparar os valores atuais.';
  if(i.recibo)return 'A gravação tem recibo. A retomada fará somente a leitura de confirmação. Se os valores atuais divergirem, confira a prévia antes de reconhecê-los; o original será preservado.';
  if(i.estado==='resultado_desconhecido')return 'O resultado ainda é desconhecido. A retomada consultará o recibo antes de repetir o mesmo pedido.';
+ // PEND-11: hoisted function declaration below; still has an automatic merge attempt left.
+ if(conciliacaoAutomaticaPendente(i,0))return 'Outra pessoa alterou este registro enquanto a sua alteração era enviada. Nada foi gravado por cima. O sistema vai juntar as duas alterações sozinho em instantes, sem perder nenhuma; se as duas mexeram no mesmo campo, esta pendência continua aqui para você escolher o valor.';
  if(categoria==='conflito')return 'Compare a base original, sua alteração e o valor compartilhado antes de escolher.';
  if(categoria==='validacao')return [orientacaoRestricao(i.erro?.restricao),'Revise os campos e vínculos do cadastro. Confirme a correção somente nesta alteração.'].filter(Boolean).join(' ');
  if(itemAtrasado(i))return 'O envio está atrasado por falhas temporárias de conexão. As alterações continuam preservadas e serão tentadas novamente automaticamente.';
@@ -325,24 +327,37 @@ export function orientacaoPendencia(i){
 }
 // SYNC-M4: uma recusa de conflito comprovada pelo servidor no ENVIO (HTTP 409 /
 // PT409 recebido, sem recibo) significa que o registro mudou depois que o
-// pedido foi preparado. A fila pode, UMA única vez por intenção, reler o
-// registro e juntar por campo (a mesma conciliação da preparação e da revisão
-// manual). Sem conflito de campo, a intenção recusada é substituída por um
-// novo pedido (o mesmo caminho de "manter minha versão" da revisão); com
-// conflito, falha ou resultado inconclusivo, continua em revisão como antes.
-// Limite explícito, sem laço: o marcador `conciliacaoAutomatica` é gravado
-// antes da tentativa e nunca é removido; um pedido que já é uma substituição
-// (`original.substitui`, manual ou automática) nunca é conciliado de novo.
-// SYNC-C2: fichas de Clientes (edição de ficha existente, relida pelo escopo de SYNC-C1).
-export const MODULOS_CONCILIACAO_AUTOMATICA=Object.freeze(['metas','processos']);
+// pedido foi preparado. A fila relê o registro e junta por campo (a mesma
+// conciliação da preparação e da revisão manual). Sem conflito de campo, a
+// intenção recusada é substituída por um novo pedido (o mesmo caminho de
+// "manter minha versão" da revisão); com conflito, falha ou resultado
+// inconclusivo, continua em revisão como antes.
+// PEND-11: vale para todos os módulos (a junção por campo é a da preparação,
+// que já é a mesma para todos) e por até LIMITE_CONCILIACOES_AUTOMATICAS
+// tentativas por cadeia de pedidos, com espera crescente entre elas
+// (ESPERAS_CONCILIACAO_MS, contada da tentativa anterior). Sem laço: o
+// marcador `conciliacaoAutomatica` {em, tentativas} é gravado antes de cada
+// tentativa e nunca é removido; o pedido novo criado pela junção herda a
+// contagem (`de` = pedido que ele substituiu) e só por isso pode ser juntado de
+// novo. Substituição feita pelo usuário na revisão não herda e nunca é juntada
+// sozinha. Marcador antigo, só com `em`, vale uma tentativa gasta.
+// Fica fora, em revisão: pedido que leva arquivo ou muda a lista de anexos.
+export const LIMITE_CONCILIACOES_AUTOMATICAS=3;
+export const ESPERAS_CONCILIACAO_MS=Object.freeze([0,60000,300000]);
+export const conciliacoesFeitas=i=>{const c=i?.conciliacaoAutomatica;return !c?0:Number.isSafeInteger(c.tentativas)&&c.tentativas>0?c.tentativas:1;};
+// Momento a partir do qual a próxima tentativa pode ser feita.
+export const proximaConciliacao=i=>{const n=conciliacoesFeitas(i);return n?(Number(i.conciliacaoAutomatica.em)||0)+(ESPERAS_CONCILIACAO_MS[n]??Number.MAX_SAFE_INTEGER):0;};
 const idsAnexos=v=>Array.isArray(v?.arquivos)?v.arquivos.map(a=>a?.id).join('|'):'';
-export function podeConciliarRecusaAutomaticamente(i,agora,modulos=MODULOS_CONCILIACAO_AUTOMATICA){
+// Ainda tem tentativa automática a fazer (agora ou depois da espera).
+export function conciliacaoAutomaticaPendente(i,agora){
  const o=i?.original,edicoes=o?.intencao?.edicoes;
- return !!i&&i.estado==='bloqueado_conflito'&&i.erro?.codigo==='PT409'&&i.erro.fase==='envio'&&i.erro.rejeicaoConfirmada===true&&revisaoDeRecusa(i)&&
-  !i.recibo&&!(i.leaseAte>agora)&&!i.conciliacaoAutomatica&&!i.vinculoCanonicoReavaliado&&!o.substitui&&!o.legado&&o.preparar===true&&Array.isArray(i.payload)&&i.payload.length>0&&
-  Array.isArray(edicoes)&&edicoes.some(e=>modulos.includes(e?.colecao))&&
-  edicoes.every(e=>e&&typeof e.id==='string'&&!!e.id&&[...modulos,'auditoria','notificacoes'].includes(e.colecao)&&
+ return !!i&&!!o&&i.estado==='bloqueado_conflito'&&i.erro?.codigo==='PT409'&&i.erro.fase==='envio'&&i.erro.rejeicaoConfirmada===true&&revisaoDeRecusa(i)&&
+  !i.recibo&&!(i.leaseAte>agora)&&conciliacoesFeitas(i)<LIMITE_CONCILIACOES_AUTOMATICAS&&!i.vinculoCanonicoReavaliado&&
+  (!o.substitui||i.conciliacaoAutomatica?.de===o.substitui)&&!o.legado&&o.preparar===true&&Array.isArray(i.payload)&&i.payload.length>0&&
+  Array.isArray(edicoes)&&edicoes.length>0&&
+  edicoes.every(e=>e&&typeof e.colecao==='string'&&!!e.colecao&&(e.id===undefined||typeof e.id==='string'&&!!e.id)&&
    // Anexos têm envio e confirmação próprios; ficam na revisão manual.
    idsAnexos(e.antes?.valor)===idsAnexos(e.depois?.valor))&&
   !Object.keys(o.intencao.arquivos||{}).length&&!Object.keys(i.preparado?.sent||{}).length;
 }
+export const podeConciliarRecusaAutomaticamente=(i,agora)=>conciliacaoAutomaticaPendente(i,agora)&&agora>=proximaConciliacao(i);
