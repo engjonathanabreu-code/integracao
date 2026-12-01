@@ -70,7 +70,9 @@ test('importação: quem cita um cadastro criado na mesma gravação vem depois 
  const edicoes=[aud('a1'),e('nucleos',NUC,undefined,{municipioId:MUN,remessaId:REM}),e('remessas',REM,undefined,{municipioId:MUN}),e('municipios',MUN,undefined,{nome:'X'}),e('municipios',P,{nome:'Y'},{nome:'Z'})];
  const partes=dividirIntencao(edicoes);
  assert.deepEqual(partes.map(registros),[[chave('municipios',MUN)],[chave('remessas',REM)],[chave('nucleos',NUC)],[chave('municipios',P)]]);
- assert.ok(partes[0].edicoes.some(x=>x.colecao==='auditoria'));
+ // G1: a auditoria vai com o primeiro registro da gravação (aqui o núcleo), que só sai depois de quem ele cita.
+ assert.deepEqual(partes.map(p=>p.edicoes.some(x=>x.colecao==='auditoria')),[false,false,true,false]);
+ assert.deepEqual(registrosDaConfirmacao(edicoes),[chave('nucleos',NUC)]);
  const ciclo=[e('metas',M,undefined,{metaId:N}),e('metas',N,undefined,{metaId:M})];
  assert.equal(dividirIntencao(ciclo).length,1);
 });
@@ -222,6 +224,8 @@ test('item 16: tipo de documento novo antes da regra da IA que o cita em `tipos`
  const pura=dividirIntencao([aud('a1'),e('regrasIA',R,undefined,{nome:'Regra nova',tipos:['rg',T]}),e('tiposDocumento',T,undefined,{nome:'Certidão X'})]);
  assert.deepEqual(pura.map(registros),[[chave('tiposDocumento',T)],[chave('regrasIA',R)]]);
  assert.deepEqual(pura.map(p=>p.depende),[[],[0]]);
+ // G1: a linha "Regra de IA criada" vai com a regra, que só grava depois do tipo.
+ assert.deepEqual(pura.map(p=>p.edicoes.some(x=>x.colecao==='auditoria')),[false,true]);
  // Pela fila: o servidor recusa o tipo; a regra espera e não grava citando um tipo que não existe.
  const a=ambiente({regrasIA:[{id:'r0',nome:'Padrão',tipos:['rg']}],tiposDocumento:[]});
  await a.salvar(db=>{db.regrasIA.push({id:R,nome:'Regra nova',tipos:['rg',T]});db.tiposDocumento.push({id:T,nome:'Certidão X',status:'invalido'});});
@@ -248,6 +252,29 @@ test('item 16: tipo de documento novo antes da regra da IA que o cita em `tipos`
  itens=await b.itens();
  assert.deepEqual(b.chamadas.envios,[porRegistro(itens,'tiposDocumento',T).pedido,porRegistro(itens,'regrasIA',R).pedido]);
  assert.ok(itens.every(i=>i.estado==='confirmado'));
+});
+
+test('G1: a auditoria e o "Salvo" ficam com o registro da ação mesmo quando ele já tem uma pendência (a tela não reordena)',async()=>{
+ // A meta X tem uma recusa anterior. O usuário move X para a semana 2 e a vizinha Y desce uma posição (item 19).
+ const a=ambiente({metas:[{id:M,status:'ok',semana:1,posicao:0},{id:N,status:'ok',semana:2,posicao:0}]});
+ await a.salvar(db=>{db.metas.find(m=>m.id===M).status='invalido';});
+ await a.diario.executar();
+ await a.diario.atualizar();
+ const antes=a.diario.materializar(a.servidor),depois=structuredClone(antes);
+ assert.deepEqual(antes.metas.map(m=>m.id),[M,N],'a meta com pendência continua no seu lugar');
+ Object.assign(depois.metas.find(m=>m.id===M),{semana:2,posicao:0});Object.assign(depois.metas.find(m=>m.id===N),{posicao:1});
+ depois.auditoria=[{id:'aud-mover',acao:'Meta movida de semana'},...depois.auditoria];
+ assert.deepEqual(registrosDaConfirmacao(extrairIntencao(antes,depois)),[chave('metas',M)]);
+ await a.diario.adicionar(antes,depois);
+ let itens=await a.itens();
+ assert.equal(pedidoDaAuditoria(itens,'aud-mover').original.unidade,chave('metas',M));
+ await a.diario.executar();
+ itens=await a.itens();
+ // A vizinha grava; a linha "Meta movida de semana" não grava sem a meta movida.
+ assert.equal(a.servidor.metas.find(m=>m.id===N).posicao,1);
+ assert.equal(a.servidor.metas.find(m=>m.id===M).semana,1);
+ assert.ok(!a.servidor.auditoria.some(l=>l.id==='aud-mover'),'o histórico não diz que a meta foi movida');
+ assert.ok(pedidoDaAuditoria(itens,'aud-mover').estado.startsWith('bloqueado_'));
 });
 
 test('cada grupo atômico vira um pedido só na fila (G3/G4), e uma recusa nele não grava nada do grupo',async()=>{

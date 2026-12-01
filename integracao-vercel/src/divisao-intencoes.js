@@ -5,7 +5,7 @@
 // nada" (no mesmo pedido) só os 4 grupos confirmados pelo dono
 // (docs/auditoria-pendencias-20261130/fase1-gravacoes-varios-registros.md):
 //  G1 a ação e a linha dela no histórico de ações: a linha de auditoria vai no
-//     pedido do cadastro principal (o primeiro na ordem);
+//     pedido do cadastro principal (o primeiro registro da gravação);
 //  G2 o cadastro e o arquivo que ele cita (selecionarArquivosDaEdicao): quem
 //     cita o mesmo arquivo fica junto;
 //  G3 e G4 o núcleo e a(s) ficha(s) do cliente na mesma gravação (vínculo de
@@ -71,7 +71,11 @@ export function dividirIntencao(edicoes,arquivos={}){
   if(k<0)return inteira;
   ordem.push(...restantes.splice(k,1));
  }
- const principal=ordem[0],usados=new Set();
+ // G1: o cadastro principal é o primeiro registro da gravação (a lista da tela
+ // fica na ordem do servidor, intencoes-edicao.js), não o primeiro a sair: a
+ // regra da IA que cita um tipo novo leva a linha da ação "Regra criada" e só
+ // sai depois do tipo. Nunca o aviso, que sai por último.
+ const principal=grupos.find(g=>!g.aviso)||grupos[0],usados=new Set();
  return ordem.map(g=>{
   const arquivosDaParte={};
   for(const [id,d] of donos)if(g.membros.has(d[0])){arquivosDaParte[id]=structuredClone(todos[id]);usados.add(id);}
@@ -88,14 +92,16 @@ export function dividirIntencao(edicoes,arquivos={}){
 }
 
 // Cadastros ([colecao,id]) que o "Salvo" do formulário confere: os da parte
-// que leva a linha de auditoria (G1). null quando a gravação não se divide:
+// que leva a linha de auditoria (G1; não é sempre a primeira a sair). null
+// quando a gravação não se divide:
 // então confere tudo, como antes.
 // A retenção local de avisos (remoção que nunca é enviada) fica de fora, como
 // no diário (adicionar), para a divisão ser a mesma que a fila recebe.
 const retencaoLocal=e=>e?.colecao===AVISO&&e.id&&e.antes?.existe===true&&e.antes.valor?.id===e.id&&e.depois?.existe===false;
 export function registrosDaConfirmacao(edicoes,arquivos={}){
  const partes=dividirIntencao((Array.isArray(edicoes)?edicoes:[]).filter(e=>!retencaoLocal(e)),arquivos);
- return partes.length<2?null:[...new Set(partes[0].edicoes.filter(e=>e.colecao!=='auditoria').map(chaveDe))];
+ const principal=partes.find(p=>p.edicoes.some(e=>e.colecao==='auditoria'))||partes[0];
+ return partes.length<2?null:[...new Set(principal.edicoes.filter(e=>e.colecao!=='auditoria').map(chaveDe))];
 }
 export const mudancaDoRegistro=(registros,caminho)=>!Array.isArray(registros)||registros.some(r=>{
  const [colecao,id]=JSON.parse(r);

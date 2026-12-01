@@ -491,7 +491,9 @@ itens (m) a (p). Garantias 1 a 4 não mudam. A garantia de "tudo ou nada" entre 
 dentro dos grupos G1 a G4 (resposta F1-A do dono).
 
 - **Divisão, só no enfileiramento de gravação nova** (`diario.adicionar`, inclusive a diferença da abertura e o
-  rascunho antigo): uma parte por registro, com a linha de auditoria no pedido do primeiro registro (G1), quem cita
+  rascunho antigo): uma parte por registro, com a linha de auditoria no pedido do primeiro registro da gravação (G1;
+  a tela mantém cada registro com pendência no seu lugar da lista, `aplicarIntencao`, para essa escolha não depender
+  das pendências; não é necessariamente a primeira parte a sair, e o "Salvo" confere os registros dela), quem cita
   o mesmo arquivo junto com o arquivo (G2) e ficha com núcleo num pedido só (G3/G4). O aviso (`notificacoes`) vai
   por último, num pedido próprio. Não dividem: tentativa congelada do rascunho antigo, `substituirId`,
   `retomadaRemota` e chamada com `opcoes.edicoes`. Item já gravado nos aparelhos nunca é dividido.
