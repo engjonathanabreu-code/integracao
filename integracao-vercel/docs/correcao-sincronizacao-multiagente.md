@@ -481,3 +481,40 @@ reenvio por build alcança (registrado em `MUDANCAS_AO_ABRIR`); composição e j
 - **Limite conhecido:** o pedido novo da junção não leva `original.compoe`; se ele substituir um pedido composto
   e voltar à revisão, a confirmação do descarte não diz que ele junta várias gravações (os originais continuam na
   cópia exportada).
+
+## Adendo — Fase 1, onda 3 (01/12/2026)
+
+Frentes 8 (um pedido por registro, PEND-10 completo) e 9 (toda pendência com ação, PEND-12 tela) juntas, sem
+conflito de merge. Lista dos grupos atômicos em `docs/auditoria-pendencias-20261130/fase1-gravacoes-varios-registros.md`;
+regras em `src/divisao-intencoes.js` e `src/acoes-pendencias.js`; interações em `tests/fase0-integracao.test.js`,
+itens (m) a (p). Garantias 1 a 4 não mudam. A garantia de "tudo ou nada" entre registros diferentes passa a valer só
+dentro dos grupos G1 a G4 (resposta F1-A do dono).
+
+- **Divisão, só no enfileiramento de gravação nova** (`diario.adicionar`, inclusive a diferença da abertura e o
+  rascunho antigo): uma parte por registro, com a linha de auditoria no pedido do primeiro registro (G1), quem cita
+  o mesmo arquivo junto com o arquivo (G2) e ficha com núcleo num pedido só (G3/G4). O aviso (`notificacoes`) vai
+  por último, num pedido próprio. Não dividem: tentativa congelada do rascunho antigo, `substituirId`,
+  `retomadaRemota` e chamada com `opcoes.edicoes`. Item já gravado nos aparelhos nunca é dividido.
+- **Campos novos gravados nos itens** (opcionais; item sem eles segue a regra de antes):
+  - `original.divisao` `{gravacao, parte, partes, origens?}` em cada parte; `gravacao` é o id da primeira parte;
+    `origens` (ids dos cadastros da gravação) só no aviso, que também os declara em `dependencias`.
+  - `decisao` `{tipo:'aviso_sem_cadastro_gravado', em, origem, estadoAnterior}` no aviso encerrado como
+    `dispensado` porque um cadastro de origem (seguindo `substituidaPor`) terminou sem gravar. Só vale para aviso que
+    nunca saiu do aparelho e não está em reserva; é feito por `reservar`, na transação da reserva. Origem confirmada,
+    com recibo ou já presente no servidor libera o aviso. O original continua guardado e exportável.
+  - Parte do rascunho antigo: id calculado do conteúdo (`idDaParte`, nunca o id da gravação inteira), para a
+    reimportação a cada abertura não duplicar.
+- **Marcadores e tetos:** nenhum novo. A divisão não cria tentativa automática; o encerramento do aviso é terminal
+  e acontece uma vez. Lote de recusas iguais só com 2 ou mais (mesmo módulo, código e regra ou restrição).
+- **Com as outras frentes:** parte de um registro só tem `registroUnico` e entra na composição e em "Corrigir e
+  reenviar"; grupo G2/G3/G4 e aviso não (o aviso tem dependência declarada, então também não passa à frente pela
+  liberação do PEND-10). Reenvio por build e pausa por versão valem por parte, cada uma por um caminho só (item (p)).
+  A composição sem mudança encerra também o aviso da gravação recusada.
+- **Tela (frente 9), o que toca a fila:** nenhuma saída nova na fila; os botões usam as de onda 1 (descartar,
+  arquivar com cópia, dispensar rascunho antigo), sempre com a prova da fila. O anexo de meta ainda não enviado
+  (`levaAnexoMetaLocal`) passa a contar como "leva arquivo": fica fora do descarte e do arquivamento. "Enviar agora"
+  é a passagem da fila inteira (`flush`), não o envio de um item. A composição sem mudança conclui a espera do
+  formulário na hora (`concluirSemEnvio`), sem envio.
+- **"Salvo" do formulário:** numa gravação dividida confere só os registros do pedido que leva a linha de auditoria;
+  o que for recusado nas outras partes aparece em Pendências.
+- **Recarga:** nenhuma dessas regras chama a recarga; com edição aberta o verificador de versão só avisa (item (o)).
