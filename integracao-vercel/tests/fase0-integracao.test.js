@@ -551,3 +551,113 @@ test('(f) PEND-11 e 12: o conflito antigo que veio de um descarte ganha uma úni
   }finally{a.diario.fechar();}
  }
 });
+
+// (g) A fila fictícia de referência é a fila no formato que os aparelhos têm hoje
+// (commit f0ef086; rótulos e descrições em tests/fixtures/fila-ficticia-fase1.json).
+// O que muda nela ao abrir está em tests/fila-ficticia-fase1.test.js; aqui, o que as
+// frentes juntas fazem com ela depois de aberta.
+test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e as pendências que ainda não têm saída pela fila',async()=>{
+ const f=await carregarFilaFicticia(),agora=f.relogio.agora;
+ const abertos=[];for(const conta of CONTAS)abertos.push(...await f.fila.listar(conta));
+ const aberta=f.fotografia(),saidas={},semSaida=[];
+ for(const i of abertos){
+  const rotulo=f.rotuloDe(i.id,i.conta);
+  const prova=async saida=>(await f.fila.provaSemGravacao(i.conta,i.id,{saida})).prova;
+  const par=[await prova('descarte'),await prova('arquivar_com_copia')];
+  assert.deepEqual(par,[provaParaDescartar(i,agora),provaParaArquivarComCopia(i,agora)],rotulo);
+  if(par[0]||par[1])saidas[rotulo]=par;else if(!terminal(i))semSaida.push(rotulo);
+  // Nenhuma saída para o que já foi gravado, para o que outra aba está processando e para o que já está encerrado.
+  if(i.recibo||i.leaseAte>agora||terminal(i))assert.deepEqual(par,[null,null],rotulo);
+ }
+ assert.deepEqual(f.fotografia(),aberta,'perguntar pela saída não grava nada');
+ const grupo=(par,rotulos)=>Object.fromEntries(rotulos.map(r=>[r,par]));
+ assert.deepEqual(saidas,{
+  // Nunca saíram do aparelho e têm mais de DIAS_ARQUIVAR_COM_COPIA dias: descarte e arquivamento sem rede.
+  // (dep-c é a que passou à frente pelo PEND-10; enquanto não for reservada, continua descartável.)
+  ...grupo(['nunca_enviado','nunca_enviado'],['legado-rascunho','conflito-preparacao-meta','recusa-vinculo','corr-crm','dep-b','dep-c','dep-d','dep-evento']),
+  // Nunca saíram e são recentes: só o descarte.
+  ...grupo(['nunca_enviado',null],['preparacao-sem-rede','pendente-ficha','pendente-meta-nova','pendente-remessa','pendente-config','meta-comentario','meta-anexo','legado-rascunho-b']),
+  // Em revisão depois de sair do aparelho (recusa comprovada ou não, conflito no envio, tentativa do rascunho antigo): só com o null da consulta do pedido.
+  ...grupo(['consulta_pedido','consulta_pedido'],['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-varios','recusa-notificacao','recusa-evento',
+   'recusa-permissao','recusa-indisponivel','recusa-nao-comprovada','recusa-nao-comprovada-consultada','versao-esgotada','repetida-500']),
+  // Resultado desconhecido há mais do prazo: sem descarte; arquivamento só com o null da consulta.
+  // (recusa-crm chega aqui porque a abertura a rearmou: PEND-01.)
+  ...grupo([null,'consulta_pedido'],['recusa-crm','tempo-limite']),
+ });
+ // Pendências que a fila ainda não deixa encerrar, por motivo (a tela da frente 9 precisa tratar cada um).
+ const motivo=r=>{const i=f.ler(r);return i.recibo?'gravado, aguardando leitura':i.leaseAte>agora?'em reserva':
+  Object.keys(i.original.intencao.arquivos||{}).length||Object.keys(i.preparado?.sent||{}).length?'leva arquivo':'resultado desconhecido recente';};
+ const porMotivo={};for(const r of semSaida)(porMotivo[motivo(r)]||=[]).push(r);
+ for(const lista of Object.values(porMotivo))lista.sort();
+ assert.deepEqual(porMotivo,{
+  'gravado, aguardando leitura':['foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','recibo-lote-vazio'],
+  'leva arquivo':['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','recusa-anexo'],
+  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','reserva-abandonada','resposta-perdida','sessao-401'],
+  'em reserva':['reserva-ativa'],
+ });
+ await f.fila.fechar();
+});
+
+test('(g) fila fictícia no código integrado: sete dias de passagens sem laço, sem reenvio e sem item sumir; descartada a raiz recusada, a cadeia anda na ordem',async()=>{
+ const f=await carregarFilaFicticia(),{fila,relogio}=f;
+ const R=item=>f.rotuloDe(item.id,item.conta),arquivo=f.dados.banco.intencoes;
+ const aberta=await fila.listar(CONTA),emLeitura=new Set(aberta.filter(i=>i.estado==='confirmado_aguardando_leitura').map(i=>i.id));
+ const semResultado=new Set(aberta.filter(i=>i.estado==='resultado_desconhecido'&&Array.isArray(i.payload)).map(R)),bloqueados=aberta.filter(i=>i.estado.startsWith('bloqueado'));
+ // Servidor fictício: responde a consulta do pedido como o servidor que gerou a fila, aceita o que chegar e
+ // nunca confere a leitura de quem já estava "gravado; conferindo".
+ const recibos=new Map(Object.entries(f.dados.recibosNoServidor)),chamadas=[];
+ const opcoes={
+  preparar:async item=>{chamadas.push(['preparar',R(item)]);return {operacoes:[{table:'t',key:{id:item.id},changes:{v:1}}],antes:{},depois:{}};},
+  consultarRecibo:async item=>{chamadas.push(['consultar',R(item)]);return structuredClone(recibos.get(item.pedido)??null);},
+  enviar:async item=>{chamadas.push(['enviar',R(item)]);const recibo={aliases:{}};recibos.set(item.pedido,recibo);return recibo;},
+  reler:async item=>{if(emLeitura.has(item.id))throw divergiu();}};
+ const de=tipo=>chamadas.filter(c=>c[0]===tipo).map(c=>c[1]);
+ const semana=await simular({fila,relogio,opcoes,duracao:7*DIA});
+ // Sem laço: em sete dias a fila passou algumas dezenas de vezes (as conferências de leitura), não a cada 3 s (201.600).
+ assert.ok(semana.passagens<150,`${semana.passagens} passagens em sete dias`);
+ // Sem reenvio: cada pedido saiu no máximo uma vez, e o que tinha saído sem resultado conhecido foi consultado antes.
+ // (falha-429 recebeu resposta do servidor, que não gravou: volta ao envio sem consulta, como antes desta fase.)
+ const enviados=de('enviar');
+ assert.equal(new Set(enviados).size,enviados.length,'nenhum pedido enviado duas vezes');
+ assert.ok(semResultado.size>=6);
+ for(const r of enviados.filter(r=>semResultado.has(r))){
+  const n=chamadas.findIndex(c=>c[0]==='enviar'&&c[1]===r);
+  assert.ok(chamadas.slice(0,n).some(c=>c[0]==='consultar'&&c[1]===r),`${r}: consulta do pedido antes do reenvio`);
+ }
+ assert.ok(de('consultar').includes('resposta-perdida')&&!enviados.includes('resposta-perdida'),'o que o servidor já tinha gravado não é reenviado');
+ assert.deepEqual([...enviados].sort(),['comercial-v1','conflito-preparacao-meta','corr-crm','dep-c','dep-d','desconhecido-rede','falha-429','foto-v2','meta-anexo','meta-comentario','pausa-versao',
+  'pendente-config','pendente-ficha','pendente-meta-nova','pendente-remessa','preparacao-sem-rede','recusa-crm','reserva-abandonada','reserva-ativa','sessao-401','tempo-limite']);
+ // Quem estava em revisão ao abrir continua exatamente como estava: nada preparado, consultado ou enviado por conta própria.
+ for(const b of bloqueados){
+  assert.deepEqual(f.ler(b.id),b,R(b));
+  assert.ok(!chamadas.some(c=>c[1]===R(b)),R(b));
+ }
+ // PEND-10 na cadeia recusa-varios <- dep-b <- dep-c <- dep-d: dep-c passa à frente de dep-b, dep-d vai atrás de dep-c, dep-b espera a raiz.
+ assert.ok(enviados.indexOf('dep-c')<enviados.indexOf('dep-d'));
+ assert.deepEqual([f.ler('dep-c').estado,f.ler('dep-c').ultrapassados,f.ler('dep-d').estado,f.ler('dep-d').ultrapassados],['confirmado',[f.id('dep-b')],'confirmado',undefined]);
+ let itens=await fila.listar(CONTA);
+ assert.deepEqual([f.ler('dep-b').estado,f.ler('dep-b').payload??null,motivoEspera(f.ler('dep-b'),itens,relogio.agora)?.itemId],['pendente_local',null,f.id('recusa-varios')]);
+ // Os outros dependentes de recusa (mesmo registro, anexo, identidade que a raiz criaria, rascunho antigo) continuam esperando.
+ assert.deepEqual(['corr-anexo','dep-evento','legado-rascunho'].map(r=>[f.ler(r).estado,f.rotuloDe(motivoEspera(f.ler(r),itens,relogio.agora)?.itemId)]),
+  [['pendente_local','recusa-anexo'],['pendente_local','recusa-evento'],['pendente_local','legado-tentativa-recusada']]);
+ // PEND-12: a raiz recusada é descartada pela saída nova (o servidor fictício responde null: nada foi gravado).
+ const raiz=f.ler('recusa-varios'),{prova,visto}=await fila.provaSemGravacao(CONTA,raiz.id,{saida:'descarte'});
+ assert.equal(prova,'consulta_pedido');
+ const ausencia=await f.consultarRecibo(raiz);
+ assert.equal(ausencia,null);
+ await fila.encerrarSemGravacao(CONTA,raiz.id,{saida:'descarte',ausencia,visto});
+ assert.deepEqual([f.ler('recusa-varios').estado,f.ler('recusa-varios').decisao.prova,f.ler('recusa-varios').original],['dispensado','consulta_pedido_ausente',raiz.original]);
+ const antes=chamadas.length;
+ await simular({fila,relogio,opcoes,duracao:HORA});
+ assert.deepEqual(chamadas.slice(antes).filter(c=>c[0]!=='consultar'),[['preparar','dep-b'],['enviar','dep-b']],'só dep-b anda, uma vez');
+ assert.equal(f.ler('dep-b').estado,'confirmado');
+ assert.ok(!de('enviar').includes('recusa-varios'),'o pedido descartado nunca é reenviado');
+ // Nada sumiu: os mesmos itens do arquivo, em todas as contas, e o que já estava encerrado continua igual.
+ const fim=f.fotografia().intencoes;
+ assert.deepEqual(fim.map(i=>i.conta+'|'+i.id),arquivo.map(i=>i.conta+'|'+i.id));
+ for(const [n,i] of fim.entries()){
+  assert.deepEqual([i.original,i.checksum,i.pedido,i.ordem],[arquivo[n].original,arquivo[n].checksum,arquivo[n].pedido,arquivo[n].ordem],i.id);
+  if(terminal(arquivo[n]))assert.deepEqual(i,arquivo[n],i.id);
+ }
+ await fila.fechar();
+});
