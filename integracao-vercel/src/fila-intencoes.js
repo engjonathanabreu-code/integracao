@@ -88,7 +88,11 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   await transacao('readwrite',async s=>{
    const tempo=agora(),todas=await requisicao(s.intencoes.index('conta').getAll(conta));
    let bases=null,compostos=null;
+   // PEND-09: an older file version superseded by a newer live one is archived
+   // first, so no rule below (resend per build) rearms the replaced bytes.
+   await coalescerArquivos(s,todas,tempo);
    for(const i of todas){
+    if(['confirmado','substituido','dispensado'].includes(i.estado))continue;
     // One new preparation for a never-sent file request parked as "no
     // operations": it can now be closed with proof, or it parks again.
     if(i.estado==='bloqueado_validacao'&&i.erro?.codigo==='INTENCAO_SEM_OPERACOES'&&!i.semOperacoesVerificada&&!(i.leaseAte>tempo)&&arquivoUnicoDaIntencao(i)&&nuncaEnviada(i)){

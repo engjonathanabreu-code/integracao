@@ -926,6 +926,40 @@ test('(k) PEND-09, reenvio por build e composição: sem composição possível,
  }finally{a.diario.fechar();}
 });
 
+test('(k) PEND-09, reenvio por build e versões de arquivo: a versão recusada que outra mais nova já substituiu não é rearmada no build novo; só a nova sai',async()=>{
+ const {createHash}=await import('node:crypto'),{arquivosDaIntencao,chaveCopiaCampo}=await import('../src/arquivos-intencoes.js');
+ const fid=CONTA+'|'+chaveCopiaCampo;
+ const meta=valor=>{const bytes=new TextEncoder().encode(valor);return {chave:chaveCopiaCampo,path:CONTA+'/'+createHash('sha256').update(bytes).digest('hex'),hash:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length};};
+ const E0=meta('base'),mem=criarIndexedDBMemoria(),relogio={agora:1_000_000},nome='fila-k-arquivo-'+Math.random().toString(36).slice(2);
+ const abrir=build=>abrirFilaIntencoes({indexedDB:mem.indexedDB,nome,agora:()=>relogio.agora,aleatorio:()=>1,versaoCliente:build});
+ const versao=(fila,n)=>fila.enfileirar({conta:CONTA,id:'versao-'+n,unidade:'arquivo:'+fid,recursos:['arquivo:'+fid],modulo:'arquivos',operacoes:[],preparar:true,base:{},
+  intencao:{edicoes:[],arquivos:{[fid]:{key:chaveCopiaCampo,value:'v'+n,version:'ver'+n,expected:E0}}}});
+ // Servidor com compare-and-set do ponteiro; recusa (400 P0001) a versão 1 enquanto `recusaV1`.
+ const s={dados:E0,envios:[],recusaV1:true,durante:null};
+ const opcoes=fila=>({conta:CONTA,dono:'worker',sessaoAtual:()=>true,travas:null,consultarRecibo:async()=>null,reler:async()=>{},
+  preparar:async item=>{const [id,a]=Object.entries(arquivosDaIntencao(item,await fila.listar(CONTA)))[0];
+   return {operacoes:[{table:'integracao_arquivos',key:{colecao:'arquivos',registro_id:id},expected:{dados:a.expected},changes:{dados:meta(a.value)}}],sent:{[id]:a}};},
+  enviar:async item=>{
+   s.envios.push(item.id);
+   if(s.durante){const d=s.durante;s.durante=null;await d();}
+   if(item.id==='versao-1'&&s.recusaV1)throw erroCom('Arquivo recusado pela regra do banco',{code:'P0001',status:400});
+   const op=item.payload[0];if(JSON.stringify(op.expected?.dados??null)!==JSON.stringify(s.dados))throw erroCom('conflito',{code:'PT409',status:409});
+   s.dados=op.changes.dados;return {aliases:{}};
+  }});
+ // Build B0: v1 sai; durante o envio o usuário salva v2; v1 é recusada e o aplicativo fecha antes da reserva seguinte.
+ const f0=abrir('B0');
+ await versao(f0,1);s.durante=()=>versao(f0,2);
+ await processarIntencao(f0,opcoes(f0)).catch(()=>{});
+ assert.deepEqual([mem.ler(nome,CONTA,'versao-1').estado,mem.ler(nome,CONTA,'versao-2').estado],['bloqueado_validacao','pendente_local']);
+ await f0.fechar();s.envios.length=0;s.recusaV1=false;
+ // Build B1 (com o servidor corrigido): a abertura supera v1 antes de qualquer rearme.
+ const f1=abrir('B1');await f1.listar(CONTA);
+ assert.deepEqual([mem.ler(nome,CONTA,'versao-1').estado,mem.ler(nome,CONTA,'versao-1').decisao?.tipo,mem.ler(nome,CONTA,'versao-1').reenvioVersao?.reenvios??0],['substituido','versao_de_arquivo_superada',0]);
+ for(let n=0;n<6;n++){let r;try{r=await processarIntencao(f1,opcoes(f1));}catch{r=true;}if(!r)break;}
+ assert.deepEqual([s.envios,s.dados,mem.ler(nome,CONTA,'versao-2').estado],[['versao-2'],meta('v2'),'confirmado'],'os bytes substituídos (v1) nunca voltam ao servidor');
+ await f1.fechar();
+});
+
 test('(l) PEND-12 e 09: descartado o pedido composto que o servidor recusou de novo, a edição seguinte parte do servidor e sai sozinha; os originais continuam exportáveis',async()=>{
  const a=ambienteMetas();
  try{
