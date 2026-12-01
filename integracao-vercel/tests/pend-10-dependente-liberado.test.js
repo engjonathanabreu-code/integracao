@@ -228,6 +228,34 @@ test('PEND-10: o ultrapassado não espera quem passou à frente e foi recusado c
  await fila.fechar();
 });
 
+test('PEND-10 com a Fase 0: recibo que já não segura (PEND-02) não impede a liberação; recusa rearmada (PEND-01) volta a segurar todos',async()=>{
+ // B também depende de uma gravação com recibo cuja leitura divergiu: ela já não segura ninguém (PEND-02).
+ let f=novaFila(),s=servidor();
+ const gravada=await enfileirar(f.fila,[ed(R3,{x:1},{x:2})]);
+ let {a,b,c}=await cadeia(f.fila);
+ f.editar(gravada.id,i=>Object.assign(i,{estado:'confirmado_aguardando_leitura',fase:'releitura',recibo:{aliases:{}},payload:[{table:'t',key:{id:'x'},changes:{}}],preparado:{antes:{},depois:{}},
+  enviadoEm:1,confirmadoEm:2,tentativas:1,falhas:3,proximaTentativa:9e15,erro:{status:409,codigo:'LEITURA_DIVERGENTE',categoria:'leitura',rejeicaoConfirmada:false,fase:'releitura'}}));
+ f.editar(b.id,i=>Object.assign(i,{dependencias:[...i.dependencias,gravada.id]}));
+ f.editar(a.id,i=>Object.assign(i,recusada));
+ assert.equal((await f.fila.reservar(CONTA,{dono:'d'}))?.id,c.id,'a gravação com recibo no caminho de B não é resultado desconhecido');
+ await f.fila.fechar();
+ // A recusa volta a ser tentada (mesmo pedido, como no rearme do PEND-01) antes de C sair: C espera de novo.
+ f=novaFila();s=servidor();({a,b,c}=await cadeia(f.fila));
+ f.editar(a.id,i=>Object.assign(i,recusada));
+ let itens=await f.fila.listar(CONTA);
+ assert.equal(motivoEspera(f.ler(c.id),itens,f.relogio.agora),null);
+ f.editar(a.id,i=>Object.assign(i,{estado:'resultado_desconhecido',proximaTentativa:0}));
+ itens=await f.fila.listar(CONTA);
+ assert.equal(motivoEspera(f.ler(c.id),itens,f.relogio.agora)?.causaRaiz.itemId,a.id,'com a raiz de novo em curso, ninguém passa à frente');
+ // A passagem consulta o recibo de A (null), reenvia o mesmo pedido e, aceito, B e C seguem na ordem original.
+ const ordem=[];
+ for(let n=0;n<4;n++){const r=await passo(f.fila,s);if(r?.id)ordem.push(r.id);}
+ assert.deepEqual(ordem,[a.id,b.id,c.id]);
+ assert.deepEqual([f.ler(a.id).estado,f.ler(b.id).estado,f.ler(c.id).estado,f.ler(c.id).ultrapassados],['confirmado','confirmado','confirmado',undefined]);
+ assert.deepEqual(s.envios,[a.id,b.id,c.id]);
+ await f.fila.fechar();
+});
+
 // A mesma malha do hook (flushDiario): a passagem tenta tudo o que a fila
 // entrega e, no fim, pergunta à agenda quando voltar. O relógio só anda por ela.
 async function simular({fila,relogio,opcoes,duracao}){
