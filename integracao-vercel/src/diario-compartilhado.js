@@ -21,6 +21,8 @@ import {arquivosDaIntencao,arquivoEmConflito,conflitoArquivoReconciliavel} from 
 import {arquivoPresenteIdentico,confirmarArquivos} from './arquivos-compartilhados.js';
 import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.js';
 import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js';
+import {composicoesPendentes} from './composicao-intencoes.js';
+import {marcaDoPedido} from './saidas-pendencias.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 // SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
 const podeEnviarSemResponsaveis=i=>i?.erro?.codigo==='RESPONSAVEL_INDISPONIVEL'&&!i.recibo&&revisaoDeRecusa(i);
@@ -90,7 +92,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(opcoes.substituirId)payload.substituirId=opcoes.substituirId;
   volateis.set(id,payload);
   // Serialization stays local to this controller; the database also orders other tabs.
-  const trabalho=corrente.catch(()=>{}).then(async()=>{let item;try{item=await fila.enfileirar({...payload,retomadaRemota:opcoes.retomadaRemota});}catch(e){if(opcoes.retomadaRemota||(opcoes.substituirId&&e.code==='REVISAO_NECESSARIA'))volateis.delete(id);throw e;}volateis.delete(id);sinalizar();if(ativo())await atualizar();return item;});corrente=trabalho;return trabalho;
+  const trabalho=corrente.catch(()=>{}).then(async()=>{let item;try{item=await fila.enfileirar({...payload,retomadaRemota:opcoes.retomadaRemota,compor:opcoes.compor===true});}catch(e){if(opcoes.retomadaRemota||(opcoes.substituirId&&e.code==='REVISAO_NECESSARIA'))volateis.delete(id);throw e;}volateis.delete(id);sinalizar();if(ativo())await atualizar();return item;});corrente=trabalho;return trabalho;
  }
  function adicionarArquivos(db,arquivos){
   const snapshot=structuredClone(arquivos),dados=structuredClone(db);
@@ -245,9 +247,47 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   }
   if(total){await atualizar();sinalizar();}
  }
+ // PEND-09: a refused request followed by a newer edit of the same record that
+ // never left this device is composed with it into one new request (rules in
+ // composicao-intencoes.js; the queue decides inside its own transaction). A
+ // refused request that reached the server is archived only after the request
+ // lookup, asked here, answers its explicit JSON null. Each request is asked
+ // once per opened journal while it stays as it is (marcaDoPedido): a receipt,
+ // a refused lookup or a malformed answer leaves everything untouched; only a
+ // missing answer (network/session) is asked again, at most every 2 minutes.
+ // The composed entries become terminal, so the same composition cannot repeat.
+ // Read-only on the server, and a failure here never fails the pass.
+ const pedidosSemGravacao=new Map();let composicaoApos=0;
+ async function comporRecusas(validar,verificar){
+  if(typeof fila.compor!=='function'||Date.now()<composicaoApos)return;
+  let total=0;
+  for(const plano of composicoesPendentes(items,Date.now())){
+   conferir();if(typeof estadoSessao==='function'&&!['valida','renovando'].includes(estadoSessao()))break;
+   const ausencias={};
+   try{
+    for(const pedido of plano.consultas){
+     const visto=marcaDoPedido(pedido),chave=pedido.id+'|'+visto;
+     if(!pedidosSemGravacao.has(chave)){
+      let ausente=false;
+      try{await validar();conferir();verificar();ausente=await consultarRecibo(pedido)===null;}
+      catch(e){if(e.code==='SESSAO_ALTERADA'||['transitoria','sessao'].includes(classificarFalha(e).categoria))throw e;}
+      conferir();verificar();pedidosSemGravacao.set(chave,ausente);
+     }
+     if(pedidosSemGravacao.get(chave))ausencias[pedido.id]={ausencia:null,visto};
+    }
+    if(plano.consultas.every(p=>ausencias[p.id])&&await fila.compor(conta,plano.alvo.id,{ausencias}))total++;
+    conferir();
+   }catch(e){
+    if(e.code==='SESSAO_ALTERADA')throw e;
+    if(['transitoria','sessao'].includes(classificarFalha(e).categoria)){composicaoApos=Date.now()+120000;break;}
+   }
+  }
+  if(total){await atualizar();sinalizar();}
+ }
  async function executar({id=null,validar=async()=>{},verificar=()=>{}}={}){
   await capturas.catch(()=>{});await corrente.catch(()=>{});conferir();await atualizar();
   if(!id)await encerrarRecibosSemGravacao(validar,verificar);
+  if(!id)await comporRecusas(validar,verificar);
   // Bound each pass; a later pass resumes independently ready entries.
   const limite=id?1:items.filter(i=>!terminal(i)).length;
   const tentados=[];

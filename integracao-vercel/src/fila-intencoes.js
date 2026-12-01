@@ -18,6 +18,7 @@ import {edicaoDerivada} from './projecoes-derivadas.js';
 import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
+import {planoComposicao} from './composicao-intencoes.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -193,7 +194,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(escopo){item.escopoArquivos=escopo;await requisicao(s.intencoes.put(item));}
   }
  }
- async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[]}){
+ async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[],compor=false}){
   contaValida(conta);
   if(!unidade||!modulo||!Array.isArray(operacoes)||(!operacoes.length&&!preparar)||dependencias.includes(id))throw erro('Unidade, módulo ou operações inválidos.','INTENCAO_INVALIDA');
   // Copy before the first await; callers may keep editing their objects.
@@ -205,7 +206,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   canonico(original);
   const checksum=await checksumIntencao(original);
   await migrarConta(conta);
-  return transacao('readwrite',async s=>{
+  const gravada=await transacao('readwrite',async s=>{
    const existente=await requisicao(s.intencoes.get([conta,id]));
    if(existente){if(existente.checksum!==checksum)throw erro('A mesma intenção foi reutilizada com outro conteúdo.','PEDIDO_DIVERGENTE');return existente;}
    const substituida=substituirId?await requisicao(s.intencoes.get([conta,substituirId])):null;
@@ -237,6 +238,13 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await coalescerArquivos(s,await requisicao(s.intencoes.index('conta').getAll(conta)));
    return requisicao(s.intencoes.get([conta,id]));
   });
+  // PEND-09: an ordinary screen edit (`compor`) is composed with the earlier
+  // requests of the same record that never left this device. The entry above is
+  // already stored as it was queued; a failure here only leaves it in the
+  // ordinary chain. Returns it as stored now (archived, pointing to the new
+  // request, when it was composed).
+  if(!compor||substituirId||legado)return gravada;
+  return await comporIntencoes(conta,id).catch(()=>null)||gravada;
  }
  async function reservar(conta,{dono,leaseMs=60000,somenteId=null,somenteLeitura=false,exigirRecibo=false,somenteConvergencia=false,ignorarIds=[]}={}){
   contaValida(conta);if(!dono||leaseMs<1000)throw erro('Consumidor inválido.','CONSUMIDOR_INVALIDO');
@@ -658,6 +666,57 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await requisicao(s.intencoes.put(item));return item;
   });
  }
+ // PEND-09: composes the newest edit of a record (`id`) with the earlier requests
+ // of that same record that the server never accepted, into one new request:
+ // base of the first, result of the last (rules in composicao-intencoes.js).
+ // The new request has its own id, takes the attachments, created identities
+ // and dependencies of the composed ones, and goes to the end of the queue.
+ // The composed entries, `id` included, are archived as `substituido` pointing
+ // to it, with their originals kept for export; whoever waited for one of them
+ // now waits for the new request. When the composition changes nothing against
+ // its base, no request is created: `id` is closed as dispensed, nothing sent.
+ // A composed request that never left the device needs no network. One that
+ // did leave (a proven refusal) needs `ausencias[itsId]={ausencia,visto}`: the
+ // answer of the request lookup for this same account, asked after `visto`
+ // (marcaDoPedido) was taken. Only its explicit JSON null proves that nothing
+ // was written under that request; without it nothing is archived or created.
+ // The plan is computed twice: before the checksum of the new request (hashing
+ // cannot run inside the transaction) and again inside it, where it must be the
+ // same. Returns `id` as stored after the composition, or null when nothing was
+ // composed. The archived entries are terminal, so it cannot happen twice.
+ async function comporIntencoes(conta,id,{ausencias={}}={}){
+  contaValida(conta);await migrarConta(conta);
+  const planejar=async s=>{
+   const plano=planoComposicao(await requisicao(s.intencoes.index('conta').getAll(conta)),id,agora());
+   return plano&&{...plano,original:{protocolo:PROTOCOLO,...plano.original}};
+  };
+  const previsto=await transacao('readonly',planejar);
+  if(!previsto)return null;
+  const novo=crypto.randomUUID(),checksum=await checksumIntencao(previsto.original);
+  return transacao('readwrite',async s=>{
+   const plano=await planejar(s),tempo=agora();
+   if(!plano||plano.semMudanca!==previsto.semMudanca||canonico(plano.original)!==canonico(previsto.original)||
+      plano.consultas.some(m=>ausencias?.[m.id]?.ausencia!==null||ausencias[m.id].visto!==marcaDoPedido(m)))return null;
+   const {alvo,membros}=plano,destino=plano.semMudanca?alvo.id:novo;
+   const arquivar=(i,prova)=>{
+    i.decisao={tipo:'composta_em_pedido_novo',em:tempo,por:destino,prova,estadoAnterior:i.estado};
+    i.estado='substituido';i.substituidaPor=destino;i.atualizadoEm=tempo;
+    return requisicao(s.intencoes.put(i));
+   };
+   for(const m of membros)await arquivar(m,plano.provas[m.id]==='consulta_pedido'?'consulta_pedido_ausente':'nunca_enviado');
+   if(plano.semMudanca){
+    alvo.decisao={tipo:'composicao_sem_mudanca',em:tempo,compoe:membros.map(m=>m.id),estadoAnterior:alvo.estado};
+    alvo.estado='dispensado';alvo.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(alvo));return alvo;
+   }
+   const seq=await requisicao(s.sequencias.get(conta));
+   const item={conta,id:novo,pedido:novo,checksum,original:plano.original,ordem:(seq?.valor||0)+1,estado:'pendente_local',clienteVersao:VERSAO_CLIENTE,tentativas:0,tentativasTotais:0,criadoEm:tempo,atualizadoEm:tempo,proximaTentativa:0,dependencias:plano.dependencias};
+   if(plano.baseDescartadaReavaliada)item.baseDescartadaReavaliada=true;
+   await requisicao(s.sequencias.put({conta,valor:item.ordem}));await requisicao(s.intencoes.add(item));
+   await arquivar(alvo,'nunca_enviado');
+   return alvo;
+  });
+ }
  async function preservarLegado(conta,texto){
   contaValida(conta);if(typeof texto!=='string')throw erro('Rascunho original inválido.','LEGADO_INVALIDO');
   const checksum=await checksumIntencao(texto);
@@ -705,7 +764,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.
