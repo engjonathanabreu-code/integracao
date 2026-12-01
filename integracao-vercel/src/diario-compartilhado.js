@@ -394,8 +394,43 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(!edicoes.length&&!Object.keys(arquivos).length){await fila.aceitarRemoto(conta,id);revisao=null;await atualizar();return;}
   await adicionar(remoto.db,dados,arquivos,{substituirId:id});revisao=null;await atualizar();
  }
+ // PEND-12: closes a pending request that provably wrote nothing, as the user's
+ // discard or as "Arquivar com cópia" (rules in saidas-pendencias.js; the queue
+ // decides, with its own clock and inside its transaction). A request that never
+ // left the device is closed without any network call and without an open
+ // preview. Any other one is closed only after the request lookup, asked here
+ // and now, answers its explicit JSON null; a receipt, no answer or a send made
+ // in between leaves the entry untouched. `baixarCopia` runs before anything is
+ // closed and must resolve to true (the copy was handed to the user). No server
+ // read is made here: the edits of the closed request leave the screen with the
+ // next materialization, and a file of that request is taken out of the file
+ // queue by the recovery that already completes a discard (`manter_remoto`).
+ async function encerrarSemGravar(id,saida,baixarCopia=null){
+  await corrente.catch(()=>{});conferir();
+  if(typeof fila.provaSemGravacao!=='function')throw Error('Abra a prévia de uma tentativa recusada antes de descartá-la.');
+  const {item,prova,visto}=await fila.provaSemGravacao(conta,id,{saida});conferir();
+  if(!prova)throw Object.assign(Error(saida==='descarte'?'Esta alteração não pode ser descartada agora: ela já foi gravada, está sendo enviada ou o resultado do envio ainda é desconhecido. Nada foi alterado.':'Esta pendência ainda não pode ser arquivada. Nada foi alterado.'),{code:'REVISAO_NECESSARIA'});
+  if(baixarCopia){
+   const baixada=await baixarCopia(item);conferir();
+   if(baixada!==true)throw Object.assign(Error('A cópia não foi baixada. Nada foi arquivado.'),{code:'REVISAO_NECESSARIA'});
+  }
+  let ausencia;
+  if(prova==='consulta_pedido'){
+   try{ausencia=await consultarRecibo(item);}catch(e){
+    if(e.code==='SESSAO_ALTERADA')throw e;
+    throw Object.assign(Error('Sem resposta do servidor: não foi possível comprovar que nada foi gravado. A alteração continua guardada neste aparelho.',{cause:e}),{code:'RECIBO_INCONCLUSIVO'});
+   }
+   conferir();
+   if(ausencia&&typeof ausencia==='object')throw Object.assign(Error('O servidor informou que esta alteração foi gravada. Ela não foi descartada; retome o pedido para concluir a conferência.'),{code:'REVISAO_NECESSARIA'});
+   if(ausencia!==null)throw Object.assign(Error('A consulta do pedido não foi concluída. A alteração continua guardada neste aparelho.'),{code:'RECIBO_INCONCLUSIVO'});
+  }
+  const encerrado=await fila.encerrarSemGravacao(conta,id,{saida,ausencia,visto,copiaBaixada:!!baixarCopia});conferir();
+  if(revisao?.id===id)revisao=null;sinalizar();await atualizar();return encerrado;
+ }
  async function descartar(id){
-  if(!revisao||revisao.id!==id||!revisaoDeRecusa(revisao.item))throw Error('Abra a prévia de uma tentativa recusada antes de descartá-la.');
+  // PEND-12: outside the review of a proven refusal (below, unchanged), the
+  // discard needs its own proof that nothing was written.
+  if(!revisao||revisao.id!==id||!revisaoDeRecusa(revisao.item))return encerrarSemGravar(id,'descarte');
   const item=revisao.item,{remoto}=await lerItem(item),arquivos=arquivosDaIntencao(item,items);
   conferir();await fila.aceitarRemoto(conta,id);conferir();
   await aceitarLeitura({...item,preparado:{...item.preparado,sent:arquivos}},remoto);conferir();
