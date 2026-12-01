@@ -10,6 +10,7 @@ const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=
 import {remapearIdentidades} from './aliases-tipados.js';
 import {VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
 import {validarReciboOperacoes,reciboSemGravacao} from './recibo-operacoes.js';
+import {provaParaDescartar,provaParaArquivarComCopia,marcaDoPedido,decisaoSemGravacao,SAIDAS_SEM_GRAVACAO,basesDescartadas,podeReprepararSobreBaseDescartada} from './saidas-pendencias.js';
 import {leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada} from './estado-sincronizacao.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
@@ -81,6 +82,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // A failed migration never blocks reading; the next operation retries it.
   await transacao('readwrite',async s=>{
    const tempo=agora(),todas=await requisicao(s.intencoes.index('conta').getAll(conta));
+   let bases=null;
    for(const i of todas){
     // One new preparation for a never-sent file request parked as "no
     // operations": it can now be closed with proof, or it parks again.
@@ -100,6 +102,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // recorded again as bloqueado_conflito, with the marker, and stays in review.
     if(podeReprepararConflito(i,tempo)){
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-12: a conflict found before any send, on an edit made on top of a
+    // request that was discarded afterwards, is prepared once more: it is now
+    // read over the base of the discarded request. The marker is durable, so a
+    // conflict that persists parks again and stays in review.
+    if(podeReprepararSobreBaseDescartada(i,tempo)&&(bases||=basesDescartadas(todas))(i)){
+     marcarConflitoRepreparado(i);i.baseDescartadaReavaliada=true;i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
     }
     // PEND-07: a version failure (missing column/function) resumes by itself
@@ -614,6 +624,37 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await requisicao(s.intencoes.put(item));return item;
   });
  }
+ // PEND-12: the ways out of a pending request that provably wrote nothing
+ // (rules in saidas-pendencias.js). `saida` is the user's discard or "Arquivar
+ // com cópia". provaSemGravacao only reads: it says, with this queue's clock,
+ // which proof the entry needs now and what must stay unchanged until it is
+ // closed. encerrarSemGravacao closes it as dispensed, with the decision
+ // recorded. Nothing is sent and nothing is erased (original, payload and last
+ // error stay stored). A request that never left the device needs no network.
+ // Any other one needs `ausencia`, the answer of the request lookup for this
+ // same account asked after `visto` was taken: only its explicit JSON null
+ // proves that nothing was written under this request. A receipt, an active
+ // lease, an unknown result still being resolved or a send registered in
+ // between refuses the exit and leaves the entry exactly as it is.
+ const provaDaSaida=(item,saida,tempo)=>!SAIDAS_SEM_GRAVACAO.includes(saida)?null:saida==='descarte'?provaParaDescartar(item,tempo):provaParaArquivarComCopia(item,tempo);
+ async function provaSemGravacao(conta,id,{saida='descarte'}={}){
+  contaValida(conta);
+  return transacao('readonly',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id]));
+   return {item:item||null,prova:provaDaSaida(item,saida,agora()),visto:marcaDoPedido(item)};
+  });
+ }
+ async function encerrarSemGravacao(conta,id,{saida='descarte',ausencia,visto,copiaBaixada=false}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora(),prova=provaDaSaida(item,saida,tempo);
+   if(!prova||saida==='arquivar_com_copia'&&copiaBaixada!==true||prova==='consulta_pedido'&&(ausencia!==null||visto!==marcaDoPedido(item)))
+    throw erro('A pendência mudou ou ainda não há prova de que nada foi gravado no servidor. Nada foi encerrado.','REVISAO_NECESSARIA');
+   item.decisao=decisaoSemGravacao(item,{saida,prova,em:tempo});
+   item.estado='dispensado';item.atualizadoEm=tempo;
+   await requisicao(s.intencoes.put(item));return item;
+  });
+ }
  async function preservarLegado(conta,texto){
   contaValida(conta);if(typeof texto!=='string')throw erro('Rascunho original inválido.','LEGADO_INVALIDO');
   const checksum=await checksumIntencao(texto);
@@ -635,6 +676,20 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return original;
   });
  }
+ // PEND-12: the notice of an old draft that could not be converted
+ // (`legado_revisao`) was shown again every time the journal opened, with no
+ // way out. After the user downloaded the copy, the preserved original records
+ // that decision and the journal stops showing the notice. The raw text and its
+ // classification stay stored and exported as before. Idempotent.
+ async function dispensarLegado(conta,checksum,{copiaBaixada=false}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const original=await requisicao(s.originais.get([conta,checksum]));
+   if(!original||copiaBaixada!==true)throw erro('Baixe a cópia do rascunho antigo antes de dispensar este aviso.','REVISAO_NECESSARIA');
+   if(!original.decisao){original.decisao={tipo:'legado_dispensado_apos_copia',em:agora(),copiaBaixada:true};await requisicao(s.originais.put(original));}
+   return original;
+  });
+ }
  async function exportar(conta){
   contaValida(conta);return transacao('readonly',async s=>({protocolo:PROTOCOLO,conta,intencoes:await requisicao(s.intencoes.index('conta').getAll(conta)),originais:await requisicao(s.originais.index('conta').getAll(conta))}));
  }
@@ -647,7 +702,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.
