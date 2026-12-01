@@ -6,12 +6,14 @@ import {validarVinculoMoradoresDoEnvio,responsaveisIndisponiveis,semResponsaveis
 import {provarMetasNoServidor,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {ajustarComparacaoFinanceira} from './contrato-financeiro.js';
 import {revisaoDeRecusa,classificarFalha,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
+import {releituraAntecipada,leituraDivergenteComRecibo} from './estado-sincronizacao.js';
 export {motivoEspera} from './estado-sincronizacao.js';
 import {edicaoDerivada,preservarDerivadasFixadas} from './projecoes-derivadas.js';
 import {abrirFilaIntencoes,processarIntencao,lerIntencaoExistente,reconciliarIntencaoMetas,recusadoComReciboConsultavel,checksumIntencao} from './fila-intencoes.js';
 import {extrairIntencao,recursosIntencao,aplicarIntencao,semearOriginais,recortarIntencao} from './intencoes-edicao.js';
 import {referenciasIdentidades,remapearIdentidades} from './aliases-tipados.js';
 import {igualSemantico} from './igualdade-semantica.js';
+import {reciboSemGravacao} from './recibo-operacoes.js';
 import {alteracoesConfirmadas} from './confirmacao-mutacoes.js';
 import {edicaoSomenteLocal} from './intencoes-locais.js';
 import {recursosComAnexosMetas} from './anexos-metas-fila.js';
@@ -43,7 +45,21 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   // waits. Conflicting leaves still show the server value (see `aplicar`), the
   // entry stays pending and nothing here confirms it. Hiding it made the next
   // edit capture the stale value and conflict with the user's own first edit.
-  for(const item of items.filter(i=>!terminal(i)))aplicar(item.original.intencao.edicoes||[]);
+  // PEND-02 with PEND-04: that entry no longer holds later requests and never
+  // parks. Once a later request that edits the same record is proven on the
+  // server (confirmed, or closed as already present), the server read is the
+  // truth for that record: showing this entry's edit again would bring back a
+  // value the later write undid (server = this edit's base), for as long as its
+  // own read-back keeps diverging. Its other records stay visible as above.
+  const chave=e=>JSON.stringify([e.colecao,e.id??null]);
+  const provados=items.filter(i=>i.estado==='confirmado'||i.estado==='dispensado'&&i.decisao?.tipo==='ja_presente_no_servidor');
+  const visiveis=item=>{
+   const edicoes=item.original.intencao.edicoes||[];
+   if(!provados.length||!leituraDivergenteComRecibo(item))return edicoes;
+   const depois=new Set(provados.filter(p=>p.ordem>item.ordem).flatMap(p=>(p.original?.intencao?.edicoes||[]).map(chave)));
+   return depois.size?edicoes.filter(e=>!depois.has(chave(e))):edicoes;
+  };
+  for(const item of items.filter(i=>!terminal(i)))aplicar(visiveis(item));
   for(const p of volateis.values())aplicar(p.intencao.edicoes);
   return db;
  }
@@ -188,8 +204,35 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(candidatos.length){await atualizar();if(total)sinalizar();}
   return total;
  }
+ // PEND-03: once per opened journal, ask the server about each entry that holds
+ // a local receipt for an empty batch (reciboSemGravacao). Only the lookup's
+ // explicit JSON null closes it, as dispensed. A receipt found, a refused lookup
+ // or no answer leaves the entry exactly as it is; only a missing answer
+ // (network/session) is asked again, at most every 2 minutes. Read-only on the
+ // server, and a failure here never fails the pass.
+ const semGravacaoConsultados=new Set();let semGravacaoApos=0;
+ async function encerrarRecibosSemGravacao(validar,verificar){
+  const candidatos=items.filter(i=>reciboSemGravacao(i)&&!semGravacaoConsultados.has(i.id));
+  if(!candidatos.length||Date.now()<semGravacaoApos||typeof fila.dispensarReciboSemGravacao!=='function')return;
+  let total=0;
+  for(const item of candidatos){
+   conferir();if(typeof estadoSessao==='function'&&!['valida','renovando'].includes(estadoSessao()))break;
+   try{
+    await validar();conferir();verificar();
+    const recibo=await consultarRecibo(item);conferir();verificar();
+    if(recibo===null&&await fila.dispensarReciboSemGravacao(conta,item.id,recibo))total++;
+    conferir();semGravacaoConsultados.add(item.id);
+   }catch(e){
+    if(e.code==='SESSAO_ALTERADA')throw e;
+    if(['transitoria','sessao'].includes(classificarFalha(e).categoria)){semGravacaoApos=Date.now()+120000;break;}
+    semGravacaoConsultados.add(item.id);
+   }
+  }
+  if(total){await atualizar();sinalizar();}
+ }
  async function executar({id=null,validar=async()=>{},verificar=()=>{}}={}){
   await capturas.catch(()=>{});await corrente.catch(()=>{});conferir();await atualizar();
+  if(!id)await encerrarRecibosSemGravacao(validar,verificar);
   // Bound each pass; a later pass resumes independently ready entries.
   const limite=id?1:items.filter(i=>!terminal(i)).length;
   const tentados=[];
@@ -380,9 +423,21 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  // the 120 s tick. Only transient/session items; review stays untouched.
  async function retomarTransitorias(motivo='manual'){
   await corrente.catch(()=>{});conferir();
+  // PEND-04: focus and reconnection also bring forward the read-back of
+  // writes that already have a receipt. The periodic tick does not.
+  const leituras=['online','foco'].includes(motivo)?await fila.anteciparReleituras(conta):0;conferir();
   const total=await fila.retomarTransitorias(conta);conferir();
+  if(total||leituras){await atualizar();sinalizar();}
+  return {motivo,total,leituras};
+ }
+ // PEND-04: realtime notice of `grupo` (null = any). Notices are frequent, so
+ // the list in memory is checked first and the queue is not opened for nothing.
+ async function anteciparReleituras(grupo=null){
+  await corrente.catch(()=>{});conferir();
+  if(!items.some(i=>releituraAntecipada(i,Date.now(),grupo)!==null))return 0;
+  const total=await fila.anteciparReleituras(conta,{grupo});conferir();
   if(total){await atualizar();sinalizar();}
-  return {motivo,total};
+  return total;
  }
  async function retomarAutomaticas({id=null}={}){
   await corrente.catch(()=>{});conferir();await atualizar();
@@ -402,5 +457,5 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const salvo=await fila.exportar(conta),ids=new Set(salvo.intencoes.map(i=>i.id));
   return {...salvo,naoPersistidas:emCurso.filter(i=>!ids.has(i.id))};
  }
- return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,retomarAutomaticas,retomarTransitorias,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
+ return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
 }

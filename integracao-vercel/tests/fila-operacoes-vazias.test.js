@@ -31,3 +31,16 @@ test('projeção histórica conhecida só pode ser dispensada antes de payload o
  const negocio=structuredClone(item);negocio.original.intencao.edicoes.push(original().intencao.edicoes[0]);assert.equal(pendenciaSomenteLocal(negocio),false);
  const desconhecida=structuredClone(item);desconhecida.original.intencao.edicoes[0].colecao='_qualquerProjecao';assert.equal(pendenciaSomenteLocal(desconhecida),false);
 });
+// PEND-03: o adaptador de gravação respondia {aliases:{}} para lote vazio sem
+// chamar o servidor; a fila guardava isso como recibo de uma gravação que nunca existiu.
+test('PEND-03: gravarOperacoes recusa lote vazio sem chamar o servidor e sem fabricar recibo',async t=>{
+ let fetches=0;
+ t.mock.method(globalThis,'fetch',async()=>{fetches++;throw Error('Rede externa bloqueada no teste');});
+ await assert.rejects(gravarOperacoes([],'pedido-vazio',{}),e=>{
+  assert.equal(e.code,'INTENCAO_SEM_OPERACOES');
+  // Mesmo código que a fila já trata: revisão, nunca nova tentativa automática.
+  assert.equal(classificarFalha(e).categoria,'validacao');
+  return true;
+ });
+ assert.equal(fetches,0);
+});

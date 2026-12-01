@@ -101,11 +101,11 @@ export function criarExecutorSuporte({usuario,api=suporteRemotoApi,sync,capturar
 // A support request only displays a local notice. This separate user action can
 // reload after the hook proves a recoverable, idle state and the session is still
 // the same. Re-check editing after the asynchronous persistence verification.
-export async function atualizarSuporteComSeguranca({owner,sync,capturarSessao=capturarSessaoReal,emEdicao=temEdicaoEmAndamento,recarregar=()=>globalThis.location.reload()}){
+export async function atualizarSuporteComSeguranca({owner,sync,capturarSessao=capturarSessaoReal,emEdicao=temEdicaoEmAndamento,recarregar=()=>globalThis.location.reload(),preparo}){
  const scope=capturarSessao();
  const conferir=()=>{scope.conferir();if(scope.owner!==owner||scope.signal?.aborted)throw interrompida();};
  conferir();if(emEdicao())return false;
- const pronto=await sync.prepararAtualizacaoSuporte();conferir();
+ const pronto=await sync.prepararAtualizacaoSuporte(preparo);conferir();
  if(pronto!==true||emEdicao())return false;
  recarregar();return true;
 }

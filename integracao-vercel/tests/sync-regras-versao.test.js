@@ -30,13 +30,13 @@ function gravar(base,ops,local,aliases={}){
 // A1 ------------------------------------------------------------------------
 const divergente=extra=>({estado:'confirmado_aguardando_leitura',recibo:{aliases:{}},payload:[{table:'metas'}],preparado:{antes:{},depois:{}},proximaTentativa:MAX,
  erro:{fase:'releitura',codigo:'LEITURA_DIVERGENTE',categoria:'leitura'},...extra});
-test('A1: releitura divergente esgotada em versão anterior recebe uma nova comparação por versão de regras',()=>{
+test('A1: releitura divergente esgotada recebe nova comparação, sem limite por versão de regras (PEND-04)',()=>{
  const antigo=divergente({releituraDivergenteVerificada:true});
  assert.equal(podeRetomarReleituraDivergente(antigo,1),false,'predicado sem versão continua preso');
  assert.equal(podeRetomarReleituraDivergentePorVersao(antigo,1),true);
  marcarReleituraDivergente(antigo);
  assert.equal(antigo.releituraRegrasVersao,VERSAO_REGRAS_CONFIRMACAO);
- assert.equal(podeRetomarReleituraDivergentePorVersao(antigo,1),false,'uma única vez por versão');
+ assert.equal(podeRetomarReleituraDivergentePorVersao(antigo,1),true,'PEND-04: o marcador da versão atual não impede outra comparação');
  assert.equal(podeRetomarReleituraDivergentePorVersao(divergente({releituraRegrasVersao:VERSAO_REGRAS_CONFIRMACAO-1}),1),true);
  for(const outro of [divergente({recibo:null}),divergente({payload:[]}),divergente({leaseAte:5}),divergente({proximaTentativa:10}),divergente({estado:'bloqueado_validacao'}),divergente({erro:{fase:'releitura',codigo:'TRANSPORTE',categoria:'transitoria'}})])
   assert.equal(podeRetomarReleituraDivergentePorVersao(outro,1),false);

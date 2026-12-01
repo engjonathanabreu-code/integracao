@@ -1,18 +1,22 @@
 import {podeRetomarVinculo,podeRetomarVinculoFixado} from './retomada-vinculo-ficha.js';
 import {conflitoReconciliavelPreferencias,escopoPreferencias} from './reconciliacao-preferencias.js';
 import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
-import {motivoEspera} from './estado-sincronizacao.js';
+import {motivoEspera,reciboLiberaSeguintes} from './estado-sincronizacao.js';
 import {elegivelReconciliacaoMetas,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {escopoArquivosDaIntencao,recursosEfetivosDaIntencao,dependenciasEfetivasDaIntencao,provaCampoSemEscrita,arquivoUnicoDaIntencao,provaArquivoSemGravacao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
-import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
+import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente,podeRearmarStatusCrm,marcarStatusCrmRearmado,recusaEspelhoStatusCrm} from './estado-sincronizacao.js';
 // Bounds for resumed/session items and for a repeated deterministic server error.
 const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=5,JANELA_ERRO_SERVIDOR_REPETIDO_MS=600000;
 import {remapearIdentidades} from './aliases-tipados.js';
 import {VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
-import {validarReciboOperacoes} from './recibo-operacoes.js';
+import {validarReciboOperacoes,reciboSemGravacao} from './recibo-operacoes.js';
+import {leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada} from './estado-sincronizacao.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
+import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
+// PEND-07: retry interval once the same database timeout reached its ceiling.
+const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -96,6 +100,22 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // recorded again as bloqueado_conflito, with the marker, and stays in review.
     if(podeReprepararConflito(i,tempo)){
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-07: a version failure (missing column/function) resumes by itself
+    // when this client's version changes; one parked for review by an older
+    // client is reopened once. Same request, with the receipt lookup first.
+    if(podeRetomarFalhaVersao(i,VERSAO_CLIENTE,tempo)){
+     marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-01: a record refused only by the CRM status mirror (23514, 23502 or
+    // the P0001 of a user without CRM access) is resent as the same request,
+    // after its receipt lookup. If the mirror itself refuses again (tolerant
+    // trigger not applied yet) registrarFalha gives the attempt back and the
+    // next opening tries once more; any other refusal stays in review.
+    if(podeRearmarStatusCrm(i,tempo)){
+     marcarStatusCrmRearmado(i,tempo);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
     }
     if(i.proximaTentativa!==Number.MAX_SAFE_INTEGER||!retomavelTransitoria(i,tempo))continue;
@@ -228,11 +248,12 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
      item.estado==='confirmado_aguardando_leitura'&&item.erro?.codigo==='LEITURA_DIVERGENTE'&&
      !item.releituraRetencaoVerificada&&!item.releituraDivergenteVerificada&&estruturaReleituraNotificacoesLegadas(item,conta);
     if(!somenteLeitura&&item.proximaTentativa>tempo&&!reabrirReleitura&&!retomarVinculo&&!retomarVinculoFixado)continue;
-    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)))continue;
+    // PEND-02: an earlier request with a receipt whose read-back diverged no longer holds this one.
+    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)&&!reciboLiberaSeguintes(antes)))continue;
     const resolver=id=>{let d=items.find(i=>i.id===id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=items.find(i=>i.id===d.substituidaPor);}return d;};
     const escopo=escopoArquivosDaIntencao(item,items);
     const deps=(escopo?.dependencias||item.dependencias||item.original.dependencias).map(resolver);
-    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)))continue;
+    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)&&!reciboLiberaSeguintes(d)))continue;
     if(!item.payload&&!item.original.preparar){
      const aliases=Object.assign({},...deps.map(d=>d.recibo?.aliases||{}));
      item.payload=remapearIdentidades(item.original.operacoes,aliases);
@@ -280,7 +301,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
  const registrarRecibo=(item,recibo)=>{
   if(!recibo||typeof recibo!=='object'||Array.isArray(recibo))throw erro('Recibo inválido.','RECIBO_INVALIDO');
   validarReciboOperacoes(recibo,item.payload,item.pedido);
-  return alterarReserva(item,atual=>{atual.fase='releitura';atual.recibo=structuredClone(recibo);atual.estado='confirmado_aguardando_leitura';atual.confirmadoEm=agora();atual.proximaTentativa=0;});
+  return alterarReserva(item,atual=>{atual.fase='releitura';atual.recibo=structuredClone(recibo);atual.estado='confirmado_aguardando_leitura';atual.confirmadoEm=agora();atual.proximaTentativa=0;atual.divergencias=0;});
  };
  const registrarAusenciaReciboReconciliacao=item=>alterarReserva(item,atual=>{
   if(atual.recibo||atual.estado!=='bloqueado_validacao'||atual.erro?.rejeicaoConfirmada!==false)
@@ -358,6 +379,30 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    // A short pause only: a path that cannot invalidate the session must not spin.
    if(!(atual.proximaTentativa>agora()+PAUSA_SESSAO_MS))atual.proximaTentativa=agora()+PAUSA_SESSAO_MS;
    soltar(atual);return;}
+  // PEND-07 `versao`: the client and the database are at different versions. The
+  // server answered, but not about this request: it never becomes a review
+  // block. It waits (1 to 30 min) and goes back through the receipt lookup; the
+  // recorded client version lets the queue reopen it as soon as that changes.
+  if(categoria==='versao'){
+   // Start of this run of the same version code; other failures in between
+   // (network, session) do not restart it.
+   if(atual.versaoCodigo!==codigo||!Number.isFinite(atual.versaoDesde)){atual.versaoCodigo=codigo;atual.versaoDesde=agora();atual.falhasVersao=0;}
+   atual.falhasVersao=(atual.falhasVersao||0)+1;
+   atual.fase=fase;atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();atual.repeticoesEnvio=0;atual.repeticoesDesde=null;
+   // The way out of the pause: without a receipt and still the same code after
+   // LIMITE_PAUSA_VERSAO_MS, it is parked for review as the refusal it would
+   // have been (redo or discard). Another client version reopens it once.
+   if(!atual.recibo&&agora()-atual.versaoDesde>=LIMITE_PAUSA_VERSAO_MS){
+    atual.estado='bloqueado_validacao';atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
+    atual.erro={...falha,categoria:'validacao',rejeicaoConfirmada:['preparacao','envio'].includes(fase)&&[400,403,404,409,422].includes(status),fase,versaoCliente:VERSAO_CLIENTE,versaoEsgotada:true};
+    soltar(atual);return;}
+   atual.estado=atual.recibo?'confirmado_aguardando_leitura':atual.payload?'resultado_desconhecido':'pendente_local';
+   atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
+   // Same reason: the pause follows the failures of this run, not `falhas`.
+   atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhasVersao);
+   soltar(atual);return;}
+  // A verdict about the request itself ends any run of version failures.
+  if(categoria!=='transitoria'){delete atual.versaoCodigo;delete atual.versaoDesde;delete atual.falhasVersao;}
   const rejeicaoConfirmada=['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
   // Only statuses received from the server prove rejection. A lost response does not.
   if(atual.recibo)atual.estado='confirmado_aguardando_leitura';
@@ -370,10 +415,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // A conflict found with the current rules is not prepared again by the
   // once-per-version repair; only conflicts recorded by older rules are.
   if(atual.estado==='bloqueado_conflito'&&fase==='preparacao')atual.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;
+  // PEND-01: refused again by the status mirror itself: the tolerant trigger is
+  // not on the server yet, so the rearm was not spent. This migration ran once
+  // for this connection; the next opening of the queue offers it again.
+  if(atual.estado==='bloqueado_validacao'&&rejeicaoConfirmada&&!atual.recibo&&recusaEspelhoStatusCrm(e,atual,agora()))delete atual.statusCrmRegrasVersao;
   atual.falhas=(atual.falhas||0)+1;atual.falhouEm=agora();
   // The server answered the write itself with the same 5xx error repeatedly: a
   // deterministic failure (not a timeout/overload) needs review, not endless resends.
-  const mesma=categoria==='transitoria'&&fase==='envio'&&erroServidorDeterministico(status,codigo);
+  const mesma=categoria==='transitoria'&&fase==='envio'&&(erroServidorDeterministico(status,codigo)||tempoLimiteBanco(status,codigo));
   const continua=mesma&&anterior?.fase==='envio'&&anterior.status===status&&anterior.codigo===codigo&&atual.repeticoesEnvio>0;
   atual.repeticoesEnvio=continua?atual.repeticoesEnvio+1:mesma?1:0;
   if(!continua)atual.repeticoesDesde=mesma?agora():null;
@@ -385,8 +434,24 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // Other non-review categories (read-back, storage, unproven conflict) keep
   // the previous bounded automatic attempts.
   if(['permissao','validacao','registro_indisponivel'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
+  // PEND-04: a divergent read-back of a write that has a receipt is never
+  // parked: long wait (up to 30 min, then every 6 h), only the read is repeated.
+  // The wait grows with the divergent comparisons of this receipt only
+  // (`divergencias`), not with `falhas`, which also counts every network,
+  // session and version failure since the entry was created: the first
+  // comparisons after the write must stay seconds apart.
+  // An entry already being compared before this counter existed keeps its place:
+  // its earlier comparisons are the failures counted so far.
+  if(leituraDivergenteComRecibo(atual)){
+   const feitas=Number.isSafeInteger(atual.divergencias)?atual.divergencias:anterior?.codigo==='LEITURA_DIVERGENTE'&&anterior.fase==='releitura'?atual.falhas-1:0;
+   atual.divergencias=feitas+1;atual.proximaTentativa=agora()+atrasoReleituraDivergente(atual.divergencias,aleatorio);
+  }
   // Review without a proven refusal: the same request can still be resumed by
   // the user (with the receipt lookup first); automatic resumption skips it.
+  // PEND-07 exception, checked first: a database timeout repeated that long is
+  // not a matter for the user. Ceiling of one attempt per hour, reported to the
+  // diagnostics (TLREP), and no review.
+  if(tempoLimiteBanco(status,codigo)&&atual.repeticoesEnvio>=LIMITE_ERRO_SERVIDOR_REPETIDO&&agora()-atual.repeticoesDesde>=JANELA_ERRO_SERVIDOR_REPETIDO_MS&&!atual.recibo){atual.erro={...atual.erro,tempoLimiteRepetido:true};atual.proximaTentativa=agora()+ESPERA_TEMPO_LIMITE_REPETIDO_MS;soltar(atual);return;}
   if(atual.repeticoesEnvio>=LIMITE_ERRO_SERVIDOR_REPETIDO&&agora()-atual.repeticoesDesde>=JANELA_ERRO_SERVIDOR_REPETIDO_MS&&!atual.recibo){atual.estado='bloqueado_validacao';atual.erro={...atual.erro,categoria:'validacao',rejeicaoConfirmada:false,repetida:true};atual.proximaTentativa=Number.MAX_SAFE_INTEGER;}
   soltar(atual);
  });
@@ -458,6 +523,22 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return total;
   });
  }
+ // PEND-04: a realtime notice of a group this request wrote to (`grupo`), focus
+ // or reconnection (no group) brings forward the next comparison of a write that
+ // already has a receipt. Reads only; payload, receipt and counters are kept.
+ async function anteciparReleituras(conta,{grupo=null}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const tempo=agora();let total=0;
+   for(const i of await requisicao(s.intencoes.index('conta').getAll(conta))){
+    const quando=releituraAntecipada(i,tempo,grupo);
+    if(quando===null)continue;
+    i.proximaTentativa=quando;i.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(i));total++;
+   }
+   return total;
+  });
+ }
  // SYNC-M4: durable one-shot marker for the automatic field merge after a
  // refused conflict. Written before the attempt and never cleared, so a crash,
  // another tab or a later pass cannot repeat it. State, payload, error and
@@ -480,7 +561,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(['confirmado','substituido','dispensado'].includes(item.estado))return item;
    if(!['pendente_local','resultado_desconhecido','falha_transitoria','confirmado_aguardando_leitura'].includes(item.estado)&&!(['bloqueado_validacao','bloqueado_conflito'].includes(item.estado)&&!revisaoDeRecusa(item)))throw erro('A pendência mudou. Abra novamente a prévia antes de retomar.','REVISAO_NECESSARIA');
    if(item.leaseAte>agora())return item;
-   item.proximaTentativa=0;item.tentativas=0;item.falhas=0;item.repeticoesEnvio=0;item.repeticoesDesde=null;item.estado=item.recibo?'confirmado_aguardando_leitura':item.payload?'resultado_desconhecido':'pendente_local';
+   item.proximaTentativa=0;item.tentativas=0;item.falhas=0;item.repeticoesEnvio=0;item.repeticoesDesde=null;item.divergencias=0;delete item.versaoCodigo;delete item.versaoDesde;delete item.falhasVersao;item.estado=item.recibo?'confirmado_aguardando_leitura':item.payload?'resultado_desconhecido':'pendente_local';
    await requisicao(s.intencoes.put(item));return item;
   });
  }
@@ -508,6 +589,22 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    const item=await requisicao(s.intencoes.get([conta,id]));
    if(!item||item.recibo||!revisaoDeRecusa(item)||item.leaseAte>agora())throw erro('Somente uma tentativa recusada pode ser dispensada.','REVISAO_NECESSARIA');
    item.estado='dispensado';item.decisao={tipo:'manter_remoto',em:agora()};await requisicao(s.intencoes.put(item));return item;
+  });
+ }
+ // PEND-03: closes an entry whose local receipt was fabricated for an empty
+ // batch that never reached the server (reciboSemGravacao). `ausencia` is the
+ // answer of the request lookup for this same account: only its explicit JSON
+ // null proves nothing was written under this request. Nothing is sent and
+ // nothing is erased (original, local receipt and last error stay stored); the
+ // entry is dispensed, never marked confirmed. Idempotent.
+ async function dispensarReciboSemGravacao(conta,id,ausencia){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
+   if(ausencia!==null||!reciboSemGravacao(item)||item.leaseAte>tempo)return null;
+   item.decisao={tipo:'recibo_sem_gravacao',em:tempo,estadoAnterior:item.estado};
+   item.estado='dispensado';item.atualizadoEm=tempo;
+   await requisicao(s.intencoes.put(item));return item;
   });
  }
  async function preservarLegado(conta,texto){
@@ -543,7 +640,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

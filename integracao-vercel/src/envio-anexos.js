@@ -4,9 +4,13 @@
 // (TimeoutError → categoria `transitoria`), repetida com espera crescente.
 const BASE_MS=60000,BYTES_POR_MS=50,TETO_MS=10*60*1000;
 // 60 s fixos + 1 ms a cada 50 bytes (piso de ~400 kbit/s): 25 MB ≈ 9,7 min.
-export function tempoLimiteEnvioMs(bytes){
+// O teto de 10 min vale para o binário do bucket `documentos`, limitado a 25 MB.
+// PEND-08: o bucket `integracao` recebe o arquivo como texto em base64 (+33%),
+// então o mesmo teto cortaria envios vivos acima de ~20 MB; quem envia assim
+// passa `tetoMs` infinito e o limite segue só o tamanho realmente enviado.
+export function tempoLimiteEnvioMs(bytes,tetoMs=TETO_MS){
  const n=Number(bytes);
- return Math.min(TETO_MS,BASE_MS+Math.ceil((Number.isFinite(n)&&n>0?n:0)/BYTES_POR_MS));
+ return Math.min(tetoMs,BASE_MS+Math.ceil((Number.isFinite(n)&&n>0?n:0)/BYTES_POR_MS));
 }
 
 // SYNC-M2: anexos que já subiram nesta conta/aparelho. O caminho no Storage é

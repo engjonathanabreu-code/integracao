@@ -1,32 +1,35 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { identificadorBuild, carimbarSaida } from "./scripts/versao-build.mjs";
 
 // Coloca no sw.js a lista de arquivos gerados, para o sistema abrir sem internet já depois do primeiro acesso
-function guardarParaOffline() {
+function guardarParaOffline(id) {
   let arquivos = [];
   let falhou = false;
+  let saida = resolve("dist");
   return {
     name: "integracao-offline",
     apply: "build",
+    configResolved(config) { saida = resolve(config.root, config.build.outDir); },
     buildEnd(erro) { falhou = !!erro; },
     generateBundle(_, bundle) {
       arquivos = Object.keys(bundle).filter((f) => !f.includes("mammoth")).map((f) => `/${f}`);
     },
     closeBundle() {
       if (falhou) return;
-      const caminho = resolve("dist/sw.js");
-      const versao = Date.now().toString(36);
-      const texto = readFileSync(caminho, "utf8")
-        .replace('"__ARQUIVOS__"', arquivos.map((a) => JSON.stringify(a)).join(", "))
-        .replace(/const CACHE = "[^"]+";/, `const CACHE = "integracao-${versao}";`);
-      writeFileSync(caminho, texto);
+      carimbarSaida({ dir: saida, arquivos, id });
     },
   };
 }
 
-export default defineConfig({
-  plugins: [react(), guardarParaOffline()],
-  build: { chunkSizeWarningLimit: 2000 },
+export default defineConfig(({ command }) => {
+  const id = identificadorBuild();
+  return {
+    plugins: [react(), guardarParaOffline(id)],
+    // No build, o identificador real substitui o VITE_BUILD_ID do ambiente (que era fixo).
+    // Em desenvolvimento continua valendo o .env ou o valor de reserva do código.
+    define: command === "build" ? { "import.meta.env.VITE_BUILD_ID": JSON.stringify(id) } : {},
+    build: { chunkSizeWarningLimit: 2000 },
+  };
 });

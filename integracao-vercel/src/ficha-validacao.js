@@ -4,6 +4,8 @@
 // assim, continua aparecendo em vermelho no campo, mas não impede salvar outra
 // alteração (quem edita pode nem ter permissão para corrigir aquele campo).
 
+import { erroStatusFicha } from './crm-regras.js';
+
 const so = v => String(v ?? '').replace(/\D/g, '');
 const texto = v => String(v ?? '').trim();
 
@@ -42,6 +44,9 @@ export function errosDigitacaoFicha(rascunho, salvo, hojeISO) {
     if (novo('nascimento') && !nascimentoValido(pessoa.nascimento, hojeISO)) erros.push(`Data de nascimento ${de}, que está no futuro`);
     if (novo('telefone') && !telefoneValido(pessoa.telefone)) erros.push(`Telefone ${de}`);
     if (novo('email') && !emailValido(pessoa.email)) erros.push(`E-mail ${de}`);
+    // PEND-01: o cartão do CRM só aceita os cinco status; um valor fora deles derrubaria a gravação da ficha inteira.
+    const status = erroStatusFicha(pessoa.statusCRM, antes.statusCRM, chave.length === 1 && chave[0] === 'requerente');
+    if (status) erros.push(`Status do cliente ${de}, ${status}`);
   }
   return erros;
 }

@@ -76,7 +76,7 @@ const AgentesIA = sobDemanda(carregadorModulo(() => import('./AgentesIA.jsx')), 
 import GestaoSemanal from './GestaoSemanal.jsx';
 import Marketing from './Marketing.jsx';
 import Andamentos from './Andamentos.jsx';
-import {acessoCRM} from './crm-regras.js';
+import {acessoCRM,statusAtualCRM} from './crm-regras.js';
 import {podeSolicitarConclusaoMeta, aprovaConclusaoMetas} from './recusas-metas.js';
 import CarregandoLoteamento from './CarregandoLoteamento.jsx';
 import {CampoBusca, BuscaClientes} from './BuscaClientes.jsx';
@@ -115,6 +115,7 @@ import AvisoAtualizacoesAdiadas from './AvisoAtualizacoesAdiadas.jsx';
 import {contarPendenciasPorConta,textoPendenciasLogin,textoSairComPendencias} from './pendencias-por-conta.js';
 import DiagnosticoSincronizacao from './DiagnosticoSincronizacao.jsx';
 import SuporteRemotoExecutor from './SuporteRemotoExecutor.jsx';
+import AtualizacaoAplicativo from './AtualizacaoAplicativo.jsx';
 import {useAvisoChat} from './use-aviso-chat.js';
 import {municipioDaRota} from './municipio-rota.js';
 import {numeroRemessaEditavel,dadosRemessaAoSalvar,AVISO_NUMERO_REMESSA_TRAVADO} from './remessa-edicao.js';
@@ -201,7 +202,8 @@ const TOTAL_NUCLEO = NUCLEO_ETAPAS.length;
 // Azul na mobilização e contrato, turquesa na análise e topografia, verde do projeto à unidade pronta. Tons claros e escuros se alternam para separar etapas vizinhas.
 const COR_ETAPA = ["#8DBDF0", "#2563B8", "#12A8C4", "#5FD3BF", "#0E7C66", "#8CCB5E", "#2F6B2F"];
 const TAG_FINANCEIRO = { Adimplente: "ok", "3 atrasado": "pend", "6+ atrasado": "bloq", "Total Atrasado": "bloq" };
-const TAG_CRM = { "Cliente Ativo": "ok", Perdido: "bloq", "Negociação": "pend", "Proposta enviada": "pend" };
+// Cores por status atual do CRM (STATUS_CRM). Um status antigo já gravado usa a cor do equivalente: TAG_CRM[statusAtualCRM(valor)].
+const TAG_CRM = { "Cliente ativo": "ok", Perdido: "bloq", "Negociação": "pend" };
 
 
 
@@ -825,7 +827,7 @@ function criarSeed() {
       req.mae = `${pick(NF)} ${pick(SOB)} ${sob}`; req.pai = rnd() < 0.8 ? `${pick(NM)} ${sob}` : "";
       req.estadoCivil = pick(ESTADOS_CIVIS); req.profissao = pick(PROF); req.renda = String(1300 + Math.floor(rnd() * 2600));
       req.telefone = `(47) 9${Math.floor(1000 + rnd() * 8999)}-${Math.floor(1000 + rnd() * 8999)}`;
-      req.statusCRM = talvez(0.86) ? "Cliente Ativo" : pick(["Contato feito", "Negociação", "Proposta enviada"]);
+      req.statusCRM = talvez(0.86) ? "Cliente ativo" : pick(["Cliente novo", "Negociação", "Negociação"]);
       req.statusFinanceiro = talvez(0.76) ? "Adimplente" : pick(["3 atrasado", "6+ atrasado", "Total Atrasado"]);
       if (COM_CONJUGE.includes(req.estadoCivil)) {
         const c = p.conjuge; const cf = !fem;
@@ -2497,7 +2499,7 @@ function TabProcessos({ db, ps, ir, mostrarNucleo, usuario, mutar, setToast }) {
                   {podeMover && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${p.codigo || p.requerente?.nome || "cliente sem código"}`} checked={selecao.has(p.id)} onChange={(e) => alternarSelecao([p.id], e.target.checked)} style={{ width: 17, height: 17, accentColor: "#0F5F5B" }} /></td>}
                   <td style={{ whiteSpace: "nowrap" }}><strong style={{ color: "var(--titulo)" }}>{p.codigo}</strong>{unidadesDe(p).length > 1 && <div className="ajuda" style={{ margin: 0 }}>{unidadesDe(p).length} unidades</div>}</td>
                   <td><span className="flex items-center gap-2">{p.checks?.liderLocal && <Star size={14} className="estrela-lider" aria-label="Potencial líder local" />}<span>{p.requerente?.nome || <span style={{ color: "var(--muted)" }}>Sem nome</span>}</span></span>{p.conjuge?.nome && <div className="ajuda" style={{ margin: 0 }}>{p.conjuge.nome}</div>}
-                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[p.requerente.statusCRM]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
+                    <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>{p.requerente?.statusCRM && <Tag tipo={TAG_CRM[statusAtualCRM(p.requerente.statusCRM)]}>{p.requerente.statusCRM}</Tag>}{p.requerente?.statusFinanceiro && p.requerente.statusFinanceiro !== "Adimplente" && <Tag tipo={TAG_FINANCEIRO[p.requerente.statusFinanceiro]}>{p.requerente.statusFinanceiro}</Tag>}</div></td>
                   <td style={{ whiteSpace: "nowrap" }}>{fmtCPF(p.requerente?.cpf)}</td>
                   {mostrarNucleo && <td>{n ? n.codigo : <Tag tipo="pend">Sem núcleo</Tag>}</td>}
                   <td><EtapaTag p={p} /></td>
@@ -3820,7 +3822,7 @@ function AbaRegrasMunicipio({ db, municipio, usuario, mutar, setToast, abaInicia
   const enviarModelo = async (arq) => {
     setErroArquivo("");
     if (!arq) return;
-    if (arq.size > MAX_ARQUIVO) { setErroArquivo("O arquivo passa de 3 MB. Reduza as imagens do modelo."); return; }
+    if (arq.size > MAX_ARQUIVO) { setErroArquivo(`O arquivo passa de ${MAX_ARQUIVO / 1024 / 1024} MB. Reduza as imagens do modelo.`); return; }
     try {
       let html = "";
       if (/\.docx$/i.test(arq.name)) {
@@ -3905,7 +3907,7 @@ function AbaRegrasMunicipio({ db, municipio, usuario, mutar, setToast, abaInicia
             ) : <p className="ajuda" style={{ margin: 0 }}>Este município usa o modelo geral.</p>}
             {pode && (
               <div style={{ marginTop: 12 }}>
-                <label className="rot" htmlFor="prfmun">Enviar modelo (.docx, .html ou .txt, até 3 MB)</label>
+                <label className="rot" htmlFor="prfmun">Enviar modelo (.docx, .html ou .txt, até {MAX_ARQUIVO / 1024 / 1024} MB)</label>
                 <input id="prfmun" type="file" className="inp" accept=".docx,.html,.htm,.txt" onChange={(e) => enviarModelo(e.target.files?.[0])} />
                 {erroArquivo && <div className="msg-erro">{erroArquivo}</div>}
               </div>
@@ -6565,6 +6567,7 @@ export default function App() {
             </div>
           </header>
           {!AMBIENTE.DEMO && <AvisoSincronizacao sync={compartilhado} home={rota.pag==="home"}/>}
+          {!AMBIENTE.DEMO && <AtualizacaoAplicativo usuario={usuario} sync={compartilhado}/>}
 
           {!AMBIENTE.DEMO && <><SuporteRemotoExecutor usuario={usuario} sync={compartilhado}/><PendenciasSincronizacao sync={compartilhado}/><DiagnosticoSincronizacao sync={compartilhado} usuario={usuario} usuarios={db.usuarios||[]}/></>}
           {!AMBIENTE.DEMO && compartilhado.reservasPreservadas>0 && <details className="ajuda" style={{padding:"8px 18px"}}><summary>Cópias históricas de reservas ({compartilhado.reservasPreservadas})</summary><p>Estas cópias estão arquivadas para consulta. Confira em Pendências se há alguma alteração ativa que ainda precisa de revisão.</p><button className="btn btn-sm" onClick={compartilhado.reopen}>Baixar cópia das reservas</button></details>}

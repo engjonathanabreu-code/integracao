@@ -749,7 +749,7 @@ function ConfigPRF({ db, usuario, mutar, setToast }) {
   const enviar = async (arq) => {
     if (!arq) return;
     setErro("");
-    if (arq.size > MAX_ARQUIVO) { setErro("O arquivo passa de 8 MB. Reduza as imagens do modelo."); return; }
+    if (arq.size > MAX_ARQUIVO) { setErro(`O arquivo passa de ${MAX_ARQUIVO / 1024 / 1024} MB. Reduza as imagens do modelo.`); return; }
     setProcessando(true);
     try {
       let html;

@@ -6,11 +6,18 @@ async function abrir(page, mobile, tela) {
   await page.getByRole('navigation').getByRole('button', {name:tela,exact:true}).click();
 }
 
-async function iniciar(browser, mobile) {
+// PEND-01: a ficha de teste começa com um status antigo já gravado ("Proposta enviada").
+const FICHA_TESTE = '00000000-0000-4000-8000-000000000004';
+const STATUS_ACEITOS = ['Cliente novo','Negociação','Contrato','Cliente ativo','Perdido'];
+const comStatusAntigo = ficha=>{ window.baseFixture.integracao_moradores.find(r=>r.registro_id===ficha).dados.requerente={statusCRM:'Proposta enviada'}; };
+
+async function iniciar(browser, mobile, preparar = comStatusAntigo) {
   const context = await browser.newContext({viewport:mobile ? {width:390,height:844} : {width:1440,height:1000}});
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   await page.goto((process.env.TEST_ORIGIN || 'http://127.0.0.1:5178') + '/tests/browser.html?busca&mobile&confrontantes');
+  await page.waitForFunction(()=>!!window.baseFixture);
+  await page.evaluate(preparar,FICHA_TESTE);
   await page.getByLabel('E-mail',{exact:true}).fill('teste@example.invalid');
   await page.getByLabel('Senha',{exact:true}).fill('fixture');
   await page.getByRole('button',{name:'Entrar',exact:true}).click();
@@ -86,6 +93,49 @@ async function testeCadastro(page,mobile) {
   assert.equal(await page.getByLabel(/Nome completo/).first().inputValue(),'João da Silva');
 }
 
+const opcoesStatus = campo=>campo.locator('option').evaluateAll(os=>os.map(o=>({texto:o.textContent,valor:o.value,livre:!o.disabled})));
+
+// PEND-01: só os cinco status que o cartão do CRM aceita são selecionáveis; o valor antigo aparece como rótulo.
+async function testeStatusCliente(page) {
+  const status = page.getByLabel('Status do cliente',{exact:true});
+  assert.equal(await status.isEnabled(),true);
+  assert.equal(await status.inputValue(),'Proposta enviada');
+  assert.deepEqual(await opcoesStatus(status),[
+    {texto:'Não definido',valor:'',livre:false},
+    ...STATUS_ACEITOS.map(s=>({texto:s,valor:s,livre:true})),
+    {texto:'Proposta enviada (status antigo)',valor:'Proposta enviada',livre:false},
+  ]);
+  await page.getByText('Status antigo. Hoje equivale a "Negociação".',{exact:true}).waitFor();
+  await status.selectOption('Negociação');
+  assert.deepEqual(await opcoesStatus(status),[{texto:'Não definido',valor:'',livre:false},...STATUS_ACEITOS.map(s=>({texto:s,valor:s,livre:true}))]);
+  await page.getByText('Mesma lista usada no CRM da Integral.',{exact:true}).waitFor();
+}
+
+async function testeStatusGravado(page) {
+  assert.equal(await page.evaluate(ficha=>window.baseFixture.integracao_moradores.find(r=>r.registro_id===ficha).dados.requerente.statusCRM,FICHA_TESTE),'Negociação');
+  const status = page.getByLabel('Status do cliente',{exact:true});
+  assert.equal(await status.inputValue(),'Negociação');
+  assert.deepEqual((await opcoesStatus(status)).filter(o=>o.livre).map(o=>o.valor),STATUS_ACEITOS);
+}
+
+// PEND-01: quem edita a ficha sem acesso ao CRM (aqui, Financeiro) vê o status desabilitado, com o motivo.
+async function testeStatusSemCRM(browser) {
+  const {context,page} = await iniciar(browser,false,ficha=>{
+    window.baseFixture.profiles[0].tipo='Financeiro';
+    window.baseFixture.integracao_moradores.find(r=>r.registro_id===ficha).dados.requerente={statusCRM:'Cliente novo'};
+  });
+  const busca = await buscaGlobal(page);
+  await busca.fill('tst01_001');
+  await page.getByRole('option',{name:/João da Silva/}).click();
+  const status = page.getByLabel('Status do cliente',{exact:true});
+  await status.waitFor();
+  assert.equal(await page.getByLabel(/Nome completo/).first().isEnabled(),true,'o restante da ficha continua editável');
+  assert.equal(await status.isDisabled(),true);
+  assert.equal(await status.inputValue(),'Cliente novo');
+  await page.getByText('Só quem tem acesso ao CRM (Comercial e Diretoria) altera o status do cliente.',{exact:true}).waitFor();
+  await context.close();
+}
+
 async function testeConfirmacaoCadastro(page) {
   await page.evaluate(()=>{
     const servidor = window.fetch;
@@ -143,10 +193,14 @@ async function testeMeta(page,mobile) {
       const {context,page} = await iniciar(browser,mobile);
       await testeBusca(page);
       await testeCadastro(page,mobile);
+      await testeStatusCliente(page);
       await testeConfirmacaoCadastro(page);
+      await testeStatusGravado(page);
       await testeMeta(page,mobile);
-      console.log(mobile?'Móvel':'Desktop','busca revisada, seleção preservada, descarte explícito e cadastro confirmado após a resposta.');
+      console.log(mobile?'Móvel':'Desktop','busca revisada, seleção preservada, descarte explícito, status do CRM restrito e cadastro confirmado após a resposta.');
       await context.close();
     }
+    await testeStatusSemCRM(browser);
+    console.log('Sem acesso ao CRM: status do cliente desabilitado, com o motivo.');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

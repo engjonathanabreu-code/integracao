@@ -1,26 +1,20 @@
 // Lógica pura da aba Hoje e do funil do CRM: etapa de exibição, urgência do próximo passo, fila do dia,
 // totais e decisão de movimento. Sem React, sem rede e sem gravação: só calcula o que a tela mostra.
 // Todo tempo entra por parâmetro (agora, padrão Date.now()). Nenhuma entrada é alterada.
-import {normalizarCRM,ETAPAS_FUNIL} from './crm-regras.js';
+import {normalizarCRM,ETAPAS_FUNIL,STATUS_CRM,statusAtualCRM} from './crm-regras.js';
 import {CAMPOS_NEGOCIACAO,formularioNegociacao,prepararNegociacao} from './crm-negociacao.js';
 import {exigeDocumentoCRM} from './crm-edicao.js';
 import {diaFollowup} from './crm-followup.js';
 
 // As 5 etapas aceitas pelo banco (CHECK integracao_crm_cards_status_check). Só estas são gravadas.
-export const ETAPAS_EXIBICAO=['Cliente novo','Negociação','Contrato','Cliente ativo','Perdido'];
+export const ETAPAS_EXIBICAO=STATUS_CRM;
 export const ETAPAS_ABERTAS=ETAPAS_FUNIL;
 export const VISOES_FUNIL=['reduzido','semi','detalhada'];
 export const SEM_RESPONSAVEL='__sem__';
 // Só leitura da preferência salva; quem grava continua gravando um dos 3 valores.
 export const normalizarVisao=v=>VISOES_FUNIL.includes(v)?v:'reduzido';
 
-// Mapeamento SOMENTE PARA EXIBIÇÃO (nunca é gravado). Chave: texto normalizado por normalizarCRM.
-const MAPA=new Map([
- ['cliente novo','Cliente novo'],['novo','Cliente novo'],
- ['contato feito','Cliente novo'], // premissa a confirmar com o dono: contato feito ainda não é negociação
- ['negociacao','Negociação'],['proposta enviada','Negociação'],
- ['contrato','Contrato'],['cliente ativo','Cliente ativo'],['perdido','Perdido']
-]);
+// Mapeamento SOMENTE PARA EXIBIÇÃO (nunca é gravado): statusAtualCRM, em crm-regras.js, com a decisão D3 do dono.
 const SITUACOES_INATIVAS=['inativo','cancelado','banido'];
 const DIA_MS=86400000;
 const colador=new Intl.Collator('pt-BR',{sensitivity:'base'});
@@ -45,7 +39,7 @@ const aberto=i=>!!i&&i.tipo==='card'&&ETAPAS_ABERTAS.includes(i.etapa);
 
 // 1) Etapa de exibição. mapeado = o texto não era exatamente um dos 5 valores do banco.
 export function etapaDeExibicao(status){
- const original=String(status??''),etapa=MAPA.get(normalizarCRM(status));
+ const original=String(status??''),etapa=statusAtualCRM(status);
  return {etapa:etapa||'Cliente novo',original,reconhecido:!!etapa,mapeado:!ETAPAS_EXIBICAO.includes(original)};
 }
 

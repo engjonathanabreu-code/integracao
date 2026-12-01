@@ -25,11 +25,12 @@ import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
-import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
+import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {podeRetomarLeituraAutomaticamente,requerRevisaoFila} from './estado-sincronizacao.js';
-import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar} from './suporte-remoto-local.js';
+import {atrasoProximaPassagem} from './agenda-passagem.js';
+import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
 import * as sessaoCompartilhada from './dados-compartilhados.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
@@ -230,7 +231,11 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     leituraPassagem.current={base:null};
     try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
     catch(e){if(gen===generation.current){setError(e.message);setStatus(e.code?.startsWith('PERSISTENCIA')?'Não foi possível guardar as alterações. Baixe uma cópia antes de sair.':'Alterações pendentes — consulte a revisão.');rejeitarConfirmacoes(e.message,e.code||'CONFIRMACAO_FALHOU',e);}}
-    finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;const itens=d.itens().filter(i=>!['confirmado','substituido','dispensado'].includes(i.estado));if(itens.some(i=>!i.estado.startsWith('bloqueado')&&!['persistencia_falhou','legado_revisao'].includes(i.estado)&&i.proximaTentativa!==Number.MAX_SAFE_INTEGER)||!temEdicaoEmAndamento()&&itens.some(i=>podeRetomarLeituraAutomaticamente(i,Date.now()))){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
+    finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;
+      // PEND-06: next pass at the real due time of the entries that can advance on
+      // their own. An entry that only waits for another one schedules nothing.
+      const atraso=atrasoProximaPassagem(d.itens(),Date.now(),{editando:temEdicaoEmAndamento(),gravando:gravacoesLocais.current>0});
+      if(atraso!==null){clearTimeout(timer.current);timer.current=setTimeout(flush,atraso);}}}
   };
 
   const atualizarPreservando=async(base,remoto,gen,obter=()=>current.current)=>{
@@ -266,7 +271,11 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     return !!ok;
   };
   const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo&&!(Date.now()-(enviosProprios.current.get(grupo)||0)<JANELA_PROPRIA_MS)){alheios.current.add(grupo);contadorAlheios.current++;}if(grupo==='clientes'||!grupo){invalidarIndiceClientes();if(!(grupo&&Array.isArray(registros)))municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
-  const iniciarTempoReal=()=>{vivo.current?.fechar();vivo.current=conectarTempoReal({url:configERP.url,chave:configERP.chave,token:tokenTempoReal,alterou:avisar,estado:estadoDoTempoReal});};
+  // PEND-04: a realtime notice of a group (or a realtime reconnection, null)
+  // brings forward the read-back of this device's writes to that group that
+  // already have a receipt. Only the read is repeated; nothing is sent again.
+  const conferirGravadas=grupo=>{const d=diario.current,gen=generation.current;if(!usarDiario||typeof d?.anteciparReleituras!=='function')return;d.anteciparReleituras(grupo).then(total=>{if(total&&gen===generation.current&&actor.current&&temSessao()&&temConexao())return flush();}).catch(()=>{});};
+  const iniciarTempoReal=()=>{vivo.current?.fechar();vivo.current=conectarTempoReal({url:configERP.url,chave:configERP.chave,token:tokenTempoReal,alterou:(grupo,registros)=>{avisar(grupo,registros);conferirGravadas(grupo);},estado:estadoDoTempoReal});};
   const conciliar=async(escolhas={})=>{
     const gen=generation.current,anterior=server.current;
     const base=await carregarBase(current.current);
@@ -795,15 +804,21 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       return resultado(e.code==='ARQUIVO_LOCAL_AUSENTE'?'ARQUIVO_LOCAL_AUSENTE':e.status===403?'REVISAO_NECESSARIA':'RESULTADO_INCERTO');
     }finally{if(gen===generation.current){busy.current=false;if(pending.current){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
   };
-  const prepararAtualizacaoSuporte=async()=>{
+  const prepararAtualizacaoSuporte=async({automatica=false,comPendencias=false}={})=>{
     const gen=generation.current,d=diario.current,conta=actor.current?.erpRef;
     if(!conta||!d||busy.current||opening.current||!current.current||!server.current)return false;
-    const seguro=()=>gen===generation.current&&actor.current?.erpRef===conta&&!opening.current&&!temEdicaoEmAndamento()&&!edicaoVisivelParaAtualizar()&&!arquivosPendentes()&&!d.itens().some(i=>!['confirmado','substituido','dispensado'].includes(i.estado));
+    const semEdicao=()=>gen===generation.current&&actor.current?.erpRef===conta&&!opening.current&&!temEdicaoEmAndamento()&&!edicaoVisivelParaAtualizar()&&filaPermiteAtualizar(d.itens(),comPendencias);
+    const seguro=()=>semEdicao()&&!arquivosPendentes();
     busy.current=true;
     try{
-      await d.esperar();conferirGeracao(gen);await d.atualizar();conferirGeracao(gen);if(!seguro())return false;
+      await d.esperar();conferirGeracao(gen);await d.atualizar();conferirGeracao(gen);
+      // PEND-05: com pendências, a própria fila gravada é a recuperação; sem cópia extra.
+      // Arquivo aguardando envio também é pendência gravada: basta a fila de arquivos
+      // guardada no aparelho ser exatamente a que está em memória.
+      if(comPendencias){if(!semEdicao())return false;await saveDraft();conferirGeracao(gen);await d.esperar();conferirGeracao(gen);const gravados=!arquivosPendentes()||await arquivosPendentesGravados();conferirGeracao(gen);return gravados&&semEdicao();}
+      if(!seguro())return false;
       const diarioPreservado=await d.exportar();conferirGeracao(gen);
-      return await prepararRecuperacaoAtualizacao({conta,storage,snapshot:()=>({protocolo:1,conta,dados:current.current,base:server.current,diario:diarioPreservado}),seguro,conferir:()=>conferirGeracao(gen),esperar:async()=>{await d.esperar();await saveDraft();}});
+      return await prepararRecuperacaoAtualizacao({conta,storage,automatica,snapshot:()=>({protocolo:1,conta,dados:current.current,base:server.current,diario:diarioPreservado}),seguro,conferir:()=>conferirGeracao(gen),esperar:async()=>{await d.esperar();await saveDraft();}});
     }catch{return false;}finally{if(gen===generation.current){busy.current=false;if(pending.current){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
   };
   const erroFila=pendencias.some(i=>i.estado==='persistencia_falhou')?'O navegador não conseguiu guardar uma alteração. Baixe uma cópia antes de sair.':'';

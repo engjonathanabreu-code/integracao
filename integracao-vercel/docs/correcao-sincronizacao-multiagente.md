@@ -30,7 +30,7 @@ sem autorização explícita. A migration/PR 97 não é tocada.
 | `validacao` | P0001 (exceto registro indisponível), 400/404/422, SQLSTATE 22*/23*, INTENCAO_SEM_OPERACOES | `bloqueado_validacao` (revisão), com mensagem de campo/regra quando conhecida. |
 | `permissao` | 403, 42501 | `bloqueado_validacao` (revisão), como hoje. |
 | `registro_indisponivel` | P0001 "Registro indisponível ou sem permissão" / registro apagado ou oculto | Novo: `bloqueado_validacao` com `erro.categoria='registro_indisponivel'`; UI oferece recriar ou descartar. |
-| `leitura` | LEITURA_DIVERGENTE | Mantém regras atuais de releitura limitada; a edição continua visível enquanto aguarda (ver C4). |
+| `leitura` | LEITURA_DIVERGENTE | Com recibo e as imagens de comparação (PEND-04): **nunca** `MAX_SAFE_INTEGER` e nunca revisão; só a leitura é repetida, com espera `1000·2^divergencias·(0,5–1)` até 30 min e depois a cada 6 h (`divergencias` conta só as leituras divergentes deste recibo, não `falhas`, que soma rede, sessão e versão desde a criação do item), antecipada por aviso do tempo real do mesmo grupo, foco e reconexão (piso de 5 min após a última comparação). A tela mostra "Gravado; conferindo". Sem recibo ou sem as imagens, mantém a releitura limitada anterior. A edição continua visível enquanto aguarda (ver C4). |
 | `armazenamento` | PERSISTENCIA_*, QuotaExceededError, InvalidStateError | Como hoje. |
 
 Migração de itens antigos (ao abrir a fila, idempotente): item não terminal com `proximaTentativa === MAX_SAFE_INTEGER`
@@ -113,9 +113,10 @@ Causas levantadas pelo diagnóstico agregado dos aparelhos e corrigidas nesta en
   da qual depende um pedido de dados que carrega o mesmo arquivo permanece na cadeia (sem espera circular).
 - **Arquivo sem gravação necessária / já presente no servidor:** encerram como `dispensado` com prova, em vez de
   revisão. "Manter minha versão" usa o ponteiro do servidor exibido na prévia.
-- **Regras por versão (`VERSAO_REGRAS_CONFIRMACAO`):** itens antigos com leitura divergente ganham uma nova
-  comparação por versão de regras (sem reenvio); conflitos detectados antes do envio ganham uma nova preparação
-  por versão; se persistirem, continuam em revisão.
+- **Regras por versão (`VERSAO_REGRAS_CONFIRMACAO`):** conflitos detectados antes do envio ganham uma nova
+  preparação por versão; se persistirem, continuam em revisão. Itens antigos com leitura divergente parados por
+  versão anterior são reabertos sem limite por versão (PEND-04, sem reenvio) e seguem a espera longa da
+  categoria `leitura` (C1).
 - **Adaptador `instante`:** o mesmo instante em formatos diferentes não é conflito (etapas de núcleo, horários de
   evento e conclusão de checklist).
 - **Corte local de notificações:** remoção nunca enviada conta como satisfeita na confirmação.
@@ -178,3 +179,135 @@ remove a restauração do pacote em outro aparelho.
   só recebe linhas novas (BD-M8), a conciliação por id entre histórico parcial e inteiro não apaga nem reenvia
   linhas. A leitura incremental por grupo (BD-M8) não muda. Base salva antes desta versão, sem
   `_historicoMetas`, continua tratada como inteira.
+
+## Adendo — Fase 0 das pendências, PEND-06 (30/11/2026)
+
+- **C5, agenda da próxima passagem:** ao fim de cada passagem o hook pergunta a `atrasoProximaPassagem`
+  (`src/agenda-passagem.js`) quando voltar, em vez de repetir a cada 3 s enquanto existisse item não bloqueado.
+  Só agenda o item que pode andar sozinho, no vencimento dele (`proximaTentativa` ou fim da reserva), com piso
+  de 3 s. Item que espera outro (`motivoEspera`) não agenda nada: é atendido pela passagem que muda o estado da
+  raiz (revisão, suporte, aviso de outra aba, foco, reconexão, sessão válida) ou pelo tick de 120 s. As
+  garantias 1 a 5 e o recuo de C1 não mudam. A espera vem de `motivoEspera`: quem mudar a regra em `reservar`
+  muda as duas juntas, senão um item liberado na fila fica sem agenda própria.
+- **Consequência conhecida:** a prova periódica de conflito "já está no servidor" (a cada 120 s) deixa de pegar
+  carona no relógio de 3 s quando há dependentes e passa a depender do tick de 120 s, como já acontecia com um
+  conflito sem dependentes.
+
+## Adendo — pendências de 30/11/2026, Fase 0: classificação de erros (PEND-07)
+
+Auditoria em `docs/auditoria-pendencias-20261130/` (`A-fila.md` seção 4 e achado 7; `B-validacao.md` L10, L11 e L13).
+Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`.
+
+- **C1 `validacao`, classe 23 pelo SQLSTATE:** `23503` e `23505` chegam do PostgREST com HTTP 409 e eram
+  classificados como `conflito` (revisão de três versões sem campo para escolher). A classe 23 inteira passa a
+  ser decidida pelo SQLSTATE antes do status: `bloqueado_validacao`, em revisão. `PT409` e 409 sem código
+  continuam `conflito`.
+- **C1 `versao` (categoria nova) — alteração da garantia 5, explícita:** coluna, função ou tabela ausente
+  (`42703`, `42P01`, `PGRST202`, `PGRST204`, `PGRST205`, e `42883` só quando o texto do servidor diz que uma
+  função não existe) é o cliente e o banco em versões diferentes, não uma recusa do pedido. `42883` de operador
+  ("operator does not exist", "could not identify an equality operator") depende do dado enviado e continua
+  sendo recusa (`validacao`, em revisão). Na falha de versão, mesmo com status recebido, o item **não** vai
+  para revisão: fica em
+  `pendente_local`, `resultado_desconhecido` ou `confirmado_aguardando_leitura` (conforme já tenha payload ou
+  recibo), com `erro.categoria='versao'`, `erro.versaoCliente` e nova tentativa (contada em `falhasVersao`, não em `falhas`) em 1, 2, 4, 8, 16 e depois a
+  cada 30 min. `retomarTransitorias` (foco, reconexão, sessão, tick) não encurta essa espera. Ao abrir a fila
+  em outra versão do aplicativo (`VERSAO_CLIENTE`), o item volta na hora; o que um cliente anterior deixou em
+  `bloqueado_validacao` por esses códigos é rearmado uma única vez. Garantias 1 a 4 não mudam: mesmo pedido,
+  consulta de `integracao_consultar_pedido` antes de qualquer reenvio, original preservado, e o pedido seguinte
+  da mesma unidade continua esperando. A pausa é do item (e de quem depende dele), não da fila inteira: toda
+  espera fica em `proximaTentativa`, visível para quem agenda as passagens.
+  **Saída da pausa:** o pedido sem recibo que recebe o mesmo código de versão por `LIMITE_PAUSA_VERSAO_MS`
+  (3 dias, contados em `versaoDesde`; falha de rede no meio não recomeça a contagem) volta para
+  `bloqueado_validacao` com `erro.versaoEsgotada` e a `rejeicaoConfirmada` que teria antes desta categoria: pode
+  ser refeito ou descartado pela prévia e deixa de segurar o registro para sempre. Não é reaberto no mesmo
+  build; outro build do aplicativo tenta mais uma vez (com a consulta do pedido antes) e, com a mesma falha,
+  volta direto à revisão. Gravação que já tem recibo não sai da pausa por esse limite.
+- **C1 `transitoria`, teto do tempo-limite do banco:** `57014` e `55P03` respondidos no envio, repetidos 5 vezes
+  ao longo de 10 min ou mais (mesmos contadores do 500 determinístico), marcam `erro.tempoLimiteRepetido`. O item
+  continua `resultado_desconhecido`, sem revisão, com uma tentativa por hora que `retomarTransitorias` não
+  adianta. A retomada pela tela (`retomar`) zera o teto. O 500 determinístico continua indo para revisão.
+- **Relato dos aparelhos:** códigos locais têm apelido de 5 caracteres (lista em
+  `src/diagnostico-sincronizacao.js`), `PGRSTnnn` vira `PGnnn`, o teto do tempo-limite é `TLREP` e o rascunho do
+  protocolo 1 importado como rejeitado (único `bloqueado_validacao` sem `erro`) é `LEGAD`, com orientação
+  própria. Nenhum estado nem motivo de espera novo: os validadores do banco não mudam por isso.
+
+  | Código no relato | Código guardado no item | O que é |
+  | --- | --- | --- |
+  | `SVINC` | `CLIENTE_SEM_VINCULO_CANONICO` | ficha sem vínculo confirmado com o cliente no servidor |
+  | `SEMOP` | `INTENCAO_SEM_OPERACOES` | a preparação não gerou nenhuma operação de gravação |
+  | `LOCSV` | `CADASTRO_LOCAL_SEM_VINCULO` | registro criado só no aparelho, sem identidade no banco |
+  | `MUNNE` | `MUNICIPIO_NAO_ENCONTRADO` | município da alteração não existe mais |
+  | `EDINV` | `EDICAO_LOCAL_INVALIDA` | edição que o ERP não aceita por esta via (conversas, mensagens) |
+  | `RECIN` / `RECIV` | `RECIBO_INCONCLUSIVO` / `RECIBO_INVALIDO` | consulta do recibo sem resposta útil / recibo que não cobre as operações |
+  | `CAMLI` / `CAMDP` | `CAMPO_COPIA_LEITURA_INCONCLUSIVA` / `CAMPO_COPIA_COM_DEPENDENTES` | cópia do pacote de Campo que não pôde ser encerrada |
+  | `REVNE` | `REVISAO_NECESSARIA` | o item mudou durante uma verificação |
+  | `CLIND` / `CARAL` | `CLIENTE_INDISPONIVEL` / `CARGA_ALTERADA` | leitura de cliente negada ou alterada no meio da carga |
+  | `STORD` / `STOUP` | `STORAGE_READ` / `STORAGE_UPLOAD` | leitura ou envio de arquivo recusado pelo armazenamento |
+  | `PGnnn` | `PGRSTnnn` | código do PostgREST (por exemplo `PG202`, função ausente) |
+  | `TLREP` | `57014` ou `55P03` com `tempoLimiteRepetido` | tempo-limite do banco repetido, no teto de uma tentativa por hora |
+  | `LEGAD` | (sem erro guardado) | rascunho do protocolo 1 importado como rejeitado |
+- **Módulo `notificacoes`:** continua relatado como `outros`. O SQL que o inclui no validador foi aplicado em
+  30/11/2026 (`supabase/migrations/20261130232806_diagnostico_modulo_notificacoes.sql`);
+  a lista do cliente muda numa versão seguinte do aplicativo.
+
+## Adendo — pendências de 30/11/2026, Fase 0
+
+- **Ordem e C5, item com recibo (PEND-02):** a gravação que já tem recibo (`confirmado_aguardando_leitura`) deixa de
+  segurar as seguintes da mesma unidade e as que dependem dela quando a própria releitura terminou como
+  `LEITURA_DIVERGENTE`, ou quando não lhe resta tentativa automática (parada por categoria que não é `transitoria`
+  nem `sessao`). A regra é `reciboLiberaSeguintes` (`src/estado-sincronizacao.js`), usada por `reservar`,
+  `motivoEspera`, pelo diagnóstico e pelo agrupamento da tela de Pendências. A seguinte é preparada com leitura
+  nova (junção por campo contra o servidor) e enviada com a própria comparação do valor anterior; as identidades
+  criadas pela anterior vêm do recibo dela. O item com recibo continua pendente, com o mesmo pedido, payload e
+  recibo, e segue com a própria releitura: nada é confirmado sem ela (garantia 3 inalterada).
+  Continua segurando: item sem recibo, em qualquer estado; e item com recibo cuja releitura ainda pode conferir
+  sozinha (primeira leitura em curso, inclusive em outra aba; falha de rede ou de sessão; recibo local ainda não
+  conferido no servidor). Motivo: se a seguinte gravasse o mesmo campo antes dessa leitura, ela nunca mais
+  conferiria e viraria pendência sem saída.
+  Limite conhecido: depois de liberada, uma seguinte que grave o mesmo campo (ou o mesmo arquivo) deixa a
+  releitura da anterior sem como conferir; ela só fecha por "Reconhecer valores atuais".
+- **Base de arquivo (PEND-02):** em `arquivosDaIntencao`, a gravação de arquivo com recibo tipado (o recibo traz a
+  linha canônica daquela transação) que ainda aguarda leitura entra na cadeia de gravações próprias, e o pedido com
+  recibo cujo escopo congelado exclui o arquivo não a rompe. Recibo antigo (só `aliases`) só vale depois da
+  releitura, como antes. A comparação do valor anterior no servidor continua recusando ponteiro gravado por outro.
+
+## Adendo — Fase 0 das pendências, frentes juntas (30/11/2026)
+
+Casos em `tests/fase0-integracao.test.js`.
+
+- **Espera longa e agenda (PEND-04 com PEND-06):** a conferência da leitura divergente com recibo não tem
+  tratamento próprio no fim da passagem. A agenda (`atrasoProximaPassagem`) marca uma única passagem para o
+  vencimento dela, seja 2 s ou 6 h; não existe mais relógio de 3 s para manter fora.
+- **Recibo e espera longa (PEND-02 com PEND-04):** `leituraDivergenteComRecibo` implica `reciboLiberaSeguintes`
+  (a categoria `leitura` só existe com o código `LEITURA_DIVERGENTE`), então o item "Gravado; conferindo" nunca
+  segura as seguintes. Se uma conferência posterior cair por rede ou sessão, o erro deixa de ser de leitura e o
+  item volta a segurar as seguintes até a próxima leitura (recuo de até 5 min); não pede ação de ninguém.
+  Na tela (`materializar`, contrato C4), a edição desse item continua sobreposta à leitura do servidor só até
+  uma gravação posterior do mesmo registro ser comprovada (confirmada, ou encerrada como já presente): daí em
+  diante vale a leitura do servidor para aquele registro. Sem isso, desfazer um campo depois de uma gravação que
+  segue conferindo trazia o valor antigo de volta à tela (servidor igual à base da edição pendente).
+- **Recibo local de lote vazio (PEND-03 com PEND-02 e PEND-04):** não entra na espera longa (o lote vazio fica
+  fora de `leituraDivergenteComRecibo`) e continua em revisão até ser encerrado pela consulta do pedido. As
+  seguintes da mesma unidade não esperam por esse encerramento.
+- **Rearme do status do CRM (PEND-01):** `VERSAO_REGRAS_STATUS_CRM` (`src/estado-sincronizacao.js`) é a versão
+  do rearme do pedido recusado por `integracao_crm_cards_status_check`: na abertura da fila, mesmo pedido, com a
+  consulta do recibo antes. A ordem de publicação não importa: se o servidor recusar de novo com a mesma regra
+  (o SQL do espelho tolerante ainda não entrou), `registrarFalha` devolve o rearme, o pedido volta à revisão e a
+  abertura seguinte da fila tenta mais uma vez (no máximo um reenvio por abertura, sem laço). Qualquer outra
+  recusa gasta o rearme, e o pedido só volta a ser tentado sozinho se a constante subir. O mesmo rearme alcança
+  as outras duas recusas do espelho, que chegam sem nome de regra e são reconhecidas pelo payload que muda o
+  status de uma ficha existente: `23502` (status vazio) e `P0001` (quem edita a ficha sem acesso ao CRM). A
+  recusa `23502` do status do cartão devolve o rearme como a `23514`. A `P0001` "Status comercial exige
+  permissão no CRM…" só devolve durante `JANELA_REARME_P0001_MS` (7 dias) a contar do primeiro rearme, porque o
+  espelho tolerante continua respondendo assim a quem tem CRM mas não pode editar o cartão.
+- **Versão do aplicativo (PEND-05 com PEND-07):** `VERSAO_CLIENTE` é o identificador de cada build. A pausa por
+  falha de versão guarda esse valor e retoma ao abrir a fila em outro build. Item em pausa, em conferência,
+  rearmado ou aguardando encerramento é pendência: com qualquer um deles o aparelho não recarrega sozinho, só
+  mostra o aviso com "Atualizar agora". O botão aceita o que já está gravado no aparelho,
+  inclusive arquivo aguardando envio (foto ou pacote do Campo sem rede, arquivo em conflito): o ponto seguro
+  só exige que a fila de arquivos guardada (`integracao-fila-arquivos-<conta>`) seja exatamente a que está em
+  memória (`arquivosPendentesGravados`). A recarga automática continua exigindo fila encerrada e nenhum arquivo
+  pendente. A versão publicada só vale, para o aviso e para a recarga, quando duas leituras seguidas de
+  `/version.json` trazem a mesma: o service worker instalado antes desta publicação responde esse arquivo com a
+  cópia da checagem anterior até todas as abas fecharem, e uma leitura isolada fazia o aparelho recarregar
+  sozinho sem haver versão nova. O custo é um tique (120 s) a mais para perceber a publicação.

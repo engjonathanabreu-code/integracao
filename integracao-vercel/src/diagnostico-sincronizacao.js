@@ -1,18 +1,32 @@
-import {terminal} from './estado-sincronizacao.js';
+import {terminal,reciboLiberaSeguintes} from './estado-sincronizacao.js';
 import {restricaoPermitida} from './diagnostico-validacao.js';
 import {escopoArquivosDaIntencao} from './arquivos-intencoes.js';
+import {legadoRecusadoSemErro} from './estado-sincronizacao.js';
 const estados=new Set(['persistencia_falhou','legado_revisao','pendente_local','resultado_desconhecido','confirmado_aguardando_leitura','bloqueado_conflito','bloqueado_validacao','falha_transitoria']);
+// PEND-07: 'notificacoes' is still reported as 'outros'. The server validator
+// accepts it since supabase/migrations/20261130232806_diagnostico_modulo_notificacoes.sql
+// (applied 2026-11-30); a later client build may add it to this list.
 const modulos=new Set(['processos','municipios','remessas','nucleos','metas','planos','ordensServico','eventos','usuarios','arquivos','auditoria','config','crmCards','crmAtendimentos','crmTarefas','conversas','mensagens','pontoBatidas','pontoSolicitacoes','marketingGrupos']);
 const codigos=new Set(['SESSAO_EXPIRADA','SESSAO_AUSENTE','TRANSPORTE','LEITURA_DIVERGENTE','ARQUIVO_LOCAL_AUSENTE','RESPONSAVEL_INDISPONIVEL','IDENTIDADE_OUTRA_META','PERSISTENCIA_INDISPONIVEL','PERSISTENCIA_ABORTADA','FILA_BLOQUEADA']);
 // Fixed five-character code accepted by the existing server validator. Do
 // not transmit the original message, row identifier, or any business data.
-const codigoPublico=bruto=>bruto==='CLIENTE_SEM_VINCULO_CANONICO'?'SVINC':
+// PEND-07: each local code has its own alias (it used to be reported as the
+// shared OUTRO), and PostgREST codes keep their number (PGRST202 -> PG202). No
+// alias starts like an SQLSTATE class, so it cannot be mistaken for one.
+const APELIDOS=Object.freeze({CLIENTE_SEM_VINCULO_CANONICO:'SVINC',INTENCAO_SEM_OPERACOES:'SEMOP',CADASTRO_LOCAL_SEM_VINCULO:'LOCSV',
+ MUNICIPIO_NAO_ENCONTRADO:'MUNNE',EDICAO_LOCAL_INVALIDA:'EDINV',RECIBO_INCONCLUSIVO:'RECIN',RECIBO_INVALIDO:'RECIV',
+ CAMPO_COPIA_LEITURA_INCONCLUSIVA:'CAMLI',CAMPO_COPIA_COM_DEPENDENTES:'CAMDP',REVISAO_NECESSARIA:'REVNE',
+ CLIENTE_INDISPONIVEL:'CLIND',CARGA_ALTERADA:'CARAL',STORAGE_READ:'STORD',STORAGE_UPLOAD:'STOUP',LEGADO_RECUSADO:'LEGAD',TEMPO_LIMITE_REPETIDO:'TLREP'});
+// An old draft imported as rejected has no stored error: it is not SEM_ERRO.
+// A database timeout past its ceiling is reported apart from an isolated 57014.
+const codigoBruto=i=>i.erro?.tempoLimiteRepetido?'TEMPO_LIMITE_REPETIDO':String(i.erro?.codigo||(legadoRecusadoSemErro(i)?'LEGADO_RECUSADO':'SEM_ERRO'));
+const codigoPublico=bruto=>Object.hasOwn(APELIDOS,bruto)?APELIDOS[bruto]:/^PGRST\d{3}$/.test(bruto)?'PG'+bruto.slice(5):
  bruto==='SEM_ERRO'||codigos.has(bruto)||/^[0-9A-Z]{5}$/.test(bruto)?bruto:'OUTRO';
 export function resumoDiagnostico(itens){
  const grupos=new Map();
  for(const i of itens.filter(i=>!terminal(i))){
   const estado=estados.has(i.estado)?i.estado:'legado_revisao',modulo=modulos.has(i.original?.modulo)?i.original.modulo:'outros';
-  const bruto=String(i.erro?.codigo||'SEM_ERRO'),codigo=codigoPublico(bruto);
+  const bruto=codigoBruto(i),codigo=codigoPublico(bruto);
   const chave=JSON.stringify([estado,modulo,codigo]),grupo=grupos.get(chave)||{estado,modulo,codigo,quantidade:0};grupo.quantidade++;grupos.set(chave,grupo);
  }
  return [...grupos.values()];
@@ -61,11 +75,11 @@ function esperaOperacao(i,itens,agora){
  if(i.proximaTentativa===Number.MAX_SAFE_INTEGER)return {motivo:'retomada_manual'};
  if(i.proximaTentativa>agora)return {motivo:'intervalo_de_tentativa'};
  if(i.leaseAte>agora)return {motivo:'reserva_ativa'};
- const anterior=itens.find(a=>a.ordem<i.ordem&&a.original?.unidade===i.original?.unidade&&!terminal(a));
+ const anterior=itens.find(a=>a.ordem<i.ordem&&a.original?.unidade===i.original?.unidade&&!terminal(a)&&!reciboLiberaSeguintes(a));
  if(anterior)return {motivo:'pedido_anterior',pedido:identificador(anterior.id)};
  const resolver=id=>{let d=itens.find(x=>x.id===id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=itens.find(x=>x.id===d.substituidaPor);}return d;};
  const dependencias=escopoArquivosDaIntencao(i,itens)?.dependencias||i.dependencias||i.original?.dependencias||[];
- const bloqueios=dependencias.map(id=>({id:identificador(id),item:resolver(id)})).filter(d=>!d.item||!['confirmado','dispensado'].includes(d.item.estado));
+ const bloqueios=dependencias.map(id=>({id:identificador(id),item:resolver(id)})).filter(d=>!d.item||!['confirmado','dispensado'].includes(d.item.estado)&&!reciboLiberaSeguintes(d.item));
  return bloqueios.length?{motivo:'dependencia',pedidos:bloqueios.map(d=>({id:d.id,estado:d.item?(estados.has(d.item.estado)||terminal(d.item)?d.item.estado:'desconhecido'):'ausente'}))}:{motivo:'pronto_para_verificacao'};
 }
 // Only enumerated local guards are reported. No DOM values, tokens, account
@@ -78,7 +92,7 @@ export function motivoEsperaLocal({diarioPronto=true,abrindo=false,basePronta=tr
 }
 export function diagnosticoOperacao(i,agora=Date.now(),itens=null,contexto=null){
  const fase=fases.has(i.fase)?i.fase:fases.has(i.erro?.fase)?i.erro.fase:null;
- const bruto=String(i.erro?.codigo||'SEM_ERRO');
+ const bruto=codigoBruto(i);
  const codigo=codigoPublico(bruto);
  const situacao=i.recibo?(i.lidoEm?'leitura_confirmada':i.erro?.codigo==='LEITURA_DIVERGENTE'?'gravado_leitura_divergente':'gravado_leitura_pendente')
   :i.enviadoEm?(i.erro?.rejeicaoConfirmada?'recusado':'resultado_incerto'):i.estado?.startsWith('bloqueado')?'recusado':'nao_enviado';

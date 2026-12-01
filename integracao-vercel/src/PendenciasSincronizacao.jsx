@@ -3,6 +3,7 @@ import {diagnosticoOperacao} from './diagnostico-sincronizacao.js';
 import {useState} from 'react';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import {orientacaoPendencia,revisaoDeRecusa,classificarFalha,falhaPreparacaoSemEnvio,requerRevisaoFila} from './estado-sincronizacao.js';
+import {leituraDivergenteComRecibo} from './estado-sincronizacao.js';
 // motivoEspera (C5) may live in either module; until it exists the local
 // dependency walk below keeps the grouping by root cause.
 import * as estadoSync from './estado-sincronizacao.js';
@@ -12,12 +13,13 @@ import {temConexao} from './conexao-rede.js';
 import {temSessao} from './dados-compartilhados.js';
 const estados={persistencia_falhou:'Ainda não guardada — exporte antes de sair',legado_revisao:'Original preservado para revisão',pendente_local:'Guardada no aparelho',resultado_desconhecido:'Resultado desconhecido',confirmado_aguardando_leitura:'Confirmada; aguardando leitura',bloqueado_conflito:'Valores diferentes — revisar',bloqueado_validacao:'Campos ou vínculos — revisar',falha_transitoria:'Aguardando nova tentativa'};
 const motivos={RESPONSAVEL_INDISPONIVEL:'O responsável escolhido não está ativo no cadastro atual.',IDENTIDADE_OUTRA_META:'Um item pertence a outra meta. Preserve o histórico.',23503:'Uma referência está indisponível.',ARQUIVO_LOCAL_AUSENTE:'O arquivo original não está disponível neste aparelho.'};
-const rotulo=i=>{if(falhaPreparacaoSemEnvio(i))return 'Falhou antes de enviar';const categoria=i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;return categoria==='sessao'?'Sessão expirada — autenticar novamente':categoria==='permissao'?'Permissão insuficiente — solicitar revisão':estados[i.estado]||i.estado;};
+// PEND-04: gravada no servidor (há recibo); só a leitura continua sendo conferida.
+const rotulo=i=>{if(leituraDivergenteComRecibo(i))return 'Gravado; conferindo';if(falhaPreparacaoSemEnvio(i))return 'Falhou antes de enviar';if(i.erro?.tempoLimiteRepetido)return 'Banco demorando — nova tentativa em cerca de 1 hora';const categoria=i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;return categoria==='sessao'?'Sessão expirada — autenticar novamente':categoria==='permissao'?'Permissão insuficiente — solicitar revisão':categoria==='versao'&&!i.estado.startsWith('bloqueado')?'Aguardando atualização do sistema':estados[i.estado]||i.estado;};
 const categoriaDe=i=>i.erro?.categoria||classificarFalha({status:i.erro?.status,code:i.erro?.codigo}).categoria;
 const ativa=i=>!!i&&!['confirmado','substituido','dispensado'].includes(i.estado);
 // Transient failures keep retrying on their own; from 8 failures on they are
 // shown as late, never as something the user must review.
-const atrasada=i=>!!i.erro&&(i.falhas||0)>=8&&categoriaDe(i)==='transitoria'&&!requerRevisaoFila(i);
+const atrasada=i=>!!i.erro&&(i.falhas||0)>=8&&categoriaDe(i)==='transitoria'&&!requerRevisaoFila(i)&&!i.erro.tempoLimiteRepetido;
 const registroIndisponivel=i=>categoriaDe(i)==='registro_indisponivel';
 function tituloPendencia(i){
  const e=(i?.original?.intencao?.edicoes||[]).find(e=>e.colecao!=='auditoria'),v=[e?.depois?.valor,e?.antes?.valor].find(x=>x&&typeof x==='object')||{};
@@ -29,7 +31,8 @@ function causaRaiz(i,itens){
  const porId=new Map(itens.map(x=>[x.id,x])),deps=x=>x?.dependencias||x?.original?.dependencias||[],vistos=new Set([i.id]);
  let atual=i;
  for(;;){
-  const dep=deps(atual).map(id=>porId.get(id)).find(d=>ativa(d)&&!vistos.has(d.id));
+  // PEND-02: a prerequisite that already has a receipt and no longer holds later items is not a cause.
+  const dep=deps(atual).map(id=>porId.get(id)).find(d=>ativa(d)&&!estadoSync.reciboLiberaSeguintes(d)&&!vistos.has(d.id));
   if(!dep)break;vistos.add(dep.id);atual=dep;
  }
  if(atual!==i)return atual;
