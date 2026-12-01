@@ -8,6 +8,12 @@
 // Fila real com IndexedDB em memória e relógio simulado; somente dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 import {processarIntencao} from '../src/fila-intencoes.js';
 import {motivoEspera,terminal} from '../src/estado-sincronizacao.js';
 import {atrasoProximaPassagem} from '../src/agenda-passagem.js';
@@ -341,6 +347,36 @@ test('PEND-10: regra pura — de quem um item pode passar à frente',()=>{
  const torto={id:'t',estado:'pendente_local',dependencias:['a'],original:{modulo:'metas',dependencias:['a'],intencao:{edicoes:[]}}};
  assert.equal(pode([A,torto,{id:'u',estado:'pendente_local',dependencias:['t'],original:{modulo:'metas'}}],{id:'u',estado:'pendente_local',dependencias:['t'],original:{modulo:'metas'}},torto),false);
  assert.equal(criarLiberacao(null,1000).retidoPor(C),undefined);
+});
+
+test('PEND-10 na tela: a alteração liberada sai da lista de quem aguarda a recusa',async()=>{
+ const {fila,ler}=novaFila(),s=servidor();
+ const {a,b,c}=await cadeia(fila);
+ s.recusar.add(a.id);
+ await passo(fila,s);
+ // A tela recebe só os itens não encerrados, e o relógio dela é o real.
+ const pendencias=(await fila.listar(CONTA)).filter(i=>!terminal(i));
+ const dir=await mkdtemp(join(tmpdir(),'integracao-pend10-'));
+ try{
+  const arquivo=join(dir,'ui.cjs');
+  await build({stdin:{contents:`import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';
+    import Pendencias from './src/PendenciasSincronizacao.jsx';
+    export const render=sync=>renderToStaticMarkup(<Pendencias sync={sync}/>);`,
+    resolveDir:fileURLToPath(new URL('../',import.meta.url)),sourcefile:'ui.jsx',loader:'jsx'},jsx:'automatic',bundle:true,platform:'node',format:'cjs',outfile:arquivo,logLevel:'silent'});
+  const {render}=createRequire(import.meta.url)(arquivo);
+  const html=render({pendencias});
+  assert.match(html,/Pendências de sincronização \(3\)/);
+  assert.equal(html.match(/aguardando processos/g)?.length,1,'só B aparece aguardando a recusa');
+  assert.match(html,/1 alteração seguinte aguarda este item\. Revise só este item para liberar a seguinte; ela continua guardada neste aparelho\./);
+  assert.equal(html.match(/>Revisar esta alteração</g)?.length,2,'a recusa e a alteração liberada têm ação própria; quem espera, não');
+  // Mesma cadeia com A em resultado desconhecido: as duas aparecem aguardando A.
+  const incerta=pendencias.map(i=>i.id===a.id?{...i,estado:'resultado_desconhecido',proximaTentativa:Date.now()+60000,erro:{status:null,codigo:'TRANSPORTE',categoria:'transitoria',rejeicaoConfirmada:false,fase:'envio'}}:i);
+  const html2=render({pendencias:incerta});
+  assert.equal(html2.match(/aguardando processos/g)?.length,2);
+  assert.match(html2,/2 alterações seguintes aguardam este item e serão enviadas automaticamente depois dele\./);
+ }finally{await rm(dir,{recursive:true,force:true});}
+ assert.equal(ler(b.id).estado,'pendente_local');assert.equal(ler(c.id).estado,'pendente_local');
+ await fila.fechar();
 });
 
 // Diário real (junção por campo, codificação das operações e conferência da
