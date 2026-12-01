@@ -98,8 +98,12 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const snapshot=structuredClone(arquivos),dados=structuredClone(db);
   const trabalho=capturas.catch(()=>{}).then(async()=>{
    await corrente.catch(()=>{});conferir();await atualizar();
+   // PEND-09: an entry archived by a composition no longer answers for its files;
+   // the new request does. A version the new request left out of its scope (an
+   // attachment removed by the correction) gets its own file-only entry here.
+   const responsaveis=items.filter(i=>i.decisao?.tipo!=='composta_em_pedido_novo');
    for(const [id,arquivo] of Object.entries(snapshot)){
-    const existe=[...items.map(i=>arquivosDaIntencao(i,items)),...[...volateis.values()].map(p=>p.intencao.arquivos)].some(a=>a?.[id]?.version&&a[id].version===arquivo.version);
+    const existe=[...responsaveis.map(i=>arquivosDaIntencao(i,items)),...[...volateis.values()].map(p=>p.intencao.arquivos)].some(a=>a?.[id]?.version&&a[id].version===arquivo.version);
     if(!existe)await adicionar(dados,dados,{[id]:arquivo});
    }
   });capturas=trabalho;return trabalho;
@@ -254,14 +258,16 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  // lookup, asked here, answers its explicit JSON null. Each request is asked
  // once per opened journal while it stays as it is (marcaDoPedido): a receipt,
  // a refused lookup or a malformed answer leaves everything untouched; only a
- // missing answer (network/session) is asked again, at most every 2 minutes.
+ // missing answer (network/session) is asked again, at most once a minute (the
+ // next 120 s tick, focus or reconnection finds the pause already over).
  // The composed entries become terminal, so the same composition cannot repeat.
  // Read-only on the server, and a failure here never fails the pass.
- const pedidosSemGravacao=new Map();let composicaoApos=0;
+ const ESPERA_CONSULTA_COMPOSICAO_MS=60000,pedidosSemGravacao=new Map();let composicaoApos=0;
  async function comporRecusas(validar,verificar){
   if(typeof fila.compor!=='function'||Date.now()<composicaoApos)return;
-  let total=0;
-  for(const plano of composicoesPendentes(items,Date.now())){
+  let total=0,planos=[];
+  try{planos=composicoesPendentes(items,Date.now());}catch{/* an unreadable entry never fails the pass */}
+  for(const plano of planos){
    conferir();if(typeof estadoSessao==='function'&&!['valida','renovando'].includes(estadoSessao()))break;
    const ausencias={};
    try{
@@ -279,7 +285,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     conferir();
    }catch(e){
     if(e.code==='SESSAO_ALTERADA')throw e;
-    if(['transitoria','sessao'].includes(classificarFalha(e).categoria)){composicaoApos=Date.now()+120000;break;}
+    if(['transitoria','sessao'].includes(classificarFalha(e).categoria)){composicaoApos=Date.now()+ESPERA_CONSULTA_COMPOSICAO_MS;break;}
    }
   }
   if(total){await atualizar();sinalizar();}

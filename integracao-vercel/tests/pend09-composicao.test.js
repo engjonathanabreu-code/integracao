@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 import {processarIntencao,checksumIntencao} from '../src/fila-intencoes.js';
 import {terminal,motivoEspera} from '../src/estado-sincronizacao.js';
-import {registroUnico,provaParaCompor,comporEdicoes,planoComposicao,composicoesPendentes} from '../src/composicao-intencoes.js';
+import {registroUnico,provaParaCompor,comporEdicoes,planoComposicao,composicoesPendentes,pedidoDaAuditoria} from '../src/composicao-intencoes.js';
 import {marcaDoPedido,provaParaDescartar} from '../src/saidas-pendencias.js';
 import {novaFila,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
 import {carregarFilaFicticia,CONTAS} from './apoio-fila-ficticia.js';
@@ -159,6 +159,12 @@ test('regras puras: as edições são aplicadas em ordem, pela junção por camp
  // As linhas de auditoria de todas as gravações seguem juntas (a confirmação de cada formulário é por elas).
  const aud=id=>({colecao:'auditoria',id,antes:{existe:false},depois:{existe:true,valor:{id}}});
  assert.deepEqual(comporEdicoes([[A,aud('a1')],[B,aud('a2')]]).map(e=>e.id),[M,'a1','a2']);
+ // Por isso a mesma linha fica no pedido arquivado e no pedido novo: quem responde por ela é o que está vivo
+ // (a espera do formulário pergunta a ele se a gravação exige revisão); encerrados todos, o mais novo.
+ const item=(id,estado,linhas)=>({id,estado,original:{intencao:{edicoes:linhas.map(aud)}}});
+ const fila=[item('A','substituido',['a1']),item('B','substituido',['a2']),item('C','bloqueado_validacao',['a1','a2']),item('D','pendente_local',['a3'])];
+ assert.deepEqual(['a1','a2','a3','a9'].map(id=>pedidoDaAuditoria(fila,id)?.id??null),['C','C','D',null]);
+ assert.equal(pedidoDaAuditoria([fila[0],{...fila[2],estado:'confirmado'}],'a1').id,'C');
 });
 
 test('enfileirar: a edição seguinte de um registro nunca enviado vira um pedido novo, e as duas ficam arquivadas apontando para ele',async()=>{
@@ -335,14 +341,14 @@ test('consulta do pedido: sem o null explícito nada é arquivado, nada é compo
  const intactos=async motivo=>{
   assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).substituidaPor,a.ler(B.id).estado,(await a.itens()).length,a.chamadas.envios],['bloqueado_validacao',undefined,'pendente_local',2,[A.id]],motivo);
  };
- // Sem rede: a consulta não responde. Volta a perguntar só depois de 2 minutos.
+ // Sem rede: a consulta não responde. Volta a perguntar só depois de 1 minuto.
  a.ganchos.semRede=true;
  await a.diario.executar();await a.diario.executar();
  await intactos('sem resposta');
  a.ganchos.semRede=false;
- t.mock.timers.tick(119_000);
+ t.mock.timers.tick(59_000);
  await a.diario.executar();
- assert.deepEqual(a.chamadas.consultas,[],'dentro dos 2 minutos não pergunta de novo');
+ assert.deepEqual(a.chamadas.consultas,[],'dentro do minuto não pergunta de novo');
  // Resposta que não é o null explícito (transporte devolveu vazio): não prova nada, e não é perguntada de novo nesta abertura.
  a.ganchos.consultar=()=>undefined;
  t.mock.timers.tick(1_000);
@@ -416,6 +422,21 @@ test('com anexo removido: o arquivo que só a gravação recusada acrescentava n
  assert.deepEqual([a.atual(M),a.arquivosNoServidor,nova.escopoArquivos.ids],[{id:M,status:'certo',fotos:[]},{},[]]);
  // Os bytes que a recusada tentou gravar continuam no original arquivado.
  assert.equal(a.ler(A.id).original.intencao.arquivos[F].value,'bytes-da-foto');
+ // A remoção continua na fila de arquivos do aparelho, e os pedidos arquivados pela composição não respondem mais por ela:
+ // na passagem seguinte o diário cria o pedido só-de-arquivo que a encerra (sem isso ela ficaria pendente para sempre).
+ const antes=(await a.itens()).length;
+ await a.diario.adicionarArquivos(a.servidor,{[F]:{key:F,value:null,version:'v2',expected:null}});
+ const itens=await a.itens(),soArquivo=itens.at(-1);
+ assert.deepEqual([itens.length,soArquivo.original.unidade,soArquivo.original.intencao.arquivos[F].version,soArquivo.estado,soArquivo.dependencias],[antes+1,'arquivo:'+F,'v2','pendente_local',[]]);
+ await a.diario.adicionarArquivos(a.servidor,{[F]:{key:F,value:null,version:'v2',expected:null}});
+ assert.equal((await a.itens()).length,antes+1,'uma vez só');
+ // Já o arquivo que o pedido composto leva (teste anterior) não ganha pedido próprio.
+ const b=ambiente({registros:[{id:M,status:'ok',fotos:[]}]}),v1={[F]:{key:F,value:'bytes',version:'v1',expected:null}};
+ await b.alterar({status:'invalido'});await b.diario.executar();
+ await b.alterar({status:'certo',fotos:[F]},M,v1);await b.diario.executar();
+ const total=(await b.itens()).length;
+ await b.diario.adicionarArquivos(b.servidor,v1);
+ assert.equal((await b.itens()).length,total);
 });
 
 test('sem recusa no caminho, pedido com arquivo não é composto no enfileiramento (os bytes não são guardados mais uma vez)',async()=>{

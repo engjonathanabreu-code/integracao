@@ -152,3 +152,12 @@ export function composicoesPendentes(itens,agora){
  return lista.filter(i=>i?.estado&&!terminal(i)&&!i.estado.startsWith('bloqueado')&&recusados.has(registroUnico(i)))
   .map(i=>planoComposicao(lista,i.id,agora)).filter(p=>p?.comRecusa);
 }
+
+// A linha de auditoria de uma gravação composta está no pedido arquivado e no
+// pedido novo (a mesma coisa acontece na substituição feita pela revisão).
+// Quem responde por ela é o pedido que ainda está vivo; encerrados todos, o
+// mais novo.
+export function pedidoDaAuditoria(itens,id){
+ const com=(Array.isArray(itens)?itens:[]).filter(i=>(i?.original?.intencao?.edicoes||[]).some(e=>e?.colecao==='auditoria'&&e.id===id));
+ return com.find(i=>!terminal(i))||com.at(-1)||null;
+}
