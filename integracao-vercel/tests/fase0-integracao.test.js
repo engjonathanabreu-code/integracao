@@ -5,6 +5,14 @@
 //     pausa do PEND-07 e o rearme do PEND-01;
 // (c) PEND-07 (retomada quando a versão muda) com o identificador real do PEND-05;
 // (d) a recarga automática do PEND-05 diante dos estados novos das outras frentes.
+//
+// Fase 1, onda 1 (01/12/2026), no fim do arquivo:
+// (e) PEND-10 (dependente liberado) com PEND-12 (saídas da fila): o descarte da
+//     raiz recusada, de quem foi ultrapassado e de quem passou à frente;
+// (f) PEND-11 (nova versão das regras de junção) com PEND-12 (base do item
+//     descartado): as duas reavaliações do conflito antigo não se somam;
+// (g) a fila fictícia de referência (formato do commit f0ef086) no código das
+//     quatro frentes juntas: saídas por item, sete dias sem laço e sem reenvio.
 // Fila real com IndexedDB em memória e relógio simulado; somente dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +20,10 @@ import {readFile} from 'node:fs/promises';
 import {processarIntencao} from '../src/fila-intencoes.js';
 import {atrasoProximaPassagem,PISO_PASSAGEM_MS} from '../src/agenda-passagem.js';
 import {classificarFalha,requerRevisaoFila,leituraDivergenteComRecibo,reciboLiberaSeguintes,motivoEspera,terminal,pausaDeVersao,
- podeRetomarFalhaVersao,ESPERA_RELEITURA_LONGA_MS,VERSAO_REGRAS_STATUS_CRM} from '../src/estado-sincronizacao.js';
+ podeRetomarFalhaVersao,ESPERA_RELEITURA_LONGA_MS,VERSAO_REGRAS_STATUS_CRM,VERSAO_REGRAS_CONFIRMACAO,conflitoPreEnvio} from '../src/estado-sincronizacao.js';
+import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
+import {provaParaDescartar,provaParaArquivarComCopia,DIAS_ARQUIVAR_COM_COPIA} from '../src/saidas-pendencias.js';
+import {carregarFilaFicticia,CONTAS} from './apoio-fila-ficticia.js';
 import {VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 import {reciboSemGravacao} from '../src/recibo-operacoes.js';
 import {decidirAtualizacao,criarVerificadorAtualizacao} from '../src/atualizacao-aplicativo.js';
@@ -308,4 +319,193 @@ test('(d) PEND-05 diante das outras frentes: pausa por versão, conferência, re
  assert.equal(ler(vazio.id).estado,'dispensado');
  assert.equal(await verificador.passo(),'recarregar');assert.equal(recargas,1);
  await fila.fechar();
+});
+
+// ───────────────────────── Fase 1, onda 1 ─────────────────────────
+const DIA=24*HORA,M1=uuid(1),M2=uuid(2);
+// Diário real sobre um servidor fictício de metas, como em pend12-saidas-fila.test.js:
+// recusa o status "invalido" com a regra do banco (23514), compara o registro inteiro
+// no envio (PT409) e guarda o recibo por pedido. `semResposta`: o pedido não chega;
+// `respostaPerdida`: o servidor grava e a resposta se perde; `semConsulta`: a
+// consulta do pedido fica sem resposta.
+function ambienteMetas(){
+ const f=novaFila(),servidor={metas:[{id:M1,status:'ok',nome:'Ana',obs:''},{id:M2,status:'ok',nome:'Bia',obs:''}]};
+ const chamadas={leituras:0,envios:[],consultas:[]},ganchos={semResposta:new Set(),respostaPerdida:new Set(),semConsulta:new Set(),recibos:new Map()};
+ const atual=id=>servidor.metas.find(r=>r.id===id),semRedeAgora=()=>new TypeError('Failed to fetch');
+ const diario=criarDiarioCompartilhado({conta:CONTA,fila:f.fila,ativo:()=>true,atualizou:()=>{},
+  carregar:async()=>{chamadas.leituras++;return {db:structuredClone(servidor),bindings:[],base:{}};},
+  preparar:async(state,depois)=>({sent:{},identicos:{},operacoes:(depois.metas||[]).flatMap(r=>{
+   const antes=(state.db.metas||[]).find(x=>x.id===r.id);
+   return antes&&JSON.stringify(antes)!==JSON.stringify(r)?[{table:'metas',key:{id:r.id},expected:antes,changes:r}]:[];
+  })}),
+  enviar:async(payload,pedido)=>{
+   chamadas.envios.push(pedido);
+   if(ganchos.semResposta.has(pedido))throw semRedeAgora();
+   for(const op of payload){
+    if(String(op.changes.status).startsWith('invalido'))throw erroCom('new row violates check constraint "metas_status_check"',{status:400,code:'23514'});
+    if(JSON.stringify(atual(op.key.id))!==JSON.stringify(op.expected))throw erroCom('Registro alterado por outra pessoa.',{status:409,code:'PT409'});
+   }
+   for(const op of payload)Object.assign(atual(op.key.id),op.changes);
+   const recibo={aliases:{}};ganchos.recibos.set(pedido,recibo);
+   if(ganchos.respostaPerdida.delete(pedido))throw semRedeAgora();
+   return recibo;
+  },
+  consultarRecibo:async item=>{chamadas.consultas.push(item.pedido);if(ganchos.semConsulta.has(item.pedido))throw semRedeAgora();return ganchos.recibos.get(item.pedido)??null;},
+  confirmar:async()=>{}});
+ // Como a tela: a base da edição é o que está materializado (servidor + pendências). Uma gravação pode tocar vários registros.
+ const alterar=async(...mudancas)=>{
+  await diario.atualizar();
+  const antes=diario.materializar(servidor),depois=structuredClone(antes);
+  for(const [id,mudanca] of mudancas)Object.assign(depois.metas.find(m=>m.id===id),mudanca);
+  return diario.adicionar(antes,depois);
+ };
+ const tela=async()=>{await diario.atualizar();return diario.materializar(servidor).metas;};
+ return {...f,diario,servidor,chamadas,ganchos,atual,alterar,tela,itens:()=>f.fila.listar(CONTA)};
+}
+// A cadeia do PEND-10 pela tela: A muda o status de M1 (o servidor decide); B, numa
+// gravação só, muda o nome de M1 e o de M2; C muda só a observação de M2.
+async function cadeiaMetas(a,statusDeA='invalido'){
+ const A=await a.alterar([M1,{status:statusDeA}]);
+ await a.diario.executar();
+ const B=await a.alterar([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
+ assert.deepEqual([a.ler(B.id).dependencias,a.ler(C.id).dependencias],[[A.id],[B.id]],'B nasce atrás de A (M1) e C atrás de B (M2)');
+ return {A,B,C};
+}
+// A ordem dos registros materializados não importa aqui.
+const porId=lista=>[...lista].sort((x,y)=>x.id.localeCompare(y.id));
+const guardado=(depois,antes)=>{for(const campo of ['original','checksum','pedido','ordem','payload','preparado','criadoEm'])assert.deepEqual(depois[campo],antes[campo],campo);};
+
+test('(e) PEND-10 e 12: a raiz recusada é descartada pela saída nova; quem passou à frente não é refeito, quem esperava anda e o valor recusado não volta',async()=>{
+ const a=ambienteMetas();
+ try{
+  const {A,B,C}=await cadeiaMetas(a);
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).erro.rejeicaoConfirmada,!!a.ler(A.id).recibo],['bloqueado_validacao',true,false]);
+  // PEND-10: C não toca o registro recusado nem cruza campo com B em M2: passa à frente. B espera A.
+  await a.diario.executar();
+  assert.deepEqual([a.ler(C.id).estado,a.ler(C.id).ultrapassados,a.ler(B.id).estado,a.ler(B.id).payload??null],['confirmado',[B.id],'pendente_local',null]);
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id]);
+  assert.deepEqual(a.atual(M2),{id:M2,status:'ok',nome:'Bia',obs:'ligar'});
+  let itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(B.id),itens,a.relogio.agora)?.itemId,A.id);
+  assert.equal(atrasoProximaPassagem(itens,a.relogio.agora),null,'só resta quem espera a revisão da recusa: nenhuma passagem agendada');
+  // PEND-12: descarte da recusa sem a prévia aberta. O pedido chegou a sair do aparelho: só o null da consulta encerra.
+  const antesA=a.ler(A.id),antesB=a.ler(B.id),antesC=a.ler(C.id);
+  a.relogio.agora+=5000;
+  await a.diario.descartar(A.id);
+  const dA=a.ler(A.id);
+  assert.deepEqual([dA.estado,dA.decisao],['dispensado',{tipo:'manter_remoto',em:a.relogio.agora,saida:'descarte',prova:'consulta_pedido_ausente',estadoAnterior:'bloqueado_validacao'}]);
+  guardado(dA,antesA);assert.deepEqual(dA.erro,antesA.erro);
+  assert.deepEqual(a.chamadas.consultas,[A.id],'uma consulta, do pedido descartado');
+  assert.deepEqual([a.ler(B.id),a.ler(C.id)],[antesB,antesC],'o descarte da raiz não regrava quem esperava nem quem passou à frente');
+  // Na tela: o valor recusado saiu; a edição de B continua; a de C é a do servidor.
+  assert.deepEqual(porId(await a.tela()),[{id:M1,status:'ok',nome:'Ana Maria',obs:''},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]);
+  // Quem esperava pela raiz anda, com leitura nova: grava só os próprios campos, sobre o que C já gravou.
+  itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(B.id),itens,a.relogio.agora),null);
+  assert.ok(atrasoProximaPassagem(itens,a.relogio.agora)!==null,'a agenda marca passagem para B');
+  await a.diario.executar();
+  const b=a.ler(B.id);
+  assert.equal(b.estado,'confirmado');
+  assert.deepEqual(b.payload.map(op=>[op.key.id,op.expected,op.changes]).sort((x,y)=>x[0].localeCompare(y[0])),[
+   [M1,{id:M1,status:'ok',nome:'Ana',obs:''},{id:M1,status:'ok',nome:'Ana Maria',obs:''}],
+   [M2,{id:M2,status:'ok',nome:'Bia',obs:'ligar'},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]],'a base de B tinha o status recusado; o pedido não o leva');
+  assert.deepEqual(a.servidor.metas,[{id:M1,status:'ok',nome:'Ana Maria',obs:''},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]);
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id,B.id],'cada pedido saiu uma vez; o recusado não foi reenviado e C não foi refeita');
+  guardado(a.ler(C.id),antesC);assert.equal(b.checksum,antesB.checksum);assert.deepEqual(b.original,antesB.original);
+  itens=await a.itens();
+  assert.deepEqual(itens.map(i=>i.estado),['dispensado','confirmado','confirmado']);
+  assert.equal(atrasoProximaPassagem(itens,a.relogio.agora),null);
+  assert.deepEqual((await a.fila.exportar(CONTA)).intencoes.find(i=>i.id===A.id).original,antesA.original,'o original do pedido descartado continua exportável');
+ }finally{a.diario.fechar();}
+});
+
+test('(e) PEND-10 e 12: com o resultado de quem passou à frente desconhecido, ele não aceita descarte nem arquivamento; o ultrapassado espera por ele mesmo depois do descarte da raiz',async()=>{
+ const a=ambienteMetas();
+ try{
+  const {A,B,C}=await cadeiaMetas(a);
+  // C passa à frente, o servidor grava e a resposta se perde.
+  a.ganchos.respostaPerdida.add(C.id);
+  await a.diario.executar();
+  const c=a.ler(C.id);
+  assert.deepEqual([c.estado,c.ultrapassados,Array.isArray(c.payload),!!c.recibo],['resultado_desconhecido',[B.id],true,false]);
+  assert.deepEqual(a.atual(M2).obs,'ligar','o servidor gravou; o aparelho não sabe');
+  // PEND-12 negado: resultado desconhecido não tem descarte, e "Arquivar com cópia" só depois do prazo.
+  let copias=0;const baixarCopia=async()=>{copias++;return true;};
+  assert.deepEqual([provaParaDescartar(c,a.relogio.agora),provaParaArquivarComCopia(c,a.relogio.agora)],[null,null]);
+  await assert.rejects(a.diario.descartar(C.id),{code:'REVISAO_NECESSARIA'});
+  await assert.rejects(a.diario.arquivarComCopia(C.id,{baixarCopia}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual([a.ler(C.id),copias,a.chamadas.consultas],[c,0,[]],'nada mudou, nada foi baixado, nada foi consultado');
+  // A raiz é descartada pela saída nova. B deixa de esperar A, mas não grava M2 ao lado do pedido em curso de C.
+  await a.diario.descartar(A.id);
+  assert.equal(a.ler(A.id).estado,'dispensado');
+  let itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(B.id),itens,a.relogio.agora)?.itemId,C.id,'B espera o resultado de C');
+  await a.diario.executar();
+  assert.deepEqual([a.ler(B.id).estado,a.ler(B.id).enviadoEm??null,a.chamadas.envios],['pendente_local',null,[A.id,C.id]]);
+  // B, que nunca saiu do aparelho, continua com a saída própria (sem rede); aqui o usuário não a usa.
+  assert.equal(provaParaDescartar(a.ler(B.id),a.relogio.agora),'nunca_enviado');
+  // Passado o prazo, "Arquivar com cópia" de C baixa a cópia, consulta o pedido e é negado: o servidor tem o recibo.
+  a.relogio.agora+=DIAS_ARQUIVAR_COM_COPIA*DIA;
+  const antesC=a.ler(C.id);
+  assert.equal(provaParaArquivarComCopia(antesC,a.relogio.agora),'consulta_pedido');
+  await assert.rejects(a.diario.arquivarComCopia(C.id,{baixarCopia}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual([a.ler(C.id),copias,a.chamadas.consultas],[antesC,1,[A.id,C.id]],'o que o servidor gravou não é arquivado como "nada foi gravado"');
+  // A fila resolve sozinha: consulta o recibo de C (sem reenviar) e só então B sai, sobre o que C gravou.
+  await a.diario.executar();
+  assert.deepEqual([a.ler(C.id).estado,a.ler(B.id).estado],['confirmado','confirmado']);
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id,B.id],'C não foi reenviada; B saiu depois dela');
+  assert.deepEqual(a.servidor.metas,[{id:M1,status:'ok',nome:'Ana Maria',obs:''},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]);
+ }finally{a.diario.fechar();}
+});
+
+test('(e) PEND-10 e 12: raiz com resultado desconhecido — ninguém anda e ela não aceita descarte; descartado o elo do meio, o último segue sem trazer o valor descartado; depois do prazo, só o null da consulta arquiva a raiz',async()=>{
+ const a=ambienteMetas();
+ try{
+  // A sai do aparelho e fica sem resposta (o servidor não gravou); a consulta do pedido também não responde.
+  const A=await a.alterar([M1,{status:'novo'}]);
+  a.ganchos.semResposta.add(A.id);a.ganchos.semConsulta.add(A.id);
+  await a.diario.executar();
+  const B=await a.alterar([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
+  assert.equal(a.ler(A.id).estado,'resultado_desconhecido');
+  a.relogio.agora=a.ler(A.id).proximaTentativa+1;
+  await a.diario.executar();
+  // PEND-10: com a raiz em resultado desconhecido, C não passa à frente de B.
+  let itens=await a.itens();
+  assert.deepEqual([a.ler(A.id).estado,a.ler(B.id).estado,a.ler(C.id).estado,a.ler(C.id).ultrapassados],['resultado_desconhecido','pendente_local','pendente_local',undefined]);
+  assert.deepEqual([motivoEspera(a.ler(B.id),itens,a.relogio.agora)?.itemId,motivoEspera(a.ler(C.id),itens,a.relogio.agora)?.causaRaiz.itemId],[A.id,A.id]);
+  assert.deepEqual(a.chamadas.envios,[A.id],'sem a resposta da consulta, o pedido não é reenviado');
+  // PEND-12 negado para a raiz: nem descarte, nem arquivamento antes do prazo.
+  let copias=0;const baixarCopia=async()=>{copias++;return true;};
+  const antesA=a.ler(A.id);
+  await assert.rejects(a.diario.descartar(A.id),{code:'REVISAO_NECESSARIA'});
+  await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual([a.ler(A.id),copias],[antesA,0]);
+  // O usuário descarta B (nunca saiu do aparelho: sem rede). C só estava ligada à raiz por B.
+  const consultas=a.chamadas.consultas.length,leituras=a.chamadas.leituras;
+  await a.diario.descartar(B.id);
+  assert.deepEqual([a.ler(B.id).estado,a.ler(B.id).decisao.prova,a.chamadas.consultas.length,a.chamadas.leituras],['dispensado','nunca_enviado',consultas,leituras]);
+  itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(C.id),itens,a.relogio.agora),null,'C não divide nada com a raiz');
+  await a.diario.executar();
+  assert.equal(a.ler(C.id).estado,'confirmado');
+  assert.deepEqual(a.atual(M2),{id:M2,status:'ok',nome:'Bia',obs:'ligar'},'a base de C tinha o nome que B escreveu; o pedido não o leva');
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ok',nome:'Ana',obs:''});
+  // A raiz continua em resultado desconhecido. Passado o prazo, com a consulta ainda sem resposta, nada é arquivado.
+  a.relogio.agora+=DIAS_ARQUIVAR_COM_COPIA*DIA;
+  const parada=a.ler(A.id);
+  assert.equal(parada.estado,'resultado_desconhecido');
+  await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia}),{code:'RECIBO_INCONCLUSIVO'});
+  assert.deepEqual([a.ler(A.id),copias],[parada,1]);
+  // Quando a consulta responde null explícito, a raiz é arquivada com a cópia e nunca mais é enviada.
+  a.ganchos.semConsulta.clear();
+  await a.diario.arquivarComCopia(A.id,{baixarCopia});
+  const arquivada=a.ler(A.id);
+  assert.deepEqual([arquivada.estado,arquivada.decisao],['dispensado',{tipo:'manter_remoto',em:a.relogio.agora,saida:'arquivar_com_copia',prova:'consulta_pedido_ausente',estadoAnterior:'resultado_desconhecido',copiaBaixada:true,diasLimite:DIAS_ARQUIVAR_COM_COPIA}]);
+  guardado(arquivada,parada);
+  a.ganchos.semResposta.clear();
+  for(let n=0;n<3;n++){a.relogio.agora+=DIA;await a.diario.executar();}
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id]);
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ok',nome:'Ana',obs:''});
+  assert.equal(atrasoProximaPassagem(await a.itens(),a.relogio.agora),null);
+ }finally{a.diario.fechar();}
 });
