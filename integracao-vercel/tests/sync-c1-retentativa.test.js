@@ -6,6 +6,7 @@ import {processarIntencao} from '../src/fila-intencoes.js';
 import {requerRevisaoFila,revisaoDeRecusa,classificarFalha} from '../src/estado-sincronizacao.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 import {CONTA,uuid,novaFila,enfileirarMeta,erroCom} from './apoio-sync-fila.js';
+import {VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 
 const MAX=Number.MAX_SAFE_INTEGER;
 const semRede=()=>{throw new Error('callback de rede não esperado neste teste');};
@@ -95,7 +96,8 @@ test('C1: migração — item antigo transitório com MAX e sem recusa comprovad
  editar(antigo.id,i=>{Object.assign(i,{estado:'resultado_desconhecido',fase:'envio',payload,preparado:{antes:{},depois:{}},enviadoEm:relogio.agora-1000,
   tentativas:5,tentativasTotais:5,falhas:5,proximaTentativa:MAX,erro:{status:503,codigo:'TRANSPORTE',categoria:'transitoria',rejeicaoConfirmada:false,fase:'envio'}});});
  editar(recusado.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload:[{table:'metas',key:{id:uuid(21)},changes:{titulo:'x'}}],preparado:{antes:{},depois:{}},enviadoEm:relogio.agora-1000,
-  tentativas:1,tentativasTotais:1,falhas:1,proximaTentativa:MAX,erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}});});
+  // PEND-09: recusa vista por este build; o reenvio por versão só vem com outro build.
+  tentativas:1,tentativasTotais:1,falhas:1,proximaTentativa:MAX,erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'},reenvioVersao:{versao:VERSAO_CLIENTE}});});
  const recusadoAntes=ler(recusado.id);
  await fila.fechar();
  const reaberta=abrir();

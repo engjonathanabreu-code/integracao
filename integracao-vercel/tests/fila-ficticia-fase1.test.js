@@ -125,6 +125,14 @@ const MUDANCAS_AO_ABRIR={
   decisao:{tipo:'versao_de_arquivo_superada',em:agora,por:id('campo-parado-v7'),estadoAnterior:i.estado}})])),
  // A sobrevivente deixa de esperar as versões que superou.
  'campo-parado-v7':i=>({...i,dependencias:[]}),
+ // Fase 1, PEND-09: recusa comprovada no envio, sem recibo, ganha uma nova tentativa do mesmo pedido por
+ // build novo (até 5), com a consulta do recibo antes. Na fila gravada nenhum item tem o marcador: foram
+ // recusados pelo código de antes, ou seja, por outro build. Mesmo pedido, mesma carga; o marcador guarda
+ // o build e a contagem. recusa-anexo e recusa-evento não: a correção que espera atrás delas
+ // (corr-anexo, dep-evento) é composta com elas na passagem. recusa-crm fica com o PEND-01; conflitos
+ // (PT409) com a junção automática; a recusa local de vínculo e a não comprovada não saem desta regra.
+ ...Object.fromEntries(['recusa-varios','recusa-notificacao','recusa-permissao','recusa-indisponivel'].map(n=>[n,(i,agora)=>({...i,estado:'resultado_desconhecido',
+  reenvioVersao:{versao:VERSAO_CLIENTE,reenvios:1,em:agora},proximaTentativa:agora,atualizadoEm:agora})])),
 };
 
 test('abrir a fila fictícia com o código da branch: nada some e nada muda de estado sem motivo',async()=>{
@@ -186,11 +194,12 @@ test('uma passagem sem rede sobre a fila fictícia não envia, não encerra e n�
  const depois=f.fotografia().intencoes;
  assert.deepEqual(chamadas.enviar,[],'sem a consulta do pedido responder, nenhum pedido que já saiu do aparelho é reenviado; os demais nem chegam ao envio');
  // Quem já saiu do aparelho passa pela consulta do pedido; quem nunca saiu, pela preparação.
- assert.deepEqual(chamadas.consultarRecibo.sort(),['desconhecido-rede','foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','pausa-versao','recusa-crm','reserva-abandonada','resposta-perdida','sessao-401']);
- // Fase 1: entram na preparação o conflito reavaliado pela versão de regras (PEND-11) e dep-c, que passou à
- // frente de dep-b (PEND-10). dep-b e dep-d continuam esperando: a raiz recusada e dep-c, nessa ordem.
- assert.deepEqual(chamadas.preparar.sort(),['campo-parado-v7','comercial-v1','conflito-preparacao-meta','dep-c','meta-comentario','pendente-ficha','pendente-meta-nova','pendente-config','pendente-remessa','preparacao-sem-rede'].sort());
- assert.deepEqual(f.ler('dep-c').ultrapassados,[f.id('dep-b')],'fica gravado em dep-c de quem ela passou à frente');
+ assert.deepEqual(chamadas.consultarRecibo.sort(),['desconhecido-rede','foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','pausa-versao','recusa-crm','recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401']);
+ // Fase 1: entra na preparação o conflito reavaliado pela versão de regras (PEND-11). dep-c não: a raiz
+ // recusa-varios foi rearmada pelo reenvio por versão (PEND-09) e, enquanto o resultado dela é desconhecido,
+ // ninguém passa à frente (PEND-10). Recusada de novo, dep-c volta a andar (fase0-integracao, (g)).
+ assert.deepEqual(chamadas.preparar.sort(),['campo-parado-v7','comercial-v1','conflito-preparacao-meta','meta-comentario','pendente-ficha','pendente-meta-nova','pendente-config','pendente-remessa','preparacao-sem-rede'].sort());
+ assert.equal(f.ler('dep-c').ultrapassados,undefined);
  assert.deepEqual(chamadas.reler,[]);
  assert.deepEqual(depois.map(imutaveis),antes.map(imutaveis));
  for(const [n,i] of depois.entries()){

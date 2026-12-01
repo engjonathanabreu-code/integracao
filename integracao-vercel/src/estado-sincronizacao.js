@@ -230,6 +230,35 @@ export function marcarStatusCrmRearmado(i,agora){
  if(Number.isFinite(agora)&&!Number.isFinite(i.statusCrmRearmadoEm))i.statusCrmRearmadoEm=agora;
  return i;
 }
+// PEND-09 (reenvio por versão): the model above for any refusal proven by the
+// server on the send, without a receipt. A new build of the app may come with
+// the server-side fix that makes the same request valid, so each new build
+// gives it one new attempt: same id and payload, receipt lookup first
+// (estadoRetomado: resultado_desconhecido). Durable marker `reenvioVersao`
+// {versao, reenvios, em}: `versao` is the build that last refused or resent it
+// (registrarFalha writes it on every proven validation refusal), so the same
+// build never resends it; `reenvios` counts these attempts up to
+// LIMITE_REENVIOS_VERSAO, then only the review. Not reached here: what the two
+// rules above resend (version pause, CRM status mirror), a conflict (PT409 is
+// merged by PEND-11), a request never sent, a legacy draft or a client record
+// in its own link repair. Composition (PEND-09, fila) is preferred over this:
+// fila-intencoes checks it with the whole queue.
+export const LIMITE_REENVIOS_VERSAO=5;
+export const reenviosPorVersao=i=>Number.isSafeInteger(i?.reenvioVersao?.reenvios)&&i.reenvioVersao.reenvios>0?i.reenvioVersao.reenvios:0;
+export function podeReenviarPorVersao(i,versaoAtual,agora){
+ const e=i?.erro,o=i?.original;
+ return typeof versaoAtual==='string'&&!!versaoAtual&&i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&
+  revisaoDeRecusa(i)&&e?.rejeicaoConfirmada===true&&(e.fase??i.fase)==='envio'&&Number.isFinite(i.enviadoEm)&&
+  Array.isArray(i.payload)&&i.payload.length>0&&!!o&&!o.legado&&
+  !['conflito','versao','sessao'].includes(e.categoria)&&e.codigo!=='PT409'&&!e.versaoEsgotada&&!CODIGOS_VERSAO_SISTEMA.includes(e.codigo)&&
+  e.codigo!=='CLIENTE_SEM_VINCULO_CANONICO'&&!i.vinculoCanonicoReavaliado&&!i.vinculoFixadoReavaliado&&
+  i.reenvioVersao?.versao!==versaoAtual&&reenviosPorVersao(i)<LIMITE_REENVIOS_VERSAO&&
+  !podeRearmarStatusCrm(i,agora)&&!podeRetomarFalhaVersao(i,versaoAtual,agora);
+}
+export function marcarReenvioVersao(i,versaoAtual,agora){
+ i.estado=estadoRetomado(i);i.reenvioVersao={versao:versaoAtual,reenvios:reenviosPorVersao(i)+1,em:agora};
+ i.proximaTentativa=agora;i.atualizadoEm=agora;return i;
+}
 // The live error (its text is never stored) is the status mirror refusing a
 // record save: the card's check named by the server, the card's NOT NULL status
 // or, inside the window above, the mirror's own permission message. Only a

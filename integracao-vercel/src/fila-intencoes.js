@@ -19,6 +19,8 @@ import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimit
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 import {planoComposicao} from './composicao-intencoes.js';
+import {podeReenviarPorVersao,marcarReenvioVersao} from './estado-sincronizacao.js';
+import {composicoesPendentes} from './composicao-intencoes.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -45,7 +47,7 @@ export const recusadoComReciboConsultavel=(i,agora)=>i?.estado==='bloqueado_vali
  Array.isArray(i.payload)&&i.payload.length>0&&
  (!i.reconciliacaoVerificadaEm||agora-i.reconciliacaoVerificadaEm>=120000);
 
-export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integracao-intencoes-v2',agora=()=>Date.now(),aleatorio=Math.random}={}){
+export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integracao-intencoes-v2',agora=()=>Date.now(),aleatorio=Math.random,versaoCliente=VERSAO_CLIENTE}={}){
  let conexao,migradas=new Set();
  const abrir=()=>{
   if(!indexedDB)throw erro('O armazenamento persistente não está disponível. Exporte as alterações antes de sair.','PERSISTENCIA_INDISPONIVEL');
@@ -83,7 +85,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // A failed migration never blocks reading; the next operation retries it.
   await transacao('readwrite',async s=>{
    const tempo=agora(),todas=await requisicao(s.intencoes.index('conta').getAll(conta));
-   let bases=null;
+   let bases=null,compostos=null;
    for(const i of todas){
     // One new preparation for a never-sent file request parked as "no
     // operations": it can now be closed with proof, or it parks again.
@@ -119,8 +121,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // PEND-07: a version failure (missing column/function) resumes by itself
     // when this client's version changes; one parked for review by an older
     // client is reopened once. Same request, with the receipt lookup first.
-    if(podeRetomarFalhaVersao(i,VERSAO_CLIENTE,tempo)){
-     marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
+    if(podeRetomarFalhaVersao(i,versaoCliente,tempo)){
+     marcarRetomadaVersao(i,versaoCliente,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
     // PEND-01: a record refused only by the CRM status mirror (23514, 23502 or
@@ -130,6 +132,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // next opening tries once more; any other refusal stays in review.
     if(podeRearmarStatusCrm(i,tempo)){
      marcarStatusCrmRearmado(i,tempo);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-09: any other refusal proven on the send gets one new attempt of the
+    // same request per new build of the app, up to 5, receipt lookup first.
+    // Not when a newer edit of the same record is waiting to be composed with
+    // it: the composition sends the correction instead of the refused value.
+    if(podeReenviarPorVersao(i,versaoCliente,tempo)&&!(compostos=compostos||new Set(composicoesPendentes(todas,tempo).flatMap(p=>p.membros.map(m=>m.id)))).has(i.id)){
+     marcarReenvioVersao(i,versaoCliente,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
     if(i.proximaTentativa!==Number.MAX_SAFE_INTEGER||!retomavelTransitoria(i,tempo))continue;
@@ -422,10 +432,10 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    // have been (redo or discard). Another client version reopens it once.
    if(!atual.recibo&&agora()-atual.versaoDesde>=LIMITE_PAUSA_VERSAO_MS){
     atual.estado='bloqueado_validacao';atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
-    atual.erro={...falha,categoria:'validacao',rejeicaoConfirmada:['preparacao','envio'].includes(fase)&&[400,403,404,409,422].includes(status),fase,versaoCliente:VERSAO_CLIENTE,versaoEsgotada:true};
+    atual.erro={...falha,categoria:'validacao',rejeicaoConfirmada:['preparacao','envio'].includes(fase)&&[400,403,404,409,422].includes(status),fase,versaoCliente,versaoEsgotada:true};
     soltar(atual);return;}
    atual.estado=atual.recibo?'confirmado_aguardando_leitura':atual.payload?'resultado_desconhecido':'pendente_local';
-   atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
+   atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente};
    // Same reason: the pause follows the failures of this run, not `falhas`.
    atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhasVersao);
    soltar(atual);return;}
@@ -440,6 +450,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // lookup leaves the result unknown, so the lookup is repeated before any resend.
   else atual.estado=status===429&&fase==='envio'?'falha_transitoria':'resultado_desconhecido';
   atual.fase=fase;atual.erro={...falha,rejeicaoConfirmada,fase};
+  // PEND-09: the build that saw this refusal; only another build resends it.
+  if(atual.estado==='bloqueado_validacao'&&rejeicaoConfirmada)atual.reenvioVersao={...atual.reenvioVersao,versao:versaoCliente};
   // A conflict found with the current rules is not prepared again by the
   // once-per-version repair; only conflicts recorded by older rules are.
   if(atual.estado==='bloqueado_conflito'&&fase==='preparacao')atual.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;
