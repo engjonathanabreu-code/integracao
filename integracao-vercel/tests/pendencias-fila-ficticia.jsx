@@ -11,6 +11,7 @@ import UI_GUIDE_CSS from '../src/ui-guide.css?raw';
 import PendenciasSincronizacao from '../src/PendenciasSincronizacao.jsx';
 import {abrirFilaIntencoes} from '../src/fila-intencoes.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
+import {criarSaidasLista} from '../src/saidas-lista-pendencias.js';
 import dados from './fixtures/fila-ficticia-fase1.json';
 
 const q=new URLSearchParams(location.search),conta=q.get('conta')||'conta-fixture';
@@ -49,13 +50,15 @@ function Harness({ambiente}){
  useEffect(()=>{ambiente.ligar(itens=>setPendencias(ativas(itens)));},[]);
  const registrar=(tipo,id=null)=>{chamadas.push({tipo,id});};
  const baixarCopia=async()=>{registrar('copia');return true;};
+ const saidas=criarSaidasLista({diario:()=>diario,baixarCopia});
  const saida=fn=>async(...a)=>{setErro('');try{const r=await fn(...a);setPendencias(ativas(diario.itens()));return r??true;}catch(e){setErro(e.message);return false;}};
  const sync={pendencias,todasIntencoes:()=>diario.itens(),erroGlobal:erro,previaPendencia:null,fecharPrevia:()=>{},
   abrirPendencia:async id=>registrar('revisar',id),flush:async()=>registrar('enviar'),reopen:async()=>{registrar('copia');return true;},
-  descartarPendencia:saida(async id=>{registrar('descartar',id);await diario.descartar(id);}),
-  arquivarPendencia:saida(async id=>{registrar('arquivar',id);await diario.arquivarComCopia(id,{baixarCopia});}),
+  // As saídas da lista são as do aplicativo (saidas-lista-pendencias.js); só a cópia é registrada.
+  descartarPendencia:saida(async id=>{registrar('descartar',id);await saidas.descartar(id);}),
+  arquivarPendencia:saida(async id=>{registrar('arquivar',id);await saidas.arquivar(id);}),
   dispensarAvisoLegado:saida(async id=>{registrar('dispensar_legado',id);await diario.dispensarLegado(id,{baixarCopia});}),
-  descartarEmLote:async ids=>{const r={descartadas:[],mantidas:[]};registrar('lote');await baixarCopia();for(const id of ids){try{await diario.descartar(id);r.descartadas.push(id);}catch{r.mantidas.push(id);}}setPendencias(ativas(diario.itens()));return r;}};
+  descartarEmLote:async ids=>{registrar('lote');let r={descartadas:[],mantidas:[]};try{r=await saidas.descartarEmLote(ids);}catch(e){setErro(e.message);}setPendencias(ativas(diario.itens()));return r;}};
  window.harness={pronto:true,conta,agora,chamadas,pendencias:()=>pendencias.map(i=>({id:i.id,estado:i.estado})),
   estado:async id=>(await fila.listar(conta)).find(i=>i.id===id)?.estado||null,pedidoDe:id=>diario.itens().find(i=>i.id===id)?.pedido||null,erro:()=>erro};
  return <div data-ui-guide className="rb"><style>{CSS}{UI_GUIDE_CSS}</style>

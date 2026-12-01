@@ -53,6 +53,7 @@ import {extrairIntencao} from '../src/intencoes-edicao.js';
 import {correcaoPelaTela} from '../src/correcao-pendencia.js';
 import {acoesPendencia,gruposRecusasIguais,auditoriasSemEnvio} from '../src/acoes-pendencias.js';
 import {criarConfirmacoesMutacoes} from '../src/confirmacao-mutacoes.js';
+import {criarSaidasLista} from '../src/saidas-lista-pendencias.js';
 
 const MAX=Number.MAX_SAFE_INTEGER,MIN=60000,HORA=3600000;
 const sessao={conta:CONTA,dono:'consumidor-teste',sessaoAtual:()=>true,travas:null};
@@ -1206,8 +1207,10 @@ test('(n) PEND-10 completo e 12: grupo atômico (ficha e núcleo) recusado não 
   assert.equal(correcaoPelaTela(a.ler(grupo.id),a.relogio.agora),null);
   const lotes=gruposRecusasIguais(ativos(itens),{agora:a.relogio.agora,itens});
   assert.deepEqual(lotes.map(g=>[g.modulo,g.codigo,[...g.ids].sort()]),[['metas','23514',[pM1.id,pM2.id].sort()]]);
-  // descartarEmLote do hook: a cópia antes, depois cada descarte com a sua prova.
-  for(const id of lotes[0].ids)await a.diario.descartar(id);
+  // descartarEmLote do hook (saidas-lista-pendencias.js): a cópia antes, depois cada descarte com a sua prova.
+  const copias=[];
+  const r=await criarSaidasLista({diario:()=>a.diario,baixarCopia:async()=>{copias.push(ativos(await a.itens()).length);return true;}}).descartarEmLote(lotes[0].ids);
+  assert.deepEqual([copias,r.descartadas.sort(),r.mantidas],[[ativos(itens).length],[pM1.id,pM2.id].sort(),[]],'uma cópia, antes de qualquer descarte');
   await a.diario.executar();
   assert.deepEqual([pM1,pM2,pAv].map(i=>[a.ler(i.id).estado,a.ler(i.id).decisao?.tipo]),[['dispensado','manter_remoto'],['dispensado','manter_remoto'],['dispensado','aviso_sem_cadastro_gravado']]);
   assert.equal(a.ler(avisoGrupo.id).estado,'pendente_local','o aviso do grupo ainda espera o grupo');

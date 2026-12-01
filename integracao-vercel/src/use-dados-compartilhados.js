@@ -36,6 +36,7 @@ import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtua
 import * as sessaoCompartilhada from './dados-compartilhados.js';
 import {pedidoDaAuditoria} from './composicao-intencoes.js';
 import {registrosDaConfirmacao} from './divisao-intencoes.js';
+import {criarSaidasLista} from './saidas-lista-pendencias.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
 import {lerHistoricoMetas,substituirEscopo} from './dados-compartilhados.js';
 import {juntarHistoricoMetas,metasDasEdicoes,historicoMetaNaBase,registrarHistoricoMetas} from './historico-metas.js';
@@ -771,22 +772,21 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const abrirPendencia=async id=>{const gen=generation.current;try{const previa=await diario.current.previa(id);conferirGeracao(gen);setPreviaPendencia(previa);}catch(e){if(gen===generation.current)setError(e.message);}};
   const resolverPendencia=async(escolhas,opcoes)=>{const gen=generation.current;try{await diario.current.resolver(previaPendencia.id,escolhas,opcoes);conferirGeracao(gen);setPreviaPendencia(null);await flush();}catch(e){if(gen===generation.current)setError(e.message);}};
   const reconhecerPendencia=async()=>{const gen=generation.current;try{const d=diario.current;await d.reconhecerLeitura(previaPendencia.id);conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();await flush();}catch(e){if(gen===generation.current)setError(e.message);}};
-  // PEND-12: a string id comes from the list, which always discards with the queue's proof (daLista); none, from the preview's button.
-  const descartarPendencia=async(id)=>{const gen=generation.current;try{const d=diario.current;await (typeof id==='string'?d.descartar(id,{daLista:true}):d.descartar(previaPendencia.id));conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
+  // PEND-12: a string id comes from the list (proof of the queue, saidas-lista-pendencias.js); none, from the preview's button.
+  const descartarPendencia=async(id)=>{const gen=generation.current;try{const d=diario.current;await (typeof id==='string'?saidasLista(gen).descartar(id):d.descartar(previaPendencia.id));conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
   // PEND-12 (tela): the exits of the list (rules in saidas-pendencias.js; the
   // journal decides again and asks for the proof). The copy is the complete
   // recovery copy (reopen), downloaded before anything is closed.
   const aposSaida=async gen=>{const d=diario.current;conferirGeracao(gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();};
-  const arquivarPendencia=async id=>{const gen=generation.current;try{await diario.current.arquivarComCopia(id,{baixarCopia:()=>reopen()});if(previaPendencia?.id===id)setPreviaPendencia(null);await aposSaida(gen);return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
+  const saidasLista=gen=>criarSaidasLista({diario:()=>diario.current,baixarCopia:()=>reopen(),interrompida:()=>gen!==generation.current});
+  const arquivarPendencia=async id=>{const gen=generation.current;try{await saidasLista(gen).arquivar(id);if(previaPendencia?.id===id)setPreviaPendencia(null);await aposSaida(gen);return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
   const dispensarAvisoLegado=async id=>{const gen=generation.current;try{await diario.current.dispensarLegado(id,{baixarCopia:()=>reopen()});conferirGeracao(gen);if(previaPendencia?.id===id)setPreviaPendencia(null);return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
   // Same refusal, same cause: one copy first, then each discard with its own
   // proof. One that cannot be discarded stays as it was and is counted apart.
   const descartarEmLote=async ids=>{
-    const gen=generation.current,resultado={descartadas:[],mantidas:[]};
+    const gen=generation.current;let resultado={descartadas:[],mantidas:[]};
     try{
-      if(await reopen()!==true)throw Error('A cópia não foi baixada. Nada foi descartado.');
-      conferirGeracao(gen);const d=diario.current;
-      for(const id of ids){try{await d.descartar(id,{daLista:true});resultado.descartadas.push(id);}catch(e){if(e.code==='SESSAO_ALTERADA'||gen!==generation.current)throw e;resultado.mantidas.push(id);}}
+      resultado=await saidasLista(gen).descartarEmLote(ids);
       setPreviaPendencia(p=>p&&resultado.descartadas.includes(p.id)?null:p);
       await aposSaida(gen);
     }catch(e){if(gen===generation.current)setError(e.message);}
