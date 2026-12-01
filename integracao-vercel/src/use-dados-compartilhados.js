@@ -33,6 +33,7 @@ import {atrasoProximaPassagem} from './agenda-passagem.js';
 import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
 import * as sessaoCompartilhada from './dados-compartilhados.js';
+import {pedidoDaAuditoria} from './composicao-intencoes.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
 import {lerHistoricoMetas,substituirEscopo} from './dados-compartilhados.js';
 import {juntarHistoricoMetas,metasDasEdicoes,historicoMetaNaBase,registrarHistoricoMetas} from './historico-metas.js';
@@ -60,7 +61,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const confirmacoes=useRef(null),gravacoesLocais=useRef(0),ultimaGravacaoLocal=useRef(null),[avisoSessao,setAvisoSessao]=useState('');
   // A timed-out confirmation is reported as background work only while its
   // queued intention does not require review.
-  const exigeRevisao=id=>{const item=(diario.current?.itens()||[]).find(i=>(i.original?.intencao?.edicoes||[]).some(e=>e.colecao==='auditoria'&&e.id===id));return !!item&&requerRevisaoFila(item);};
+  // PEND-09: after a composition the audit line is also in the archived entries; the live request answers.
+  const exigeRevisao=id=>{const item=pedidoDaAuditoria(diario.current?.itens()||[],id);return !!item&&requerRevisaoFila(item);};
   if(!confirmacoes.current)confirmacoes.current=criarConfirmacoesMutacoes({exigeRevisao});
   const rejeitarConfirmacoes=(mensagem,codigo,causa)=>confirmacoes.current.falhar(erroConfirmacao(mensagem,codigo,causa));
   const municipioAtivo=useRef(null),desatualizados=useRef(new Set());

@@ -398,3 +398,25 @@ Regra de cada frente: adendo do PEND-10 acima (junto do PEND-06), `docs/pend11-e
   enviado", ao contrário do que a frente 4 relatou. Depois de encerrado, a cópia de recuperação deixa de reunir
   esses bytes (`recuperarAnexosMetas` pula item encerrado). Fica para a revisão decidir se esse item entra na
   regra de "leva arquivo".
+
+## Adendo — Fase 1 das pendências, PEND-09 (fila): composição (01/12/2026)
+
+Regra completa em `docs/auditoria-pendencias-20261130/fase1-pend09-composicao.md`; código em
+`src/composicao-intencoes.js`; casos em `tests/pend09-composicao.test.js`.
+
+- **Garantia 5 — alteração de contrato, explícita:** a recusa comprovada continua em revisão enquanto não houver
+  edição mais nova do mesmo registro. Havendo, a edição mais nova é composta com as anteriores do mesmo registro
+  que o servidor nunca aceitou (nunca saíram do aparelho, ou recusadas com prova e sem recibo) num pedido novo,
+  que é enviado sem revisão. Garantias 1 a 4 não mudam: identidade nova para o pedido novo, nenhum composto é
+  reenviado, e pedido que já saiu do aparelho só é arquivado depois do `null` explícito de
+  `integracao_consultar_pedido`.
+- **Não compõe:** recibo, resultado desconhecido, nova tentativa de envio marcada, recusa não comprovada, reserva,
+  outro registro, gravação de vários registros, rascunho antigo, ficha em retomada de vínculo, nem por cima de um
+  pedido vivo do mesmo registro que não entra.
+- **Onde:** na passagem do diário (`comporRecusas`), antes de enviar. No enfileiramento só quando pedido
+  (`compor:true`) e só com anteriores que nunca saíram do aparelho; o hook não pede. A abertura da fila não compõe.
+- **Campos novos, opcionais:** `original.compoe` no pedido novo; `decisao.tipo` `composta_em_pedido_novo` (com
+  `por`, `prova`, `estadoAnterior`) nos arquivados e `composicao_sem_mudanca` na edição encerrada sem envio.
+  Quem esperava um composto passa a esperar o pedido novo por `substituidaPor`.
+- **Sem laço:** os compostos ficam terminais; o pedido novo recusado de novo fica em revisão. Pausa de 1 minuto
+  depois de uma consulta sem resposta (número escolhido sem decisão do dono).
