@@ -77,6 +77,8 @@ window.fetch=async(input,options={})=>{
   if(receipts[pedido])return response(receipts[pedido]);
   if(['reserva-recusada','reserva-cancelada-rejeitada'].includes(scenario)&&operacoes.some(o=>o.action==='evento'))return response({message:'O ativo já está reservado em uma das datas selecionadas',code:'P0001'},400);
   if(scenario==='exclusao-recusada'&&operacoes.some(o=>o.remove))return response({message:'Exclusão não autorizada',code:'P0001'},400);
+  // PEND-09: a regra do banco recusa a etapa 9 da ficha; qualquer outra etapa passa.
+  if(scenario==='composicao'&&operacoes.some(o=>o.table==='integracao_moradores'&&o.changes?.dados?.etapa===9))return response({message:'new row for relation "integracao_moradores" violates check constraint "integracao_moradores_etapa_check"',code:'23514'},400);
   if(flags.deny)return response({message:'Sem permissão para gravar',code:'42501'},403);
   if(flags.conflict)return response({message:'Conflito real preservado',code:'PT409'},409);
   if(operacoes.some(o=>o.action==='evento_cor'))return response({message:'Somente a administração pode alterar cores',code:'P0001'},400);

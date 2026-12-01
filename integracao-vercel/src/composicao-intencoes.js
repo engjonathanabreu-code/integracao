@@ -144,7 +144,7 @@ export function planoComposicao(itens,alvoId,agora){
 
 // Composições que a passagem da fila pode fazer sozinha: as que tiram do
 // caminho uma recusa. (Sem recusa, os pedidos nunca enviados seguem em ordem; a
-// composição deles é feita no enfileiramento da edição seguinte.)
+// composição deles só é feita no enfileiramento, quando quem enfileira pede.)
 export function composicoesPendentes(itens,agora){
  const lista=Array.isArray(itens)?itens:[];
  const recusados=new Set(lista.filter(i=>i?.estado?.startsWith?.('bloqueado_')&&provaParaCompor(i,agora)).map(registroUnico));
