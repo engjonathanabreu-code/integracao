@@ -29,15 +29,18 @@ function tituloPendencia(i){
 // Root cause = the first active prerequisite reached by following dependencies.
 function causaRaiz(i,itens){
  const porId=new Map(itens.map(x=>[x.id,x])),deps=x=>x?.dependencias||x?.original?.dependencias||[],vistos=new Set([i.id]);
+ // PEND-10: an entry this one may go ahead of is not a cause either. This list
+ // holds only open entries, so a dependency missing from it is already closed.
+ const agora=Date.now(),vivos={somenteVivos:true},liberacao=estadoSync.liberacaoDependentes(itens,agora,vivos);
  let atual=i;
  for(;;){
   // PEND-02: a prerequisite that already has a receipt and no longer holds later items is not a cause.
-  const dep=deps(atual).map(id=>porId.get(id)).find(d=>ativa(d)&&!estadoSync.reciboLiberaSeguintes(d)&&!vistos.has(d.id));
+  const dep=deps(atual).map(id=>porId.get(id)).find(d=>ativa(d)&&!estadoSync.reciboLiberaSeguintes(d)&&!vistos.has(d.id)&&!liberacao.ultrapassa(atual,d));
   if(!dep)break;vistos.add(dep.id);atual=dep;
  }
  if(atual!==i)return atual;
  const f=[estadoSync.motivoEspera,filaSync.motivoEspera].find(x=>typeof x==='function');
- let m=null;try{m=f?f(i,itens):null;}catch{m=null;}
+ let m=null;try{m=f?f(i,itens,agora,vivos):null;}catch{m=null;}
  const alvo=m?.itemId&&porId.get(m.itemId);
  return alvo&&alvo!==i&&ativa(alvo)?alvo:null;
 }
