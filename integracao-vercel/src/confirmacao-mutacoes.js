@@ -366,6 +366,16 @@ export function criarConfirmacoesMutacoes({ timeout = 45000, setTimer = setTimeo
       return esperar(id);
     },
     retentar: esperar,
+    // PEND-12: the queue closed this operation without sending anything (a
+    // composition that changed nothing against its base, decisao
+    // composicao_sem_mudanca). The form's wait ends at once, saying so, instead
+    // of running into the background-send timeout. True when newly concluded.
+    concluirSemEnvio(id) {
+      const registro = registros.get(id);
+      if (!registro || registro.resultado) return false;
+      concluir(id, null, { confirmado: true, semAlteracoes: true, semEnvio: true, id });
+      return true;
+    },
     registrada: id => registros.has(id),
     confirmada: id => !!registros.get(id)?.resultado,
     confirmar(enviado, remoto, recibo = {}) {

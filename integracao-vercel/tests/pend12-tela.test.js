@@ -17,6 +17,9 @@ import {carregarFilaFicticia,CONTA,CONTAS} from './apoio-fila-ficticia.js';
 import {terminal,LIMITE_REENVIOS_VERSAO} from '../src/estado-sincronizacao.js';
 import {acoesPendencia,situacaoPendencia,motivoSemSaida,textoSemSaida,tentandoSozinho,pedeRevisao,reenviosEsgotados,gruposRecusasIguais,gravacoesJuntadas,textoConfirmarDescarte,TEXTO_TENTANDO_SOZINHO} from '../src/acoes-pendencias.js';
 import {textoDescartarRecusa} from '../src/correcao-pendencia.js';
+import {auditoriasSemEnvio,TEXTO_NADA_A_ENVIAR} from '../src/acoes-pendencias.js';
+import {criarConfirmacoesMutacoes,MENSAGEM_SEGUNDO_PLANO} from '../src/confirmacao-mutacoes.js';
+import {novaFila,CONTA as CONTA_SYNC,uuid} from './apoio-sync-fila.js';
 
 const DIA=86400000;
 
@@ -196,4 +199,37 @@ test('PEND-12 tela: na lista, cada pendência da fila fictícia tem o seu grupo 
   const recusa=pendencias.find(i=>R(i)==='recusa-evento'),outra={...recusa,id:'outra-recusa-igual'};
   assert.match(render(syncCom([recusa,outra]),agora,()=>{}),/2 alterações de eventos recusadas pelo mesmo motivo\.<\/strong>.*>Descartar as 2 sem enviar</s);
  }finally{await f.fila.fechar();await limpar();}
+});
+
+// Recado da onda 2: a correção que deixa o registro como estava antes da
+// recusa é encerrada sem envio (composicao_sem_mudanca), mas a espera do
+// formulário só terminava no tempo limite, em "enviando em segundo plano".
+test('PEND-12 composição sem mudança: a espera do formulário termina dizendo que não havia nada a enviar',async()=>{
+ const M=uuid(7),{fila}=novaFila();
+ const meta=(status)=>({existe:true,valor:{id:M,status}}),aud=id=>({colecao:'auditoria',id,antes:{existe:false},depois:{existe:true,valor:{id}}});
+ const pedido=(id,de,para,a)=>fila.enfileirar({conta:CONTA_SYNC,id,unidade:JSON.stringify(['metas',M]),recursos:[JSON.stringify(['metas',M])],modulo:'metas',operacoes:[],preparar:true,base:{},
+  intencao:{edicoes:[{colecao:'metas',id:M,antes:meta(de),depois:meta(para)},aud(a)],arquivos:{}},compor:true});
+ try{
+  // Formulário 1 grava "rascunho"; o formulário 2 volta para "ok": nada muda contra a base.
+  let timer=null;
+  const c=criarConfirmacoesMutacoes({timeout:45000,setTimer:fn=>{timer=fn;return 1;},clearTimer:()=>{timer=null;}});
+  const espera=c.aguardar('aud-2',{metas:[{id:M,status:'rascunho'}]},{metas:[{id:M,status:'ok'}]});
+  await pedido('p1','ok','rascunho','aud-1');
+  const n=await pedido('p2','rascunho','ok','aud-2');
+  assert.equal(n.decisao?.tipo,'composicao_sem_mudanca');
+  const itens=await fila.listar(CONTA_SYNC);
+  assert.deepEqual(auditoriasSemEnvio(itens).sort(),['aud-1','aud-2'],'a gravação desfeita e a que a desfez');
+  assert.deepEqual(auditoriasSemEnvio(itens.map(i=>i.id==='p2'?{...i,estado:'pendente_local',decisao:undefined}:i)),[],'só a composição sem mudança encerra a espera');
+  // Antes: só o tempo limite terminava a espera, como trabalho em segundo plano.
+  const antes=criarConfirmacoesMutacoes({setTimer:fn=>{fn();return 1;},clearTimer:()=>{}});
+  await assert.rejects(antes.aguardar('aud-x',{},{a:1}),e=>e.message===MENSAGEM_SEGUNDO_PLANO);
+  // Depois: a espera termina na hora, sem envio e sem erro; uma segunda vez não faz nada.
+  assert.deepEqual(auditoriasSemEnvio(itens).filter(id=>c.concluirSemEnvio(id)),['aud-2'],'só a operação que este formulário espera');
+  assert.deepEqual(await espera,{confirmado:true,semAlteracoes:true,semEnvio:true,id:'aud-2'});
+  assert.equal(timer,null,'o tempo limite foi cancelado');
+  assert.equal(c.concluirSemEnvio('aud-2'),false);
+  assert.equal(c.confirmada('aud-2'),true,'"Confirmar mesmo pedido" não espera de novo');
+  assert.match(TEXTO_NADA_A_ENVIAR,/^Nada a enviar/);
+  assert.doesNotMatch(TEXTO_NADA_A_ENVIAR,/segundo plano/);
+ }finally{await fila.fechar();}
 });

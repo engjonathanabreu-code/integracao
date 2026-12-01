@@ -29,7 +29,7 @@ import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivos
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {podeRetomarLeituraAutomaticamente} from './estado-sincronizacao.js';
-import {pedeRevisao} from './acoes-pendencias.js';
+import {pedeRevisao,auditoriasSemEnvio,TEXTO_NADA_A_ENVIAR} from './acoes-pendencias.js';
 import {atrasoProximaPassagem} from './agenda-passagem.js';
 import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
@@ -54,6 +54,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   // Recovery warnings survive routine synchronization updates until another
   // export or a session change. Never let a queue refresh hide a partial copy.
   const [avisoExportacao,setAvisoExportacao]=useState(''),[statusExportacao,setStatusExportacao]=useState('');
+  // PEND-12: a correção que não mudou nada foi encerrada sem envio; dito uma vez.
+  const [avisoSemEnvio,setAvisoSemEnvio]=useState('');
   const recuperacoes=useRef([]),[reservasPreservadas,setReservasPreservadas]=useState(0);
   const [conflitos,setConflitos]=useState([]),revisao=useRef(null);
   const [summaryReady,setSummaryReady]=useState(false),[summaryError,setSummaryError]=useState('');
@@ -134,6 +136,9 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     // PEND-12: a junção automática ainda por fazer não conta como revisão.
     const bloqueadas=ativas.filter(i=>pedeRevisao(i));
     setStatus(bloqueadas.length?`${bloqueadas.length} alteração(ões) aguardando revisão; as demais podem sincronizar.`:gravacoesLocais.current>0?'Guardando alterações neste aparelho…':pending.current?'Alterações guardadas neste aparelho; aguardando confirmação.':'Dados compartilhados no Supabase');
+    // PEND-12: composição sem mudança: o formulário que espera não cai no
+    // "enviando em segundo plano"; a espera termina e o aviso diz que não havia nada a enviar.
+    if(auditoriasSemEnvio(items).filter(id=>confirmacoes.current.concluirSemEnvio(id)).length)setAvisoSemEnvio(TEXTO_NADA_A_ENVIAR);
   };
   const edicoesDiario=()=>{
     const itens=diario.current?.itens()||[],aliases=Object.assign({},...itens.filter(i=>i.recibo).map(i=>i.recibo.aliases||{}));
@@ -537,7 +542,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(!current.current||!server.current||!actor.current||!temSessao()&&!semSessaoAceita())throw erroConfirmacao('Entre em uma sessão conectada para salvar.','SESSAO_ENCERRADA');
     if(!permitirOffline&&!temConexao())throw erroConfirmacao('Conecte-se para salvar. O texto digitado deve permanecer aberto para tentar novamente.','SEM_CONEXAO');
     if(revisao.current)throw erroConfirmacao('Revise as alterações concorrentes antes de salvar.','CONFLITO_EDICAO');
-    const antes=copy(current.current);
+    const antes=copy(current.current);setAvisoSemEnvio('');
     const identificada={...(entry||{}),id:entry?.id||crypto.randomUUID()};
     const gen=generation.current;
     // A form reuses its idOperacao when saving again: resume the existing
@@ -851,5 +856,5 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const erroFila=pendencias.some(i=>i.estado==='persistencia_falhou')?'O navegador não conseguiu guardar uma alteração. Baixe uma cópia antes de sair.':'';
   const filaRevisavel=pendencias.some(i=>pedeRevisao(i));
   const erroGlobal=[erroFila,error,avisoExportacao].filter(Boolean).join(' ');
-  return {avisoSessao,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
+  return {avisoSessao,avisoSemEnvio,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
 }

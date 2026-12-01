@@ -123,3 +123,19 @@ export function gruposRecusasIguais(pendencias,{agora=Date.now(),itens=pendencia
     '? Primeiro a cópia completa de recuperação é baixada. Depois, para cada uma, o sistema consulta o servidor para confirmar que nada foi gravado; a que não puder ser confirmada fica na lista. Os originais continuam no histórico local.'};
  });
 }
+
+// Composição sem mudança (PEND-09): a correção deixou o registro como estava
+// antes da alteração recusada, então a fila encerrou tudo sem enviar
+// (decisao composicao_sem_mudanca, e as gravações juntadas em decisao.compoe).
+// As linhas de auditoria desses pedidos são as operações dos formulários que
+// esperam confirmação: a espera termina dizendo que não havia nada a enviar.
+export function auditoriasSemEnvio(itens){
+ const lista=Array.isArray(itens)?itens:[],porId=new Map(lista.map(i=>[i?.id,i])),ids=new Set();
+ for(const alvo of lista){
+  if(alvo?.estado!=='dispensado'||alvo.decisao?.tipo!=='composicao_sem_mudanca')continue;
+  for(const i of [alvo,...(alvo.decisao.compoe||[]).map(id=>porId.get(id))])
+   for(const e of i?.original?.intencao?.edicoes||[])if(e?.colecao==='auditoria'&&e.id)ids.add(e.id);
+ }
+ return [...ids];
+}
+export const TEXTO_NADA_A_ENVIAR='Nada a enviar: a correção deixou o registro como estava antes da alteração recusada. A alteração recusada foi encerrada sem enviar nada ao servidor; o original continua no histórico local.';
