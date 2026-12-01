@@ -10,7 +10,7 @@ const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=
 import {remapearIdentidades} from './aliases-tipados.js';
 import {VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
 import {validarReciboOperacoes,reciboSemGravacao} from './recibo-operacoes.js';
-import {provaParaDescartar,provaParaArquivarComCopia,marcaDoPedido,decisaoSemGravacao,SAIDAS_SEM_GRAVACAO} from './saidas-pendencias.js';
+import {provaParaDescartar,provaParaArquivarComCopia,marcaDoPedido,decisaoSemGravacao,SAIDAS_SEM_GRAVACAO,basesDescartadas,podeReprepararSobreBaseDescartada} from './saidas-pendencias.js';
 import {leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada} from './estado-sincronizacao.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
@@ -82,6 +82,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // A failed migration never blocks reading; the next operation retries it.
   await transacao('readwrite',async s=>{
    const tempo=agora(),todas=await requisicao(s.intencoes.index('conta').getAll(conta));
+   let bases=null;
    for(const i of todas){
     // One new preparation for a never-sent file request parked as "no
     // operations": it can now be closed with proof, or it parks again.
@@ -101,6 +102,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // recorded again as bloqueado_conflito, with the marker, and stays in review.
     if(podeReprepararConflito(i,tempo)){
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-12: a conflict found before any send, on an edit made on top of a
+    // request that was discarded afterwards, is prepared once more: it is now
+    // read over the base of the discarded request. The marker is durable, so a
+    // conflict that persists parks again and stays in review.
+    if(podeReprepararSobreBaseDescartada(i,tempo)&&(bases||=basesDescartadas(todas))(i)){
+     marcarConflitoRepreparado(i);i.baseDescartadaReavaliada=true;i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
     }
     // PEND-07: a version failure (missing column/function) resumes by itself

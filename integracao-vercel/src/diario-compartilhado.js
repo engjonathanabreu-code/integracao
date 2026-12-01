@@ -20,6 +20,7 @@ import {recursosComAnexosMetas} from './anexos-metas-fila.js';
 import {arquivosDaIntencao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
 import {arquivoPresenteIdentico,confirmarArquivos} from './arquivos-compartilhados.js';
 import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.js';
+import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 // SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
 const podeEnviarSemResponsaveis=i=>i?.erro?.codigo==='RESPONSAVEL_INDISPONIVEL'&&!i.recibo&&revisaoDeRecusa(i);
@@ -32,9 +33,20 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  const conferir=()=>{if(!ativo())throw Object.assign(Error('Sessão encerrada.'),{code:'SESSAO_ALTERADA'});};
  const atualizar=async()=>{const novos=await fila.listar(conta);conferir();items=novos;atualizou([...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0}))]);return items;};
  const aliases=()=>Object.assign({},...items.filter(i=>i.recibo).map(i=>i.recibo.aliases||{}));
+ // PEND-12: an edit made on top of a request that was later discarded still
+ // has the discarded value as its base. Where that alone makes it conflict with
+ // `db`, it is read over the base of the discarded request instead (rules in
+ // saidas-pendencias.js). The stored original is never rewritten.
+ let basesDe=null,basesItems=null;
+ const semBaseDescartada=(item,edicoes,db,preparar=x=>x)=>{
+  if(basesItems!==items){basesItems=items;basesDe=basesDescartadas(items);}
+  const alternativa=basesDe(item);
+  return alternativa?edicoesSemBaseDescartada(preparar(alternativa),edicoes,db,{aliases:aliases()}):edicoes;
+ };
  function materializar(remoto){
   let db=structuredClone(remoto);
-  const aplicar=edicoes=>{
+  const aplicar=(edicoes,item=null)=>{
+   if(item)edicoes=semBaseDescartada(item,edicoes,db);
    const r=aplicarIntencao(db,edicoes,{aliases:aliases()});
    // A pending draft is not evidence that a competing value was saved. Keep
    // compatible local fields visible, but use the current server value for
@@ -59,7 +71,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    const depois=new Set(provados.filter(p=>p.ordem>item.ordem).flatMap(p=>(p.original?.intencao?.edicoes||[]).map(chave)));
    return depois.size?edicoes.filter(e=>!depois.has(chave(e))):edicoes;
   };
-  for(const item of items.filter(i=>!terminal(i)))aplicar(visiveis(item));
+  for(const item of items.filter(i=>!terminal(i)))aplicar(visiveis(item),item);
   for(const p of volateis.values())aplicar(p.intencao.edicoes);
   return db;
  }
@@ -134,8 +146,9 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   }
  }
  async function lerItem(item){
-  conferir();const edicoes=remapearIdentidades(item.original.intencao.edicoes||[],aliases()).filter(e=>preservarDerivadasFixadas(item)||!edicaoDerivada(e));
-  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes};
+  conferir();const ler=originais=>remapearIdentidades(originais,aliases()).filter(e=>preservarDerivadasFixadas(item)||!edicaoDerivada(e));
+  const edicoes=ler(item.original.intencao.edicoes||[]);
+  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes:semBaseDescartada(item,edicoes,remoto.db,ler)};
  }
  async function prepararItem(item){
   const {remoto,edicoes}=await lerItem(item);
