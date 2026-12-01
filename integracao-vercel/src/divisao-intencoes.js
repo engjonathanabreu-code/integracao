@@ -142,3 +142,18 @@ export function avisoSemOrigemGravada(item,itens,agora){
  }
  return null;
 }
+
+// PEND-12 com PEND-10: as outras partes da mesma gravação dividida
+// (original.divisao.gravacao), seguindo substituidaPor. true quando todas
+// terminaram sem gravar nada (ou a gravação não foi dividida); uma parte ainda
+// aberta, gravada ou desconhecida dá false. O "Nada a enviar" do formulário só
+// vale para a gravação inteira.
+export function outrasPartesSemGravar(item,itens){
+ const g=item?.original?.divisao?.gravacao;if(!g)return true;
+ const lista=Array.isArray(itens)?itens:[],porId=new Map(lista.map(i=>[i?.id,i]));
+ return lista.filter(i=>i&&i.id!==item.id&&i.original?.divisao?.gravacao===g).every(i=>{
+  let d=i;const vistos=new Set();
+  while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=porId.get(d.substituidaPor);}
+  return !!d&&terminal(d)&&!gravou(d);
+ });
+}

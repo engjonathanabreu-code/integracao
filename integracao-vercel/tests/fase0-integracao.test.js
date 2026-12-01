@@ -1127,6 +1127,28 @@ test('(n) PEND-10 completo, 12 e 09: a correção que desfaz a parte recusada en
  }finally{a.diario.fechar();}
 });
 
+test('(n) PEND-10 completo, 12 e 09: a correção que desfaz só uma parte da gravação dividida não diz "nada a enviar" enquanto a outra parte grava',async()=>{
+ const a=ambienteGeral({metas:metasIniciais()});
+ try{
+  await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';});
+  await a.diario.executar();
+  // O formulário volta M1 ao valor do servidor e, na mesma gravação, muda o nome de M2.
+  const confirmacoes=criarConfirmacoesMutacoes({timeout:45000,setTimer:()=>1,clearTimer:()=>{}});
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(a.servidor);
+  const g=await a.salvar(db=>{registroDe(db,'metas',M1).status='ok';registroDe(db,'metas',M2).nome='Bia Souza';});
+  confirmacoes.aguardar(g.auditoria,antes,a.diario.materializar(a.servidor));
+  await executarAteParar(a);
+  const itens=await a.itens(),[pM1,pM2]=[g.item,parteDe(itens.filter(i=>i.original.divisao?.gravacao===g.item.original.divisao.gravacao),'metas',M2)];
+  assert.deepEqual([a.ler(pM1.id).decisao.tipo,a.ler(pM2.id).estado,a.atual('metas',M2).nome],['composicao_sem_mudanca','confirmado','Bia Souza']);
+  // A outra parte da mesma gravação foi gravada: o formulário não ouve que nada foi enviado.
+  assert.ok(!auditoriasSemEnvio(itens).includes(g.auditoria));
+  // Com a outra parte encerrada sem gravar (descartada), aí sim a gravação inteira não enviou nada.
+  const semGravar=itens.map(i=>i.id===pM2.id?{...i,estado:'dispensado',recibo:undefined,decisao:{tipo:'manter_remoto'}}:i);
+  assert.ok(auditoriasSemEnvio(semGravar).includes(g.auditoria));
+ }finally{a.diario.fechar();}
+});
+
 test('(n) PEND-10 completo e 12: grupo atômico (ficha e núcleo) recusado não grava nada; recusas iguais das partes descartadas em lote encerram o aviso, e a edição seguinte sai sobre o servidor',async()=>{
  const a=ambienteGeral({metas:metasIniciais(),processos:[{id:P1,nucleoId:'',status:'ok'}],nucleos:[{id:NUC,remessaId:null}]});
  try{

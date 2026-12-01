@@ -6,6 +6,7 @@
 // que acontece com o dado. O código do erro nunca é o texto principal.
 import {requerRevisaoFila,conciliacaoAutomaticaPendente,reenviosPorVersao,LIMITE_REENVIOS_VERSAO,pausaDeVersao,terminal,revisaoDeRecusa,orientacaoPendencia} from './estado-sincronizacao.js';
 import {provaParaDescartar,provaParaArquivarComCopia,levaArquivo,DIAS_ARQUIVAR_COM_COPIA} from './saidas-pendencias.js';
+import {outrasPartesSemGravar} from './divisao-intencoes.js';
 
 // PEND-11: o conflito que ainda tem junção automática a fazer não pede nada a
 // ninguém: aparece como "tentando resolver sozinho" e não conta como revisão.
@@ -129,12 +130,16 @@ export function gruposRecusasIguais(pendencias,{agora=Date.now(),itens=pendencia
 // (decisao composicao_sem_mudanca, e as gravações juntadas em decisao.compoe).
 // As linhas de auditoria desses pedidos são as operações dos formulários que
 // esperam confirmação: a espera termina dizendo que não havia nada a enviar.
+// Gravação dividida (PEND-10): só quando as outras partes dela também
+// terminaram sem gravar; se alguma segue ou gravou, a espera continua.
 export function auditoriasSemEnvio(itens){
  const lista=Array.isArray(itens)?itens:[],porId=new Map(lista.map(i=>[i?.id,i])),ids=new Set();
  for(const alvo of lista){
   if(alvo?.estado!=='dispensado'||alvo.decisao?.tipo!=='composicao_sem_mudanca')continue;
-  for(const i of [alvo,...(alvo.decisao.compoe||[]).map(id=>porId.get(id))])
+  for(const i of [alvo,...(alvo.decisao.compoe||[]).map(id=>porId.get(id))]){
+   if(!outrasPartesSemGravar(i,lista))continue;
    for(const e of i?.original?.intencao?.edicoes||[])if(e?.colecao==='auditoria'&&e.id)ids.add(e.id);
+  }
  }
  return [...ids];
 }
