@@ -441,3 +441,42 @@ Regra completa em `docs/auditoria-pendencias-20261130/fase1-pend09-tela-reenvio.
   antigo, ficha em retomada de vínculo, nem recusa com correção do mesmo registro esperando composição.
 - **Tela:** a prévia de uma recusa de validação de um registro com formulário oferece "Corrigir e reenviar" em
   destaque; salvar a correção aciona a composição. "Confirmar retomada" continua, sem destaque.
+
+## Adendo — Fase 1, onda 2 (01/12/2026)
+
+Frentes 5 (composição, PEND-09), 7 (junção automática, PEND-11) e 6 (reenvio por build, PEND-09) juntas.
+Regras de cada uma nos adendos acima e em `docs/pend11-juncao-automatica-20261201.md`; interações em
+`tests/fase0-integracao.test.js`, itens (h) a (l). Fila já gravada: a abertura do código novo só muda o que o
+reenvio por build alcança (registrado em `MUDANCAS_AO_ABRIR`); composição e junção acontecem na passagem.
+
+- **Campos novos gravados nos itens** (todos opcionais; item sem eles segue a regra de sempre):
+  - `original.compoe` (ids, em ordem) no pedido novo da composição. Ele não leva `original.substitui`.
+  - `decisao` `{tipo:'composta_em_pedido_novo', por, prova, estadoAnterior}` em cada composto arquivado
+    (`substituido`, com `substituidaPor`); `{tipo:'composicao_sem_mudanca', compoe, estadoAnterior}` na edição
+    encerrada sem envio; `{tipo:'ja_presente_no_servidor', origem:'conciliacao_automatica', estadoAnterior}` no
+    item que a junção encerrou sem nada a gravar.
+  - `conciliacaoAutomatica` `{em, tentativas, de}`: gravado antes de cada tentativa de junção depois de PT409 no
+    envio; o pedido novo da junção herda a contagem, com `de` = pedido substituído. Marcador antigo `{em}` vale 1.
+  - `conflitoReavaliacoes`: quantas vezes o conflito achado na preparação foi preparado de novo por sinal do
+    servidor (tempo real do grupo, reconexão, foco).
+  - `reenvioVersao` `{versao, reenvios, em}`: `registrarFalha` grava `versao` (o build) em toda recusa
+    comprovada de validação; a abertura em outro build soma `reenvios` e volta o item a resultado desconhecido.
+- **Tetos:** junção, 3 tentativas por cadeia, esperas de 0, 1 e 5 min (`LIMITE_CONCILIACOES_AUTOMATICAS`,
+  `ESPERAS_CONCILIACAO_MS`); reavaliação do conflito da preparação, 5 por item, piso de 5 min dobrando
+  (`LIMITE_REAVALIACOES_CONFLITO`, `PISO_REAVALIACAO_CONFLITO_MS`); reenvio por build, 5 por item
+  (`LIMITE_REENVIOS_VERSAO`); composição sem teto numérico: cada uma arquiva o que compôs e só uma nova edição do
+  usuário produz outra. Consulta do pedido para compor: uma por pedido e por abertura, pausa de 1 min sem resposta.
+- **Quem reenvia o quê, um caminho só:** a abertura da fila aplica, nesta ordem e com `continue`, a pausa por
+  versão (PEND-07), o rearme do espelho do CRM (PEND-01) e o reenvio por build; este exclui os dois anteriores,
+  PT409 e categoria conflito, e qualquer recusa com correção do mesmo registro esperando composição (a composição
+  tem preferência). Na passagem: primeiro a composição (`comporRecusas`), depois os envios, por fim a junção
+  (`conciliarRecusas`). A junção só pega `bloqueado_conflito` PT409 do envio; a composição só arquiva com o
+  `null` da consulta. Nenhum dos três reenvia pedido com recibo ou com resultado desconhecido.
+- **Decisão da integração — pedido composto e junção:** o pedido composto nasce sem `conciliacaoAutomatica` e não
+  herda as tentativas da recusada (a cadeia recomeça porque traz uma edição nova do usuário); o PT409 dele é
+  juntado como o de qualquer pedido (caso (j)). Conflito real no mesmo campo continua em revisão.
+- **Contagens por item, não por cadeia:** o pedido novo da junção ou da composição começa sem `reenvioVersao`.
+  Não há laço (cada reenvio exige um build novo; cada pedido novo exige junção, limitada a 3, ou edição do usuário).
+- **Limite conhecido:** o pedido novo da junção não leva `original.compoe`; se ele substituir um pedido composto
+  e voltar à revisão, a confirmação do descarte não diz que ele junta várias gravações (os originais continuam na
+  cópia exportada).
