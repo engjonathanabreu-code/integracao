@@ -32,7 +32,7 @@ import {atrasoProximaPassagem,PISO_PASSAGEM_MS} from '../src/agenda-passagem.js'
 import {classificarFalha,requerRevisaoFila,leituraDivergenteComRecibo,reciboLiberaSeguintes,motivoEspera,terminal,pausaDeVersao,
  podeRetomarFalhaVersao,ESPERA_RELEITURA_LONGA_MS,VERSAO_REGRAS_STATUS_CRM,VERSAO_REGRAS_CONFIRMACAO,conflitoPreEnvio} from '../src/estado-sincronizacao.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
-import {provaParaDescartar,provaParaArquivarComCopia,DIAS_ARQUIVAR_COM_COPIA} from '../src/saidas-pendencias.js';
+import {provaParaDescartar,provaParaArquivarComCopia,DIAS_ARQUIVAR_COM_COPIA,levaArquivo} from '../src/saidas-pendencias.js';
 import {carregarFilaFicticia,CONTAS} from './apoio-fila-ficticia.js';
 import {VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 import {reciboSemGravacao} from '../src/recibo-operacoes.js';
@@ -605,7 +605,7 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  assert.deepEqual(saidas,{
   // Nunca saíram do aparelho: descarte sem rede.
   // (dep-c é a que passou à frente pelo PEND-10; enquanto não for reservada, continua descartável.)
-  ...grupo(['nunca_enviado',null],[...ANTIGAS,'preparacao-sem-rede','pendente-ficha','pendente-meta-nova','pendente-remessa','pendente-config','meta-comentario','meta-anexo','legado-rascunho-b']),
+  ...grupo(['nunca_enviado',null],[...ANTIGAS,'preparacao-sem-rede','pendente-ficha','pendente-meta-nova','pendente-remessa','pendente-config','meta-comentario','legado-rascunho-b']),
   // Em revisão depois de sair do aparelho (recusa comprovada ou não, conflito no envio, tentativa do rascunho antigo): só com o null da consulta do pedido.
   ...grupo(['consulta_pedido',null],EM_REVISAO),
  });
@@ -617,12 +617,14 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  for(const r of SEM_RESULTADO)assert.equal(provaParaDescartar(abertos.find(i=>f.rotuloDe(i.id,i.conta)===r),noPrazo),null,r);
  // Pendências que a fila ainda não deixa encerrar, por motivo (a tela da frente 9 precisa tratar cada um).
  const motivo=r=>{const i=f.ler(r);return i.recibo?'gravado, aguardando leitura':i.leaseAte>agora?'em reserva':
-  Object.keys(i.original.intencao.arquivos||{}).length||Object.keys(i.preparado?.sent||{}).length?'leva arquivo':'resultado desconhecido recente';};
+  levaArquivo(i)?'leva arquivo':'resultado desconhecido recente';};
  const porMotivo={};for(const r of semSaida)(porMotivo[motivo(r)]||=[]).push(r);
  for(const lista of Object.values(porMotivo))lista.sort();
  assert.deepEqual(porMotivo,{
   'gravado, aguardando leitura':['foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','recibo-lote-vazio'],
-  'leva arquivo':['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','recusa-anexo'],
+  // PEND-12 (tela): o anexo de meta ainda não preparado guarda os bytes só neste aparelho; encerrado, a cópia
+  // de recuperação deixaria de reuni-los. Fica fora das saídas como os outros pedidos com arquivo.
+  'leva arquivo':['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','meta-anexo','recusa-anexo'],
   'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','recusa-crm','recusa-notificacao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
   'em reserva':['reserva-ativa'],
  });

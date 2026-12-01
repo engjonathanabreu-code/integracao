@@ -72,7 +72,7 @@ Fica fora, e segue para revisão como antes: edição feita em cima de um regist
 
 ## Limites
 
-- Pedido que leva arquivo fica fora das saídas novas. Encerrar esse pedido também troca a cópia do arquivo no aparelho pela do servidor (`reconhecerArquivos`); no pacote offline do Campo e do Comercial isso tira da tela o trabalho não sincronizado, e sem rede não há cópia do servidor para pôr no lugar. Ele continua com o que já tinha: revisão da recusa comprovada e versão mais nova do mesmo arquivo. O pacote do Campo é da Fase 4.
+- Pedido que leva arquivo fica fora das saídas novas. Inclui o anexo de meta acrescentado neste aparelho e ainda não enviado (frente 9): os bytes dele ficam no armazenamento local sob a chave do anexo, e a cópia de recuperação só os reúne enquanto o item está aberto (`levaAnexoMetaLocal`). Encerrar esse pedido também troca a cópia do arquivo no aparelho pela do servidor (`reconhecerArquivos`); no pacote offline do Campo e do Comercial isso tira da tela o trabalho não sincronizado, e sem rede não há cópia do servidor para pôr no lugar. Ele continua com o que já tinha: revisão da recusa comprovada e versão mais nova do mesmo arquivo. O pacote do Campo é da Fase 4.
 - A junção automática depois de um PT409 no envio (SYNC-M4) não usa a base do item descartado, porque o pedido já tem payload: se outra pessoa gravar no registro entre a preparação e o envio da correção, ela vai para revisão manual.
 - Sem data de criação (`criadoEm`) não há "Arquivar com cópia". Não achei caminho no código atual que crie item sem ela; o histórico do repositório não permite conferir versões antigas.
 - `persistencia_falhou` (alteração que o navegador não conseguiu guardar) não entra: não está na fila.
