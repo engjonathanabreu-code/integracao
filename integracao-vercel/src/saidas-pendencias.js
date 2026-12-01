@@ -7,7 +7,7 @@ import {terminal,conflitoPreEnvio} from './estado-sincronizacao.js';
 import {igualSemantico} from './igualdade-semantica.js';
 import {aplicarIntencao} from './intencoes-edicao.js';
 
-// F1-B, still without the owner's answer: days a request stays pending before
+// F1-B, the owner's answer of 01/12/2026: days a request stays pending before
 // "Arquivar com cópia" is offered. The only place this number lives.
 export const DIAS_ARQUIVAR_COM_COPIA=15;
 const DIA_MS=86400000;
@@ -24,7 +24,17 @@ export const nuncaSaiuDoAparelho=i=>!!i&&i.payload==null&&i.preparado==null&&i.r
 // Comercial takes the work not yet synchronised off the screen. It keeps the
 // exits it already had (review of a proven refusal, newer version of the file).
 const vazio=v=>Object.keys(v||{}).length===0;
-export const levaArquivo=i=>!vazio(i?.original?.intencao?.arquivos)||!vazio(i?.preparado?.sent);
+// PEND-12 (tela): a meta attachment added on this device keeps its bytes in
+// local storage under its own key (ModalDetalheMeta) until the preparation
+// uploads them, and the recovery copy collects them only from open entries
+// (recuperacao-anexos-metas.js skips a closed one). Closing the request would
+// leave those bytes out of every later copy, so it carries a file too.
+const PREFIXO_ANEXO_META='integracao-meta-arq-v1-';
+const chavesAnexoMeta=metas=>(Array.isArray(metas)?metas:[metas]).flatMap(m=>Array.isArray(m?.arquivos)?m.arquivos.map(a=>a?.chave).filter(c=>typeof c==='string'&&c.startsWith(PREFIXO_ANEXO_META)):[]);
+const acrescenta=(antes,depois)=>{const ja=new Set(chavesAnexoMeta(antes));return chavesAnexoMeta(depois).some(c=>!ja.has(c));};
+export const levaAnexoMetaLocal=i=>(i?.original?.intencao?.edicoes||[]).some(e=>e?.colecao==='metas'&&e.depois?.existe&&acrescenta(e.antes?.existe?e.antes.valor:[],e.depois.valor))||
+ acrescenta(i?.original?.legado?.before?.metas||[],i?.original?.legado?.after?.metas||[]);
+export const levaArquivo=i=>!vazio(i?.original?.intencao?.arquivos)||!vazio(i?.preparado?.sent)||levaAnexoMetaLocal(i);
 // A request with a receipt was written (its way out is the read-back), one that
 // another consumer holds may be sending right now, and the two states that live
 // outside the queue have their own exits.

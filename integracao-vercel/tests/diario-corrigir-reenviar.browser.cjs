@@ -26,8 +26,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const asse
  cenarios++;console.log('recusa comprovada em revisão',cenarios);
  // 2. Na revisão, a ação principal é "Corrigir e reenviar"; "Confirmar retomada" continua, sem destaque.
  await p.getByText('Pendências de sincronização',{exact:false}).click();
+ // PEND-12: "Corrigir e reenviar" também está na lista, no grupo de ações do item.
+ await p.getByRole('group',{name:/^Ações: /}).getByRole('button',{name:'Corrigir e reenviar'}).waitFor();
  await p.getByRole('button',{name:'Revisar esta alteração'}).first().click();
- const corrigir=p.getByRole('button',{name:'Corrigir e reenviar'});
+ const corrigir=p.getByRole('region',{name:'Prévia da recuperação'}).getByRole('button',{name:'Corrigir e reenviar'});
  await corrigir.waitFor();
  assert.match(await corrigir.getAttribute('class'),/btn-primario/);
  assert.doesNotMatch(await p.getByRole('button',{name:'Confirmar retomada deste item'}).getAttribute('class'),/btn-primario/);

@@ -28,7 +28,8 @@ const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
 import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
-import {podeRetomarLeituraAutomaticamente,requerRevisaoFila} from './estado-sincronizacao.js';
+import {podeRetomarLeituraAutomaticamente} from './estado-sincronizacao.js';
+import {pedeRevisao,auditoriasSemEnvio,TEXTO_NADA_A_ENVIAR} from './acoes-pendencias.js';
 import {atrasoProximaPassagem} from './agenda-passagem.js';
 import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
@@ -54,6 +55,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   // Recovery warnings survive routine synchronization updates until another
   // export or a session change. Never let a queue refresh hide a partial copy.
   const [avisoExportacao,setAvisoExportacao]=useState(''),[statusExportacao,setStatusExportacao]=useState('');
+  // PEND-12: a correção que não mudou nada foi encerrada sem envio; dito uma vez.
+  const [avisoSemEnvio,setAvisoSemEnvio]=useState('');
   const recuperacoes=useRef([]),[reservasPreservadas,setReservasPreservadas]=useState(0);
   const [conflitos,setConflitos]=useState([]),revisao=useRef(null);
   const [summaryReady,setSummaryReady]=useState(false),[summaryError,setSummaryError]=useState('');
@@ -63,7 +66,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   // A timed-out confirmation is reported as background work only while its
   // queued intention does not require review.
   // PEND-09: after a composition the audit line is also in the archived entries; the live request answers.
-  const exigeRevisao=id=>{const item=pedidoDaAuditoria(diario.current?.itens()||[],id);return !!item&&requerRevisaoFila(item);};
+  const exigeRevisao=id=>{const item=pedidoDaAuditoria(diario.current?.itens()||[],id);return !!item&&pedeRevisao(item);};
   if(!confirmacoes.current)confirmacoes.current=criarConfirmacoesMutacoes({exigeRevisao});
   const rejeitarConfirmacoes=(mensagem,codigo,causa)=>confirmacoes.current.falhar(erroConfirmacao(mensagem,codigo,causa));
   const municipioAtivo=useRef(null),desatualizados=useRef(new Set());
@@ -131,8 +134,12 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     setPendencias(ativas);
     setPreviaPendencia(p=>p&&!ativas.some(i=>i.id===p.id)?null:p);
     pending.current=ativas.length>0;
-    const bloqueadas=ativas.filter(requerRevisaoFila);
+    // PEND-12: a junção automática ainda por fazer não conta como revisão.
+    const bloqueadas=ativas.filter(i=>pedeRevisao(i));
     setStatus(bloqueadas.length?`${bloqueadas.length} alteração(ões) aguardando revisão; as demais podem sincronizar.`:gravacoesLocais.current>0?'Guardando alterações neste aparelho…':pending.current?'Alterações guardadas neste aparelho; aguardando confirmação.':'Dados compartilhados no Supabase');
+    // PEND-12: composição sem mudança: o formulário que espera não cai no
+    // "enviando em segundo plano"; a espera termina e o aviso diz que não havia nada a enviar.
+    if(auditoriasSemEnvio(items).filter(id=>confirmacoes.current.concluirSemEnvio(id)).length)setAvisoSemEnvio(TEXTO_NADA_A_ENVIAR);
   };
   const edicoesDiario=()=>{
     const itens=diario.current?.itens()||[],aliases=Object.assign({},...itens.filter(i=>i.recibo).map(i=>i.recibo.aliases||{}));
@@ -537,7 +544,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(!current.current||!server.current||!actor.current||!temSessao()&&!semSessaoAceita())throw erroConfirmacao('Entre em uma sessão conectada para salvar.','SESSAO_ENCERRADA');
     if(!permitirOffline&&!temConexao())throw erroConfirmacao('Conecte-se para salvar. O texto digitado deve permanecer aberto para tentar novamente.','SEM_CONEXAO');
     if(revisao.current)throw erroConfirmacao('Revise as alterações concorrentes antes de salvar.','CONFLITO_EDICAO');
-    const antes=copy(current.current);
+    const antes=copy(current.current);setAvisoSemEnvio('');
     const identificada={...(entry||{}),id:entry?.id||crypto.randomUUID()};
     const gen=generation.current;
     // A form reuses its idOperacao when saving again: resume the existing
@@ -670,7 +677,11 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       if(parcial)avisos.push(`${conteudo.recuperacaoAnexosMetas.ausentes.length} anexo(s) de Metas não puderam ser incluídos. Preserve este aparelho e revise os arquivos indicados na cópia antes de fechar a tela.`);
       if(!resultado.copiaInterna)avisos.push('A cópia interna do navegador não pôde ser atualizada. Confirme o download antes de fechar esta tela.');
       setAvisoExportacao(avisos.join(' '));
-    }catch(e){if(gen===generation.current)setError(e.message);}
+      // PEND-12: true only once the download was handed to the browser; the
+      // exits that need a copy first (diario.arquivarComCopia, dispensarLegado)
+      // refuse anything else.
+      return true;
+    }catch(e){if(gen===generation.current)setError(e.message);return false;}
   };
   const exportarSomentePendencias=async()=>{
     const gen=generation.current,d=diario.current;
@@ -760,7 +771,26 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const abrirPendencia=async id=>{const gen=generation.current;try{const previa=await diario.current.previa(id);conferirGeracao(gen);setPreviaPendencia(previa);}catch(e){if(gen===generation.current)setError(e.message);}};
   const resolverPendencia=async(escolhas,opcoes)=>{const gen=generation.current;try{await diario.current.resolver(previaPendencia.id,escolhas,opcoes);conferirGeracao(gen);setPreviaPendencia(null);await flush();}catch(e){if(gen===generation.current)setError(e.message);}};
   const reconhecerPendencia=async()=>{const gen=generation.current;try{const d=diario.current;await d.reconhecerLeitura(previaPendencia.id);conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();await flush();}catch(e){if(gen===generation.current)setError(e.message);}};
-  const descartarPendencia=async()=>{const gen=generation.current;try{const d=diario.current;await d.descartar(previaPendencia.id);conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();}catch(e){if(gen===generation.current)setError(e.message);}};
+  const descartarPendencia=async(id)=>{const gen=generation.current;try{const d=diario.current;await d.descartar(typeof id==='string'?id:previaPendencia.id);conferirGeracao(gen);setPreviaPendencia(null);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
+  // PEND-12 (tela): the exits of the list (rules in saidas-pendencias.js; the
+  // journal decides again and asks for the proof). The copy is the complete
+  // recovery copy (reopen), downloaded before anything is closed.
+  const aposSaida=async gen=>{const d=diario.current;conferirGeracao(gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);await flush();};
+  const arquivarPendencia=async id=>{const gen=generation.current;try{await diario.current.arquivarComCopia(id,{baixarCopia:()=>reopen()});if(previaPendencia?.id===id)setPreviaPendencia(null);await aposSaida(gen);return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
+  const dispensarAvisoLegado=async id=>{const gen=generation.current;try{await diario.current.dispensarLegado(id,{baixarCopia:()=>reopen()});conferirGeracao(gen);if(previaPendencia?.id===id)setPreviaPendencia(null);return true;}catch(e){if(gen===generation.current)setError(e.message);return false;}};
+  // Same refusal, same cause: one copy first, then each discard with its own
+  // proof. One that cannot be discarded stays as it was and is counted apart.
+  const descartarEmLote=async ids=>{
+    const gen=generation.current,resultado={descartadas:[],mantidas:[]};
+    try{
+      if(await reopen()!==true)throw Error('A cópia não foi baixada. Nada foi descartado.');
+      conferirGeracao(gen);const d=diario.current;
+      for(const id of ids){try{await d.descartar(id);resultado.descartadas.push(id);}catch(e){if(e.code==='SESSAO_ALTERADA'||gen!==generation.current)throw e;resultado.mantidas.push(id);}}
+      setPreviaPendencia(p=>p&&resultado.descartadas.includes(p.id)?null:p);
+      await aposSaida(gen);
+    }catch(e){if(gen===generation.current)setError(e.message);}
+    return resultado;
+  };
   const tentarNovamente=async()=>{const gen=generation.current;retentativas.current=0;if(usarDiario&&diario.current){try{await diario.current.retomarAutomaticas();conferirGeracao(gen);}catch(e){if(gen===generation.current)setError(e.message);return;}}return flush();};
   const contextoEspera=()=>({diarioPronto:usarDiario&&!!diario.current,abrindo:opening.current,basePronta:!!server.current,sessaoPronta:temSessao(),processando:busy.current,editando:temEdicaoEmAndamento()});
   const diagnosticarPendencia=id=>{const itens=diario.current?.itens()||[],item=itens.find(i=>i.id===id);return item?diagnosticoOperacao(item,Date.now(),itens,contextoEspera()):null;};
@@ -827,7 +857,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     }catch{return false;}finally{if(gen===generation.current){busy.current=false;if(pending.current){clearTimeout(timer.current);timer.current=setTimeout(flush,3000);}}}
   };
   const erroFila=pendencias.some(i=>i.estado==='persistencia_falhou')?'O navegador não conseguiu guardar uma alteração. Baixe uma cópia antes de sair.':'';
-  const filaRevisavel=pendencias.some(requerRevisaoFila);
+  const filaRevisavel=pendencias.some(i=>pedeRevisao(i));
   const erroGlobal=[erroFila,error,avisoExportacao].filter(Boolean).join(' ');
-  return {avisoSessao,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
+  return {avisoSessao,avisoSemEnvio,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
 }

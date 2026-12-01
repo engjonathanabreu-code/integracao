@@ -7,6 +7,7 @@
 // diário) junta as duas num pedido novo, consulta o pedido recusado e envia;
 // a pendência fecha sem descartar nada. A tela não chama nada da fila.
 import {registroUnico,provaParaCompor,composicoesPendentes} from './composicao-intencoes.js';
+import {gravacoesJuntadas} from './acoes-pendencias.js';
 
 // Onde cada coleção tem o formulário normal do registro (App.jsx, `ir`).
 const ROTAS={processos:id=>({pag:'processo',id}),metas:id=>({pag:'metas',id}),eventos:id=>({pag:'calendario',id}),planos:id=>({pag:'plano',id})};
@@ -36,9 +37,12 @@ export const TEXTO_RETOMAR_MESMO='“Confirmar retomada” reenvia exatamente o 
 export const TEXTO_JA_GUARDADA='A correção deste registro já está guardada neste aparelho. Ela será juntada a esta alteração e enviada na próxima passagem com internet; não é preciso salvar de novo.';
 
 // Descartar o pedido composto descarta todas as gravações que ele juntou
-// (fase1-pend09-composicao.md): a confirmação diz isso antes.
-export function textoDescartarRecusa(item){
- const n=Array.isArray(item?.original?.compoe)?item.original.compoe.length:0;
+// (fase1-pend09-composicao.md): a confirmação diz isso antes. PEND-12 (tela):
+// o pedido novo da junção automática ou da revisão não leva original.compoe;
+// com a fila inteira (`itens`, encerrados incluídos) a contagem segue a cadeia
+// original.substitui até o pedido composto (gravacoesJuntadas).
+export function textoDescartarRecusa(item,itens=[]){
+ const n=gravacoesJuntadas(item,itens);
  return n>1?`Descartar esta alteração recusada e manter os valores compartilhados? Ela junta ${n} gravações deste registro, feitas antes e depois da recusa: todas serão descartadas. Os originais ficarão arquivados no histórico local e na cópia completa de recuperação.`
   :'Descartar somente esta alteração recusada e manter os valores compartilhados? O original ficará arquivado no histórico local.';
 }
