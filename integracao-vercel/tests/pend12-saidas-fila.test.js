@@ -718,10 +718,9 @@ test('PEND-12 fila já gravada: abrir com o código novo não muda nenhum item n
  const ids=Array.from({length:7},(_,n)=>uuid(10+n)),[R1,R2,R3,R4,R5,R6,R7]=ids;
  const a=ambiente({registros:ids.map(id=>({id,status:'ok',nome:'Registro'}))});
  try{
-  // Recusa comprovada (já enviada) e uma edição que só espera por ela.
+  // Recusa comprovada (já enviada); a edição que só espera por ela é criada no fim.
   const recusada=await a.alterar({status:'invalido'},R1);
   await a.diario.executar();
-  const esperando=await a.alterar({nome:'Outro nome'},R1);
   // Resultado desconhecido.
   a.ganchos.enviar=()=>{throw semRede();};
   const desconhecida=await a.alterar({status:'novo'},R2);
@@ -746,6 +745,10 @@ test('PEND-12 fila já gravada: abrir com o código novo não muda nenhum item n
   await a.diario.executar();
   // Recém-criada, nunca processada.
   const nova=await a.alterar({nome:'Mais um'},R7);
+  // PEND-09: a edição que espera atrás da recusa entra por último, sem passagem depois dela. Na passagem
+  // seguinte com rede as duas seriam compostas num pedido novo (tests/pend09-composicao.test.js); aqui
+  // interessa o par como os aparelhos o têm gravado hoje.
+  const esperando=await a.alterar({nome:'Outro nome'},R1);
   const estados=Object.fromEntries((await a.itens()).map(i=>[i.id,i.estado]));
   assert.deepEqual([recusada,esperando,desconhecida,naoProvada,gravada,conflito,descartada,confirmada,nova].map(i=>estados[i.id]),
    ['bloqueado_validacao','pendente_local','resultado_desconhecido','bloqueado_validacao','confirmado_aguardando_leitura','bloqueado_conflito','dispensado','confirmado','pendente_local']);
