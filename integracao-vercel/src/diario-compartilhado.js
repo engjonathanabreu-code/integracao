@@ -423,7 +423,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   await corrente.catch(()=>{});conferir();
   if(typeof fila.provaSemGravacao!=='function')throw Error('Abra a prévia de uma tentativa recusada antes de descartá-la.');
   const {item,prova,visto}=await fila.provaSemGravacao(conta,id,{saida});conferir();
-  if(!prova)throw Object.assign(Error(saida==='descarte'?'Esta alteração não pode ser descartada agora: ela já foi gravada, está sendo enviada ou o resultado do envio ainda é desconhecido. Nada foi alterado.':'Esta pendência ainda não pode ser arquivada. Nada foi alterado.'),{code:'REVISAO_NECESSARIA'});
+  if(!prova)throw Object.assign(Error(saida==='descarte'?'Esta alteração não pode ser descartada agora: ela pode já ter sido gravada, estar sendo enviada, ter o resultado do envio ainda desconhecido ou levar um arquivo. Nada foi alterado.':'Esta pendência ainda não pode ser arquivada com cópia. Nada foi alterado.'),{code:'REVISAO_NECESSARIA'});
   if(baixarCopia){
    const baixada=await baixarCopia(item);conferir();
    if(baixada!==true)throw Object.assign(Error('A cópia não foi baixada. Nada foi arquivado.'),{code:'REVISAO_NECESSARIA'});
