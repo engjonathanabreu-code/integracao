@@ -350,3 +350,51 @@ Casos em `tests/fase0-integracao.test.js`.
   `/version.json` trazem a mesma: o service worker instalado antes desta publicação responde esse arquivo com a
   cópia da checagem anterior até todas as abas fecharem, e uma leitura isolada fazia o aparelho recarregar
   sozinho sem haver versão nova. O custo é um tique (120 s) a mais para perceber a publicação.
+
+## Adendo — Fase 1 das pendências, onda 1: frentes juntas (01/12/2026)
+
+Regra de cada frente: adendo do PEND-10 acima (junto do PEND-06), `docs/pend11-exclusao-e-preferencias-20261201.md`
+(PEND-11) e `docs/auditoria-pendencias-20261130/fase1-pend12-fila.md` (PEND-12). Casos das frentes juntas em
+`tests/fase0-integracao.test.js`, itens (e), (f) e (g). Garantias 1 a 5 não mudam; nada aqui cria envio ou reenvio.
+
+- **Campos novos gravados na fila** (todos opcionais; item sem eles segue a regra de sempre e o cliente
+  publicado os ignora):
+  - `ultrapassados` (PEND-10), no item: ids dos itens à frente dos quais ele passou. Gravado por `reservar`,
+    na transação da reserva, só enquanto o item não tem carga; a cada nova reserva sem carga é recalculado ou
+    removido. Com a carga fixada não muda mais.
+  - `baseDescartadaReavaliada` (PEND-12), no item: `true` depois da nova preparação sobre a base de um pedido
+    descartado.
+  - `decisao` do item encerrado pelas saídas novas (PEND-12): `{tipo:'manter_remoto', em, saida, prova,
+    estadoAnterior}` e, no arquivamento, `copiaBaixada` e `diasLimite`. O descarte pela prévia continua
+    gravando só `{tipo, em}`; os dois valem como "descartado sem gravar" (`descartadaSemGravar`).
+  - `decisao` no registro de `originais` (PEND-12): `{tipo:'legado_dispensado_apos_copia', em, copiaBaixada}`.
+    O texto do rascunho antigo continua guardado e exportável.
+- **Marcadores e tetos:**
+  - `VERSAO_REGRAS_CONFIRMACAO` vale 3 (PEND-11): uma nova preparação, na abertura da fila, para cada conflito
+    achado antes de qualquer envio; o item guarda `conflitoRegrasVersao`.
+  - `baseDescartadaReavaliada`: uma nova preparação para o conflito pré-envio feito em cima de um pedido
+    descartado. Quando as duas regras valem para o mesmo item na mesma abertura, é uma preparação só: a da
+    versão das regras grava também este marcador. Descarte feito depois ainda dá direito a uma reavaliação.
+  - `DIAS_ARQUIVAR_COM_COPIA` vale 7 (`src/saidas-pendencias.js`, único lugar), contados de `criadoEm`. Número
+    escolhido sem decisão do dono (pergunta F1-B).
+  - PEND-10 não tem contador: só muda quem pode ser reservado. Quem altera a espera muda juntos `reservar`,
+    `motivoEspera`, o diagnóstico e a tela, todos por `liberacaoDependentes`.
+- **Liberação com descarte (PEND-10 com PEND-12):** descartada a raiz recusada, quem esperava por ela sai com
+  leitura nova e não leva o valor recusado. Se quem passou à frente ainda está em curso, o ultrapassado espera
+  o resultado dele. Quem passou à frente e ficou com resultado desconhecido não aceita descarte, e o
+  arquivamento dele depende do `null` da consulta do pedido, como qualquer outro. Descartado o item do meio
+  (nunca enviado, sem rede), o seguinte deixa de esperar e não leva o valor descartado.
+- **`motivoEspera(item, itens, agora)`:** a espera passou a depender de quem está em reserva. Sem o terceiro
+  argumento vale `Date.now()`; teste com relógio simulado sempre informa o relógio.
+- **Fila fictícia de referência:** `tests/fixtures/fila-ficticia-fase1.json` é o formato do commit `f0ef086`,
+  o que os aparelhos têm. Não regenerar com `src/` alterado (`gerar-fila-ficticia.mjs --conferir` já acusa
+  diferença com o código desta onda, como esperado). Mudança no que a fila faz ao abrir entra em
+  `MUDANCAS_AO_ABRIR` (`tests/fila-ficticia-fase1.test.js`), com o motivo. Hoje são três: o rearme do status do
+  CRM (PEND-01), a fusão das versões do pacote de Campo e a nova preparação do conflito pré-envio (PEND-11).
+- **Sem saída pela fila, por enquanto:** item com recibo, item em reserva, pedido que leva arquivo
+  (`intencao.arquivos` ou `preparado.sent`) e resultado desconhecido com menos de 7 dias. A lista por item da
+  fila fictícia está no caso (g). O anexo de meta ainda não preparado (SYNC-M3) não leva arquivo na intenção
+  (os bytes ficam no armazenamento local, sob a `chave` do anexo) e por isso aceita o descarte de "nunca
+  enviado", ao contrário do que a frente 4 relatou. Depois de encerrado, a cópia de recuperação deixa de reunir
+  esses bytes (`recuperarAnexosMetas` pula item encerrado). Fica para a revisão decidir se esse item entra na
+  regra de "leva arquivo".
