@@ -68,7 +68,7 @@ Fica fora, e segue para revisão como antes: edição feita em cima de um regist
 
 ## Números escolhidos sem decisão do dono
 
-- `DIAS_ARQUIVAR_COM_COPIA = 7` (`src/saidas-pendencias.js`), a recomendação da pergunta F1-B. É o único lugar do número; os testes leem a constante.
+- `DIAS_ARQUIVAR_COM_COPIA = 15` (`src/saidas-pendencias.js`), decisão do dono na pergunta F1-B em 01/12/2026. É o único lugar do número; os testes leem a constante.
 
 ## Limites
 

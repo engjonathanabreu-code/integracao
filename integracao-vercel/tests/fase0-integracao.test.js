@@ -571,19 +571,24 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  }
  assert.deepEqual(f.fotografia(),aberta,'perguntar pela saída não grava nada');
  const grupo=(par,rotulos)=>Object.fromEntries(rotulos.map(r=>[r,par]));
+ const ANTIGAS=['legado-rascunho','conflito-preparacao-meta','recusa-vinculo','corr-crm','dep-b','dep-c','dep-d','dep-evento'];
+ const EM_REVISAO=['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-varios','recusa-notificacao','recusa-evento',
+   'recusa-permissao','recusa-indisponivel','recusa-nao-comprovada','recusa-nao-comprovada-consultada','versao-esgotada','repetida-500'];
+ const SEM_RESULTADO=['recusa-crm','tempo-limite'];
+ // Na fotografia nenhum item tem os DIAS_ARQUIVAR_COM_COPIA dias (15, decisão F1-B do dono): só há descarte.
  assert.deepEqual(saidas,{
-  // Nunca saíram do aparelho e têm mais de DIAS_ARQUIVAR_COM_COPIA dias: descarte e arquivamento sem rede.
+  // Nunca saíram do aparelho: descarte sem rede.
   // (dep-c é a que passou à frente pelo PEND-10; enquanto não for reservada, continua descartável.)
-  ...grupo(['nunca_enviado','nunca_enviado'],['legado-rascunho','conflito-preparacao-meta','recusa-vinculo','corr-crm','dep-b','dep-c','dep-d','dep-evento']),
-  // Nunca saíram e são recentes: só o descarte.
-  ...grupo(['nunca_enviado',null],['preparacao-sem-rede','pendente-ficha','pendente-meta-nova','pendente-remessa','pendente-config','meta-comentario','meta-anexo','legado-rascunho-b']),
+  ...grupo(['nunca_enviado',null],[...ANTIGAS,'preparacao-sem-rede','pendente-ficha','pendente-meta-nova','pendente-remessa','pendente-config','meta-comentario','meta-anexo','legado-rascunho-b']),
   // Em revisão depois de sair do aparelho (recusa comprovada ou não, conflito no envio, tentativa do rascunho antigo): só com o null da consulta do pedido.
-  ...grupo(['consulta_pedido','consulta_pedido'],['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-varios','recusa-notificacao','recusa-evento',
-   'recusa-permissao','recusa-indisponivel','recusa-nao-comprovada','recusa-nao-comprovada-consultada','versao-esgotada','repetida-500']),
-  // Resultado desconhecido há mais do prazo: sem descarte; arquivamento só com o null da consulta.
-  // (recusa-crm chega aqui porque a abertura a rearmou: PEND-01.)
-  ...grupo([null,'consulta_pedido'],['recusa-crm','tempo-limite']),
+  ...grupo(['consulta_pedido',null],EM_REVISAO),
  });
+ // Passado o prazo, o arquivamento com cópia aparece: sem rede para quem nunca saiu, e só com o null da consulta para quem saiu.
+ // Resultado desconhecido não ganha descarte, só o arquivamento (recusa-crm chega aqui porque a abertura a rearmou: PEND-01).
+ const noPrazo=agora+DIAS_ARQUIVAR_COM_COPIA*DIA,arquivar=r=>provaParaArquivarComCopia(abertos.find(i=>f.rotuloDe(i.id,i.conta)===r),noPrazo);
+ for(const r of ANTIGAS)assert.equal(arquivar(r),'nunca_enviado',r);
+ for(const r of [...EM_REVISAO,...SEM_RESULTADO])assert.equal(arquivar(r),'consulta_pedido',r);
+ for(const r of SEM_RESULTADO)assert.equal(provaParaDescartar(abertos.find(i=>f.rotuloDe(i.id,i.conta)===r),noPrazo),null,r);
  // Pendências que a fila ainda não deixa encerrar, por motivo (a tela da frente 9 precisa tratar cada um).
  const motivo=r=>{const i=f.ler(r);return i.recibo?'gravado, aguardando leitura':i.leaseAte>agora?'em reserva':
   Object.keys(i.original.intencao.arquivos||{}).length||Object.keys(i.preparado?.sent||{}).length?'leva arquivo':'resultado desconhecido recente';};
@@ -592,7 +597,7 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  assert.deepEqual(porMotivo,{
   'gravado, aguardando leitura':['foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','recibo-lote-vazio'],
   'leva arquivo':['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','recusa-anexo'],
-  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','reserva-abandonada','resposta-perdida','sessao-401'],
+  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','recusa-crm','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
   'em reserva':['reserva-ativa'],
  });
  await f.fila.fechar();

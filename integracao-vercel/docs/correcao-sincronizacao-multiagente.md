@@ -375,7 +375,7 @@ Regra de cada frente: adendo do PEND-10 acima (junto do PEND-06), `docs/pend11-e
   - `baseDescartadaReavaliada`: uma nova preparação para o conflito pré-envio feito em cima de um pedido
     descartado. Quando as duas regras valem para o mesmo item na mesma abertura, é uma preparação só: a da
     versão das regras grava também este marcador. Descarte feito depois ainda dá direito a uma reavaliação.
-  - `DIAS_ARQUIVAR_COM_COPIA` vale 7 (`src/saidas-pendencias.js`, único lugar), contados de `criadoEm`. Número
+  - `DIAS_ARQUIVAR_COM_COPIA` vale 15, decisão F1-B do dono em 01/12/2026 (`src/saidas-pendencias.js`, único lugar), contados de `criadoEm`. Número
     escolhido sem decisão do dono (pergunta F1-B).
   - PEND-10 não tem contador: só muda quem pode ser reservado. Quem altera a espera muda juntos `reservar`,
     `motivoEspera`, o diagnóstico e a tela, todos por `liberacaoDependentes`.
@@ -392,7 +392,7 @@ Regra de cada frente: adendo do PEND-10 acima (junto do PEND-06), `docs/pend11-e
   `MUDANCAS_AO_ABRIR` (`tests/fila-ficticia-fase1.test.js`), com o motivo. Hoje são três: o rearme do status do
   CRM (PEND-01), a fusão das versões do pacote de Campo e a nova preparação do conflito pré-envio (PEND-11).
 - **Sem saída pela fila, por enquanto:** item com recibo, item em reserva, pedido que leva arquivo
-  (`intencao.arquivos` ou `preparado.sent`) e resultado desconhecido com menos de 7 dias. A lista por item da
+  (`intencao.arquivos` ou `preparado.sent`) e resultado desconhecido com menos de 15 dias. A lista por item da
   fila fictícia está no caso (g). O anexo de meta ainda não preparado (SYNC-M3) não leva arquivo na intenção
   (os bytes ficam no armazenamento local, sob a `chave` do anexo) e por isso aceita o descarte de "nunca
   enviado", ao contrário do que a frente 4 relatou. Depois de encerrado, a cópia de recuperação deixa de reunir

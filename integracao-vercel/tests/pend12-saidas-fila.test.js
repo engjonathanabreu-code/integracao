@@ -311,13 +311,13 @@ test('PEND-12: o descarte de recusa comprovada pela prévia continua como era (l
  }finally{a.diario.fechar();}
 });
 
-// "Arquivar com cópia": o prazo vem da constante única (F1-B, 7 dias enquanto o dono não responde).
+// "Arquivar com cópia": o prazo vem da constante única (F1-B: 15 dias, decisão do dono em 01/12/2026).
 const DIA=86400000,PRAZO=DIAS_ARQUIVAR_COM_COPIA*DIA;
 // A cópia como a tela a entrega: registra a chamada e confere que nada foi encerrado antes dela.
 const copia=(a,id,resultado=true)=>{const c={chamadas:0,estados:[]};c.baixar=async()=>{c.chamadas++;c.estados.push(a.ler(id).estado);if(resultado instanceof Error)throw resultado;return resultado;};return c;};
 
 test('PEND-12 regra: "Arquivar com cópia" só depois do prazo, e com a mesma prova de que nada foi gravado',()=>{
- assert.equal(DIAS_ARQUIVAR_COM_COPIA,7,'F1-B: 7 dias até o dono decidir; o número só existe nesta constante');
+ assert.equal(DIAS_ARQUIVAR_COM_COPIA,15,'F1-B: 15 dias, decisão do dono em 01/12/2026; o número só existe nesta constante');
  const criadoEm=1_000_000,agora=criadoEm+PRAZO,original={modulo:'metas',preparar:true,intencao:{edicoes:[],arquivos:{}}};
  const nunca={original,estado:'pendente_local',tentativas:0,tentativasTotais:0,criadoEm};
  const enviado={...nunca,payload:[{table:'metas'}],preparado:{antes:{},depois:{}},tentativas:1,tentativasTotais:1,enviadoEm:criadoEm+10};

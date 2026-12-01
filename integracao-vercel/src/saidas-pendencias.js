@@ -9,7 +9,7 @@ import {aplicarIntencao} from './intencoes-edicao.js';
 
 // F1-B, still without the owner's answer: days a request stays pending before
 // "Arquivar com cópia" is offered. The only place this number lives.
-export const DIAS_ARQUIVAR_COM_COPIA=7;
+export const DIAS_ARQUIVAR_COM_COPIA=15;
 const DIA_MS=86400000;
 
 // No write request of this entry ever left the device: the payload is fixed
