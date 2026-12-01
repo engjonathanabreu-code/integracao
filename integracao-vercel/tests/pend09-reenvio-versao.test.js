@@ -161,3 +161,15 @@ test('uma recusa gravada por este código guarda o build que a viu; só outro bu
  assert.deepEqual(f.ler(it.id).reenvioVersao,{versao:'B4',reenvios:1,em:f.relogio.agora});
  await fila.fechar();
 });
+
+test('conflito PT409 comprovado no envio, com ou sem junções automáticas gastas, nunca é rearmado por build (fica com a junção do PEND-11)',async()=>{
+ const f=filaPorBuild(),f0=f.primeira();
+ const gasto=await enfileirarMeta(f0,{metaId:uuid(6)}),novo=await enfileirarMeta(f0,{metaId:uuid(7)});
+ for(const [it,extra] of [[gasto,{conciliacaoAutomatica:{em:1,tentativas:3}}],[novo,{}]])
+  f.editar(it.id,i=>Object.assign(recusado(i),{estado:'bloqueado_conflito',erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'envio'}},extra));
+ const antes=[f.ler(gasto.id),f.ler(novo.id)];
+ await f0.fechar();
+ for(let n=1;n<=7;n++){await f.abrir('B'+n);f.relogio.agora+=DIA;}
+ assert.deepEqual([f.ler(gasto.id),f.ler(novo.id)],antes);
+ await f.fila().fechar();
+});
