@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
+import {checksumIntencao} from '../src/fila-intencoes.js';
 import {revisaoDeRecusa,terminal,motivoEspera} from '../src/estado-sincronizacao.js';
 import {provaParaDescartar,provaParaArquivarComCopia,nuncaSaiuDoAparelho,marcaDoPedido,DIAS_ARQUIVAR_COM_COPIA} from '../src/saidas-pendencias.js';
 import {novaFila,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
@@ -444,5 +445,69 @@ test('PEND-12 "Arquivar com cópia" negado: recibo no servidor, consulta sem res
   c=copia(a,A.id);
   await naoChama(a,async()=>{await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia:c.baixar}),{code:'REVISAO_NECESSARIA'});});
   assert.equal(c.chamadas,0);assert.deepEqual(a.ler(A.id),gravado);
+ }finally{a.diario.fechar();}
+});
+
+// Rascunho antigo que não pode ser convertido: ilegível, ou com pendência e sem a base original.
+const ILEGIVEL='{"db":{"metas":[{"id":"x"',SEM_BASE=JSON.stringify({pending:true,db:{metas:[{id:M,status:'novo'}]}});
+const avisosDe=d=>d.itens().filter(i=>i.estado==='legado_revisao');
+const originalGuardado=async(a,texto)=>a.mem.ler(a.nome,CONTA,await checksumIntencao(texto),'originais');
+
+test('PEND-12 saída do rascunho antigo: o aviso é dispensado depois de baixada a cópia e não volta nas aberturas seguintes',async()=>{
+ const a=ambiente();
+ let outro;
+ try{
+  await a.diario.migrar(ILEGIVEL);await a.diario.migrar(SEM_BASE);
+  // Como era: reabrir recria os avisos (o rascunho antigo continua no armazenamento do aparelho).
+  outro=a.abrir(a.fila);await outro.migrar(ILEGIVEL);await outro.migrar(SEM_BASE);
+  assert.equal(avisosDe(outro).length,2);outro.fechar();
+  const [ilegivel,semBase]=avisosDe(a.diario);
+  assert.deepEqual([ilegivel.id,semBase.id],['legado:'+await checksumIntencao(ILEGIVEL),'legado:'+await checksumIntencao(SEM_BASE)]);
+  assert.equal((await a.diario.previa(ilegivel.id)).somenteExportar,true);
+  const antes=await originalGuardado(a,ILEGIVEL);
+  assert.deepEqual([antes.texto,antes.estado,antes.decisao],[ILEGIVEL,'aguardando_classificacao',undefined]);
+  let chamadas=0;
+  a.relogio.agora+=5000;
+  await a.diario.dispensarLegado(ilegivel.id,{baixarCopia:async aviso=>{chamadas++;assert.equal(aviso.id,ilegivel.id);assert.equal(avisosDe(a.diario).length,2,'baixa antes de dispensar');return true;}});
+  assert.equal(chamadas,1);
+  assert.deepEqual(avisosDe(a.diario).map(i=>i.id),[semBase.id],'só o aviso dispensado saiu da lista');
+  // Nada foi apagado: o texto original continua guardado e na cópia exportada, com a decisão registrada.
+  const depois=await originalGuardado(a,ILEGIVEL);
+  assert.deepEqual(depois,{...antes,decisao:{tipo:'legado_dispensado_apos_copia',em:a.relogio.agora,copiaBaixada:true}});
+  const exportado=(await a.diario.exportar()).originais;
+  assert.deepEqual(exportado.find(o=>o.checksum===depois.checksum),depois);
+  assert.equal(exportado.find(o=>o.texto===SEM_BASE).decisao,undefined);
+  // Aberturas seguintes, com o mesmo rascunho ainda no aparelho: o aviso dispensado não volta; o outro, sim.
+  for(let n=0;n<2;n++){
+   outro=a.abrir(a.fila);await outro.migrar(ILEGIVEL);await outro.migrar(SEM_BASE);
+   assert.deepEqual(avisosDe(outro).map(i=>i.id),[semBase.id]);outro.fechar();
+  }
+  // Um rascunho antigo diferente é outro original: ganha o próprio aviso.
+  outro=a.abrir(a.fila);await outro.migrar(ILEGIVEL+' ');
+  assert.equal(avisosDe(outro).length,1);outro.fechar();
+  // Repetir a dispensa não regrava a decisão.
+  assert.deepEqual(await a.fila.dispensarLegado(CONTA,depois.checksum,{copiaBaixada:true}),depois);
+  assert.deepEqual(await originalGuardado(a,ILEGIVEL),depois);
+ }finally{a.diario.fechar();}
+});
+
+test('PEND-12 saída do rascunho antigo negada: sem cópia baixada o aviso fica, e a saída não vale para item da fila',async()=>{
+ const a=ambiente();
+ try{
+  await a.diario.migrar(ILEGIVEL);
+  const [aviso]=avisosDe(a.diario),antes=await originalGuardado(a,ILEGIVEL);
+  await assert.rejects(a.diario.dispensarLegado(aviso.id),/original preservado/);
+  for(const resultado of [async()=>false,async()=>undefined,async()=>({ok:true}),async()=>{throw new Error('download bloqueado');}])
+   await assert.rejects(a.diario.dispensarLegado(aviso.id,{baixarCopia:resultado}));
+  assert.deepEqual(avisosDe(a.diario).map(i=>i.id),[aviso.id]);
+  assert.deepEqual(await originalGuardado(a,ILEGIVEL),antes);
+  // A fila também exige a cópia confirmada e um original que exista.
+  for(const opcoes of [undefined,{},{copiaBaixada:false},{copiaBaixada:'sim'}])await assert.rejects(a.fila.dispensarLegado(CONTA,antes.checksum,opcoes),{code:'REVISAO_NECESSARIA'});
+  await assert.rejects(a.fila.dispensarLegado(CONTA,'0'.repeat(64),{copiaBaixada:true}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual(await originalGuardado(a,ILEGIVEL),antes);
+  // Um pedido comum da fila não é "aviso de rascunho antigo".
+  const A=await a.alterar({status:'novo'});
+  await assert.rejects(a.diario.dispensarLegado(A.id,{baixarCopia:async()=>true}),{code:'REVISAO_NECESSARIA'});
+  assert.equal(a.ler(A.id).estado,'pendente_local');
  }finally{a.diario.fechar();}
 });

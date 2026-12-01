@@ -127,6 +127,8 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    if(!texto)throw e;
    // Keep malformed/incomplete originals quarantined; never import a whole snapshot.
    const original=await fila.preservarLegado(conta,texto);conferir();
+   // PEND-12: dismissed after its copy was downloaded; the original stays stored.
+   if(original.decisao?.tipo==='legado_dispensado_apos_copia'){await atualizar();return;}
    avisos.push({id:'legado:'+original.checksum,estado:'legado_revisao',original:{modulo:'Rascunho antigo',intencao:{edicoes:[]}},motivo:'O original precisa de revisão antes de ser convertido. Baixe a cópia preservada.',tentativas:0});
    await atualizar();
   }
@@ -442,6 +444,20 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   await aceitarLeitura({...item,preparado:{...item.preparado,sent:arquivos}},remoto);conferir();
   revisao=null;sinalizar();await atualizar();
  }
+ // PEND-12: way out of the old-draft notice (`legado_revisao`). `baixarCopia`
+ // hands the preserved original to the user and must resolve to true; only then
+ // is the decision recorded on that original and the notice removed, here and
+ // on the next openings. Nothing is erased and nothing is sent.
+ async function dispensarLegado(id,{baixarCopia}={}){
+  const aviso=avisos.find(a=>a.id===id&&a.estado==='legado_revisao');
+  if(!aviso)throw Object.assign(Error('Este aviso não está mais na lista. Atualize as pendências.'),{code:'REVISAO_NECESSARIA'});
+  if(typeof baixarCopia!=='function')throw Error('Baixe o original preservado antes de dispensar este aviso.');
+  const baixada=await baixarCopia(aviso);conferir();
+  if(baixada!==true)throw Object.assign(Error('A cópia não foi baixada. O aviso continua na lista.'),{code:'REVISAO_NECESSARIA'});
+  await fila.dispensarLegado(conta,id.slice('legado:'.length),{copiaBaixada:true});conferir();
+  if(avisos.includes(aviso))avisos.splice(avisos.indexOf(aviso),1);
+  await atualizar();
+ }
  async function rearmarCadastro(auditoriaId){
   await corrente.catch(()=>{});conferir();
   const rearmado=await fila.rearmarCadastro(conta,auditoriaId);conferir();
@@ -498,5 +514,5 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const salvo=await fila.exportar(conta),ids=new Set(salvo.intencoes.map(i=>i.id));
   return {...salvo,naoPersistidas:emCurso.filter(i=>!ids.has(i.id))};
  }
- return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,arquivarComCopia,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
+ return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,arquivarComCopia,dispensarLegado,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
 }
