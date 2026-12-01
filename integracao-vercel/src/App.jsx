@@ -6569,7 +6569,7 @@ export default function App() {
           {!AMBIENTE.DEMO && <AvisoSincronizacao sync={compartilhado} home={rota.pag==="home"}/>}
           {!AMBIENTE.DEMO && <AtualizacaoAplicativo usuario={usuario} sync={compartilhado}/>}
 
-          {!AMBIENTE.DEMO && <><SuporteRemotoExecutor usuario={usuario} sync={compartilhado}/><PendenciasSincronizacao sync={compartilhado}/><DiagnosticoSincronizacao sync={compartilhado} usuario={usuario} usuarios={db.usuarios||[]}/></>}
+          {!AMBIENTE.DEMO && <><SuporteRemotoExecutor usuario={usuario} sync={compartilhado}/><PendenciasSincronizacao sync={compartilhado} abrirRegistro={ir}/><DiagnosticoSincronizacao sync={compartilhado} usuario={usuario} usuarios={db.usuarios||[]}/></>}
           {!AMBIENTE.DEMO && compartilhado.reservasPreservadas>0 && <details className="ajuda" style={{padding:"8px 18px"}}><summary>Cópias históricas de reservas ({compartilhado.reservasPreservadas})</summary><p>Estas cópias estão arquivadas para consulta. Confira em Pendências se há alguma alteração ativa que ainda precisa de revisão.</p><button className="btn btn-sm" onClick={compartilhado.reopen}>Baixar cópia das reservas</button></details>}
           {!AMBIENTE.DEMO && compartilhado.conflitos.length>0 && <RevisaoConcorrencia dados={db} conflitos={compartilhado.conflitos} resolver={compartilhado.resolverConflitos}/> }
           <ArquivoCadastros db={db} usuario={usuario} mutar={mutar} carregarMunicipio={carregarMunicipio} etapaDoNucleo={etapaProcesso} pronto={AMBIENTE.DEMO || compartilhado.summaryReady} Modal={Modal} setToast={setToast}>

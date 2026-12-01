@@ -11,6 +11,7 @@ import * as filaSync from './fila-intencoes.js';
 import {avisoAguardandoEnvio} from './aviso-aguardando-envio.js';
 import {temConexao} from './conexao-rede.js';
 import {temSessao} from './dados-compartilhados.js';
+import {correcaoPelaTela,correcaoJaGuardada,TEXTO_CORRIGIR,TEXTO_RETOMAR_MESMO,TEXTO_JA_GUARDADA,textoDescartarRecusa} from './correcao-pendencia.js';
 const estados={persistencia_falhou:'Ainda não guardada — exporte antes de sair',legado_revisao:'Original preservado para revisão',pendente_local:'Guardada no aparelho',resultado_desconhecido:'Resultado desconhecido',confirmado_aguardando_leitura:'Confirmada; aguardando leitura',bloqueado_conflito:'Valores diferentes — revisar',bloqueado_validacao:'Campos ou vínculos — revisar',falha_transitoria:'Aguardando nova tentativa'};
 const motivos={RESPONSAVEL_INDISPONIVEL:'O responsável escolhido não está ativo no cadastro atual.',IDENTIDADE_OUTRA_META:'Um item pertence a outra meta. Preserve o histórico.',23503:'Uma referência está indisponível.',ARQUIVO_LOCAL_AUSENTE:'O arquivo original não está disponível neste aparelho.'};
 // PEND-04: gravada no servidor (há recibo); só a leitura continua sendo conferida.
@@ -78,9 +79,12 @@ function EnviarSemResponsaveis({lista,ocupado,enviar}){
  return <><p>{t.aviso}</p><button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(t.confirmar))enviar();}}>{t.botao}</button></>;
 }
 const valor=v=>v===undefined?'Não disponível nesta leitura':v===null?'Ausente':typeof v==='object'?JSON.stringify(v,null,2):String(v);
-export default function PendenciasSincronizacao({sync}){
+export default function PendenciasSincronizacao({sync,abrirRegistro}){
  const [ocupado,setOcupado]=useState(false);
  const p=sync.previaPendencia&&sync.pendencias?.some(i=>i.id===sync.previaPendencia.id)?sync.previaPendencia:null;
+ // PEND-09: na recusa de validação de um registro com formulário, a ação principal é corrigir pela tela.
+ const correcao=p&&!p.somenteExportar&&typeof abrirRegistro==='function'?correcaoPelaTela(p.item):null;
+ const jaGuardada=!!correcao&&correcaoJaGuardada(p.item,sync.pendencias);
  const executar=async fn=>{if(ocupado)return;setOcupado(true);try{await fn();}finally{setOcupado(false);}};
  const item=(i,raiz=null)=>{
   const atraso=atrasada(i),indisponivel=registroIndisponivel(i);
@@ -110,6 +114,11 @@ export default function PendenciasSincronizacao({sync}){
   {p&&<section aria-label="Prévia da recuperação"><strong>Revisão: {p.item.original.modulo}</strong>
    <p>Pedido {p.id.slice(0,8)}. {orientacaoPendencia(p.item)}</p>
    <DetalhesValidacao item={p.item}/>
+   {correcao&&<div role="group" aria-label="Corrigir e reenviar">
+    <p>{jaGuardada?TEXTO_JA_GUARDADA:TEXTO_CORRIGIR}</p>
+    {!jaGuardada&&<button className="btn btn-sm btn-primario" disabled={ocupado} onClick={()=>{sync.fecharPrevia?.();abrirRegistro(correcao.rota);}}>Corrigir e reenviar</button>}
+    <p>{TEXTO_RETOMAR_MESMO}</p>
+   </div>}
    {p.somenteExportar?<p>{p.item.motivo}<button className="btn btn-sm" onClick={sync.reopen}>Baixar original preservado</button></p>:<>
     {p.leitura&&(p.leitura.campos.length>0||p.leitura.arquivos.length>0)?<section aria-label="Revisar leitura após recibo" style={{overflowWrap:'anywhere'}}>
      <p>A gravação tem recibo, mas estes valores não aparecem na leitura atual. Reconhecer essa leitura não reenvia a alteração. O conteúdo original continuará no histórico local, disponível para exportação.</p>
@@ -119,7 +128,7 @@ export default function PendenciasSincronizacao({sync}){
      <button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm('Reconhecer os valores e arquivos atuais desta prévia sem reenviar a alteração? O pedido e o conteúdo original continuarão arquivados neste aparelho.'))executar(sync.reconhecerPendencia);}}>Reconhecer valores atuais sem reenviar</button>
     </section>:p.conflitos.length&&!(p.item.estado.startsWith('bloqueado')&&!revisaoDeRecusa(p.item)&&!p.item.recibo)?<RevisaoConcorrencia key={p.id} conflitos={p.conflitos} dados={p.dados} resolver={escolhas=>executar(()=>sync.resolverPendencia(escolhas))}/>:<><details><summary>Ver alterações preservadas</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:300,overflow:'auto'}}>{JSON.stringify(p.edicoes,null,2)}</pre></details><button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.resolverPendencia({}))}>Confirmar retomada deste item</button>
      {p.responsaveisIndisponiveis?.length>0&&<EnviarSemResponsaveis lista={p.responsaveisIndisponiveis} ocupado={ocupado} enviar={()=>executar(()=>sync.resolverPendencia({},{semResponsaveis:true}))}/>}</>}
-    {revisaoDeRecusa(p.item)&&!p.item.recibo&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm('Descartar somente esta alteração recusada e manter os valores compartilhados? O original ficará arquivado no histórico local.'))executar(sync.descartarPendencia);}}>Descartar esta alteração sem aplicar</button>}
+    {revisaoDeRecusa(p.item)&&!p.item.recibo&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(textoDescartarRecusa(p.item)))executar(sync.descartarPendencia);}}>Descartar esta alteração sem aplicar</button>}
    </>}
    <button className="btn btn-sm" disabled={ocupado} onClick={sync.fecharPrevia}>Fechar prévia</button>
   </section>}

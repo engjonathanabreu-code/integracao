@@ -13,11 +13,16 @@
 //     descartado): as duas reavaliações do conflito antigo não se somam;
 // (g) a fila fictícia de referência (formato do commit f0ef086) no código das
 //     quatro frentes juntas: saídas por item, sete dias sem laço e sem reenvio.
+// Fase 1, onda 2:
+// (h) PEND-09 (reenvio por build) com PEND-01 (rearme do espelho do CRM) e
+//     PEND-07 (retomada da pausa por versão): nunca dois caminhos no mesmo build.
 // Fila real com IndexedDB em memória e relógio simulado; somente dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {processarIntencao} from '../src/fila-intencoes.js';
+import {abrirFilaIntencoes} from '../src/fila-intencoes.js';
+import {criarIndexedDBMemoria} from './apoio-indexeddb-memoria.js';
 import {atrasoProximaPassagem,PISO_PASSAGEM_MS} from '../src/agenda-passagem.js';
 import {classificarFalha,requerRevisaoFila,leituraDivergenteComRecibo,reciboLiberaSeguintes,motivoEspera,terminal,pausaDeVersao,
  podeRetomarFalhaVersao,ESPERA_RELEITURA_LONGA_MS,VERSAO_REGRAS_STATUS_CRM,VERSAO_REGRAS_CONFIRMACAO,conflitoPreEnvio} from '../src/estado-sincronizacao.js';
@@ -572,9 +577,12 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  assert.deepEqual(f.fotografia(),aberta,'perguntar pela saída não grava nada');
  const grupo=(par,rotulos)=>Object.fromEntries(rotulos.map(r=>[r,par]));
  const ANTIGAS=['legado-rascunho','conflito-preparacao-meta','recusa-vinculo','corr-crm','dep-b','dep-c','dep-d','dep-evento'];
- const EM_REVISAO=['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-varios','recusa-notificacao','recusa-evento',
-   'recusa-permissao','recusa-indisponivel','recusa-nao-comprovada','recusa-nao-comprovada-consultada','versao-esgotada','repetida-500'];
- const SEM_RESULTADO=['recusa-crm','tempo-limite'];
+ const EM_REVISAO=['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-evento',
+   'recusa-nao-comprovada','recusa-nao-comprovada-consultada','versao-esgotada','repetida-500'];
+ // PEND-09: as recusas comprovadas que a abertura rearmou pelo reenvio por versão ficam com resultado
+ // desconhecido até a consulta do pedido da primeira passagem com rede, como recusa-crm (PEND-01).
+ const REENVIO_VERSAO=['recusa-varios','recusa-notificacao','recusa-permissao','recusa-indisponivel'];
+ const SEM_RESULTADO=['recusa-crm','tempo-limite',...REENVIO_VERSAO];
  // Na fotografia nenhum item tem os DIAS_ARQUIVAR_COM_COPIA dias (15, decisão F1-B do dono): só há descarte.
  assert.deepEqual(saidas,{
   // Nunca saíram do aparelho: descarte sem rede.
@@ -597,7 +605,7 @@ test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e
  assert.deepEqual(porMotivo,{
   'gravado, aguardando leitura':['foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','recibo-lote-vazio'],
   'leva arquivo':['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','recusa-anexo'],
-  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','recusa-crm','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
+  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','recusa-crm','recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
   'em reserva':['reserva-ativa'],
  });
  await f.fila.fechar();
@@ -610,13 +618,18 @@ test('(g) fila fictícia no código integrado: sete dias de passagens sem laço,
  const semResultado=new Set(aberta.filter(i=>i.estado==='resultado_desconhecido'&&Array.isArray(i.payload)).map(R)),bloqueados=aberta.filter(i=>i.estado.startsWith('bloqueado'));
  // Servidor fictício: responde a consulta do pedido como o servidor que gerou a fila, aceita o que chegar e
  // nunca confere a leitura de quem já estava "gravado; conferindo".
+ // PEND-09: as recusas comprovadas que a abertura rearmou (reenvio por versão) são recusadas de novo, pela mesma regra.
+ const reenvioVersao=new Map(aberta.filter(i=>i.reenvioVersao).map(i=>[R(i),arquivo.find(x=>x.conta===i.conta&&x.id===i.id).erro]));
+ assert.deepEqual([...reenvioVersao.keys()].sort(),['recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios']);
  const recibos=new Map(Object.entries(f.dados.recibosNoServidor)),chamadas=[];
  const opcoes={
   preparar:async item=>{chamadas.push(['preparar',R(item)]);return {operacoes:[{table:'t',key:{id:item.id},changes:{v:1}}],antes:{},depois:{}};},
   consultarRecibo:async item=>{chamadas.push(['consultar',R(item)]);return structuredClone(recibos.get(item.pedido)??null);},
-  enviar:async item=>{chamadas.push(['enviar',R(item)]);const recibo={aliases:{}};recibos.set(item.pedido,recibo);return recibo;},
+  enviar:async item=>{chamadas.push(['enviar',R(item)]);const e=reenvioVersao.get(R(item));if(e)throw erroCom('recusado de novo',{code:e.codigo,status:e.status});
+   const recibo={aliases:{}};recibos.set(item.pedido,recibo);return recibo;},
   reler:async item=>{if(emLeitura.has(item.id))throw divergiu();}};
  const de=tipo=>chamadas.filter(c=>c[0]===tipo).map(c=>c[1]);
+ const abertaEm=relogio.agora;
  const semana=await simular({fila,relogio,opcoes,duracao:7*DIA});
  // Sem laço: em sete dias a fila passou algumas dezenas de vezes (as conferências de leitura), não a cada 3 s (201.600).
  assert.ok(semana.passagens<150,`${semana.passagens} passagens em sete dias`);
@@ -631,7 +644,11 @@ test('(g) fila fictícia no código integrado: sete dias de passagens sem laço,
  }
  assert.ok(de('consultar').includes('resposta-perdida')&&!enviados.includes('resposta-perdida'),'o que o servidor já tinha gravado não é reenviado');
  assert.deepEqual([...enviados].sort(),['comercial-v1','conflito-preparacao-meta','corr-crm','dep-c','dep-d','desconhecido-rede','falha-429','foto-v2','meta-anexo','meta-comentario','pausa-versao',
-  'pendente-config','pendente-ficha','pendente-meta-nova','pendente-remessa','preparacao-sem-rede','recusa-crm','reserva-abandonada','reserva-ativa','sessao-401','tempo-limite']);
+  'pendente-config','pendente-ficha','pendente-meta-nova','pendente-remessa','preparacao-sem-rede','recusa-crm','recusa-indisponivel','recusa-notificacao','recusa-permissao','recusa-varios',
+  'reserva-abandonada','reserva-ativa','sessao-401','tempo-limite']);
+ // PEND-09: cada recusa rearmada saiu uma vez neste build, depois da consulta; recusada de novo, volta à revisão e
+ // não sai mais na semana (o mesmo build nunca reenvia). O marcador guarda o build e a contagem.
+ for(const r of reenvioVersao.keys())assert.deepEqual([f.ler(r).estado,f.ler(r).proximaTentativa,f.ler(r).reenvioVersao],['bloqueado_validacao',MAX,{versao:VERSAO_CLIENTE,reenvios:1,em:abertaEm}],r);
  // Quem estava em revisão ao abrir continua exatamente como estava: nada preparado, consultado ou enviado por conta própria.
  for(const b of bloqueados){
   assert.deepEqual(f.ler(b.id),b,R(b));
@@ -656,7 +673,8 @@ test('(g) fila fictícia no código integrado: sete dias de passagens sem laço,
  await simular({fila,relogio,opcoes,duracao:HORA});
  assert.deepEqual(chamadas.slice(antes).filter(c=>c[0]!=='consultar'),[['preparar','dep-b'],['enviar','dep-b']],'só dep-b anda, uma vez');
  assert.equal(f.ler('dep-b').estado,'confirmado');
- assert.ok(!de('enviar').includes('recusa-varios'),'o pedido descartado nunca é reenviado');
+ assert.ok(!chamadas.slice(antes).some(c=>c[0]==='enviar'&&c[1]==='recusa-varios'),'o pedido descartado nunca é reenviado');
+ assert.equal(de('enviar').filter(r=>r==='recusa-varios').length,1,'só o reenvio por versão, antes do descarte');
  // Nada sumiu: os mesmos itens do arquivo, em todas as contas, e o que já estava encerrado continua igual.
  const fim=f.fotografia().intencoes;
  assert.deepEqual(fim.map(i=>i.conta+'|'+i.id),arquivo.map(i=>i.conta+'|'+i.id));
@@ -664,5 +682,38 @@ test('(g) fila fictícia no código integrado: sete dias de passagens sem laço,
   assert.deepEqual([i.original,i.checksum,i.pedido,i.ordem],[arquivo[n].original,arquivo[n].checksum,arquivo[n].pedido,arquivo[n].ordem],i.id);
   if(terminal(arquivo[n]))assert.deepEqual(i,arquivo[n],i.id);
  }
+ await fila.fechar();
+});
+
+// (h) A mesma fila aberta por builds diferentes (VERSAO_CLIENTE). Servidor fictício que recusa sempre.
+test('(h) PEND-09 com PEND-01 e PEND-07: cada item sai no máximo uma vez por build, por um caminho só',async()=>{
+ const mem=criarIndexedDBMemoria(),relogio={agora:1_000_000},nome='fila-h-'+Math.random().toString(36).slice(2);
+ const ler=id=>mem.ler(nome,CONTA,id),editar=(id,fn)=>mem.editar(nome,CONTA,id,fn);
+ let fila=abrirFilaIntencoes({indexedDB:mem.indexedDB,nome,agora:()=>relogio.agora,aleatorio:()=>1,versaoCliente:'B0'});
+ const abrir=async build=>{await fila.fechar();fila=abrirFilaIntencoes({indexedDB:mem.indexedDB,nome,agora:()=>relogio.agora,aleatorio:()=>1,versaoCliente:build});await fila.listar(CONTA);};
+ const crm=await enfileirarMeta(fila,{metaId:uuid(81)}),versao=await enfileirarMeta(fila,{metaId:uuid(82)});
+ const enviado={estado:'bloqueado_validacao',fase:'envio',preparado:{antes:{},depois:{}},tentativas:1,tentativasTotais:1,falhas:1,enviadoEm:900_000,proximaTentativa:MAX};
+ // Ficha recusada pelo espelho do status do CRM (PEND-01) e pedido que esgotou a pausa por versão (PEND-07), ambos gravados pelo código de antes.
+ editar(crm.id,i=>Object.assign(i,enviado,{original:{...i.original,modulo:'processos'},payload:[{table:'integracao_moradores',key:{colecao:'processos',registro_id:uuid(81)},
+  expected:{dados:{requerente:{statusCRM:'Cliente novo'}}},changes:{dados:{requerente:{statusCRM:'Cliente Ativo'}}}}],
+  erro:{status:400,codigo:'23514',categoria:'validacao',regra:'integracao_crm_cards_status_check',rejeicaoConfirmada:true,fase:'envio'}}));
+ editar(versao.id,i=>Object.assign(i,enviado,{payload:[{table:'integracao_metas',key:{id:uuid(82)},changes:{titulo:'x'}}],
+  erro:{status:400,codigo:'42703',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio',versaoCliente:'B0',versaoEsgotada:true}}));
+ const envios=[];
+ const opcoes={...sessao,preparar:semRede,reler:async()=>{},consultarRecibo:async()=>null,
+  enviar:async i=>{envios.push([i.id===crm.id?'crm':'versao',build]);throw i.id===crm.id?erroCom('Registro inválido',{code:'P0001',status:400}):erroCom('column does not exist',{code:'42703',status:400});}};
+ let build;
+ for(build of ['B1','B1','B2','B2','B3']){
+  await abrir(build);
+  for(let n=0;n<5;n++){try{if(!await processarIntencao(fila,opcoes))break;}catch{}}
+  relogio.agora+=4*DIA;
+ }
+ const porBuild=envios.reduce((m,[q,b])=>({...m,[q+'@'+b]:(m[q+'@'+b]||0)+1}),{});
+ // A ficha sai pelo PEND-01 no B1 (recusada por outra regra, o rearme dele fica gasto) e pelo PEND-09 no B2 e no B3.
+ // O pedido de versão só sai pelo PEND-07: no B1 a retomada e uma tentativa da pausa (que esgota os 3 dias e
+ // volta à revisão com o build), depois uma retomada por build. Nunca pelo PEND-09.
+ assert.deepEqual(porBuild,{'crm@B1':1,'crm@B2':1,'crm@B3':1,'versao@B1':2,'versao@B2':1,'versao@B3':1});
+ assert.deepEqual([ler(crm.id).statusCrmRegrasVersao,ler(crm.id).reenvioVersao.reenvios,ler(crm.id).reenvioVersao.versao],[VERSAO_REGRAS_STATUS_CRM,2,'B3']);
+ assert.equal(ler(versao.id).reenvioVersao,undefined,'o pedido de versão nunca é rearmado pelo PEND-09');
  await fila.fechar();
 });

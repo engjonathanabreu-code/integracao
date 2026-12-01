@@ -292,7 +292,8 @@ test('falha de versão gravada como bloqueio pelo cliente antigo é rearmada uma
   erro:{status:400,codigo:'42703',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}});});
  editar(semEnvio.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'preparacao',falhas:1,proximaTentativa:MAX,erro:{status:404,codigo:'PGRST202',categoria:'validacao',rejeicaoConfirmada:true,fase:'preparacao'}});});
  editar(regra.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload:[operacao(uuid(22))],preparado:{antes:{},depois:{}},enviadoEm:relogio.agora-1000,tentativas:1,tentativasTotais:1,falhas:1,proximaTentativa:MAX,
-  erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}});});
+  // PEND-09: recusa vista por este build; o reenvio por versão só vem com outro build.
+  erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'},reenvioVersao:{versao:VERSAO_CLIENTE}});});
  const regraAntes=ler(regra.id),originalAntes=ler(antigo.id).original;
  await fila.fechar();
  const reaberta=abrir();await reaberta.listar(CONTA);
