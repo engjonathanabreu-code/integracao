@@ -1,5 +1,6 @@
 import {igualSemantico,igualCampo,adaptadorCampo,conjuntoValido} from './igualdade-semantica.js';
 import {exclusaoSemDisputa} from './exclusao-sem-disputa.js';
+import {juntarPreferenciaNotificacao} from './notificacoes-usuario.js';
 const copiar=x=>x===undefined?undefined:structuredClone(x);
 const objeto=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const identificados=xs=>xs.every(x=>objeto(x)&&typeof x.id==='string')&&new Set(xs.map(x=>x.id)).size===xs.length;
@@ -28,6 +29,9 @@ export function conciliarEdicoes(base,local,remoto,escolhas={},{colecao}={}) {
   // PEND-11: a local deletion wins over unrelated remote changes; only a change
   // in the field that decides the deletion stays a conflict (exclusao-sem-disputa.js).
   if(l===undefined&&exclusaoSemDisputa(colecao,campo,b,r))return undefined;
+  // PEND-11: the same account acting on one notification from two devices is
+  // never a review; the most recent action wins (notificacoes-usuario.js).
+  if(colecao==='usuarios'&&campo.length===2&&campo[0]==='notificacoesPreferencias'&&objeto(l)&&objeto(r))return juntarPreferenciaNotificacao(b,l,r);
   if(adaptador?.tipo==='conjunto'&&[b,l,r].every(x=>conjuntoValido(x,adaptador)))return mesclarConjunto(b,l,r);
   if(Array.isArray(b)&&Array.isArray(l)&&Array.isArray(r)&&[b,l,r].every(identificados)) {
    return [...new Set([...r,...l].map(x=>x.id))].flatMap(id=>{

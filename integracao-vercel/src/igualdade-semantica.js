@@ -41,6 +41,12 @@ export const adaptadoresCampo=Object.freeze([
  // Presença é local ao aparelho; prepararEdicao e complementos() nunca a gravam.
  {colecao:'usuarios',caminho:['online'],tipo:'gerado_servidor'},
  {colecao:'usuarios',caminho:['ultimaAtividade'],tipo:'gerado_servidor'},
+ // PEND-11: `versao` (aleatória) e `alteradaEm` identificam a ação de um aparelho
+ // sobre a notificação (alterarNotificacoes em notificacoes-usuario.js). Outro
+ // aparelho da mesma conta regrava os dois ao agir na mesma notificação: não são
+ // o efeito a conferir. `lida`, `arquivada` e `arquivadaEm` continuam estritos.
+ {colecao:'usuarios',caminho:['notificacoesPreferencias','*','versao'],tipo:'gerado_servidor'},
+ {colecao:'usuarios',caminho:['notificacoesPreferencias','*','alteradaEm'],tipo:'gerado_servidor'},
  // O aparelho grava new Date().toISOString() ('…Z') e o PostgreSQL devolve o mesmo
  // instante como '…+00:00'. `acompanha`: o carimbo descreve a mudança daquele campo;
  // se as duas partes chegaram ao mesmo valor dele, vale o carimbo do servidor.
