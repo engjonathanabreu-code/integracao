@@ -126,7 +126,7 @@ test('PEND-09 na tela: reenvio automático esgotado tem texto próprio; "Corrigi
  }finally{await f.fila.fechar();}
 });
 
-test('PEND-12 tela: recusas iguais (mesmo módulo, código e regra) ganham ação em lote, com a contagem e a cópia antes',()=>{
+test('PEND-12 tela: recusas iguais (mesmo módulo, código, categoria e regra conhecida) ganham ação em lote, com a contagem e a cópia antes',()=>{
  const agora=1_000_000,enviado=(id,erro,extra={})=>({id,estado:'bloqueado_validacao',tentativas:1,tentativasTotais:1,enviadoEm:10,criadoEm:1,payload:[{table:'processos'}],preparado:{antes:{},depois:{}},
   erro:{status:400,categoria:'validacao',rejeicaoConfirmada:true,fase:'envio',...erro},original:{modulo:'processos',preparar:true,intencao:{edicoes:[],arquivos:{}}},...extra});
  const regra={codigo:'23514',regra:'processos_etapa_check'};
@@ -144,6 +144,13 @@ test('PEND-12 tela: recusas iguais (mesmo módulo, código e regra) ganham açã
  // A contagem de gravações inclui as que um pedido composto juntou.
  const composto=enviado('k',regra,{original:{modulo:'processos',preparar:true,compoe:['x','y','z'],intencao:{edicoes:[],arquivos:{}}}});
  assert.match(gruposRecusasIguais([itens[0],composto],{agora})[0].confirmar,/elas juntam 4 gravações/);
+ // Causa não identificada não forma lote: dois P0001 sem regra (registro indisponível x regra de negócio), dois
+ // 23503 iguais, ou a mesma regra em categorias diferentes.
+ const indisponivel=enviado('m1',{codigo:'P0001',categoria:'registro_indisponivel'}),negocio=enviado('m2',{codigo:'P0001',categoria:'validacao'});
+ assert.deepEqual(gruposRecusasIguais([indisponivel,negocio],{agora}),[]);
+ assert.deepEqual(gruposRecusasIguais([enviado('r1',{codigo:'23503'}),enviado('r2',{codigo:'23503'})],{agora}),[]);
+ assert.deepEqual(gruposRecusasIguais([enviado('c1',regra),enviado('c2',{...regra,categoria:'outra'})],{agora}),[]);
+ assert.deepEqual(gruposRecusasIguais([enviado('k1',{codigo:'23514',restricao:'processos_kanban_prioridade_check'}),enviado('k2',{codigo:'23514',restricao:'processos_kanban_prioridade_check'})],{agora}).map(g=>g.ids),[['k1','k2']],'restrição conhecida forma lote');
 });
 
 test('PEND-09 e 11 na tela: o pedido novo da junção automática avisa que junta várias gravações, seguindo original.substitui',()=>{

@@ -1041,7 +1041,7 @@ function ambienteGeral(inicial={}){
   enviar:async(payload,pedido)=>{
    chamadas.envios.push(pedido);
    if(payload.some(op=>ganchos.versaoAntiga.has(op.key.id)))throw erroCom('column "prioridade" does not exist',{status:400,code:'42703'});
-   if(payload.some(op=>String(op.changes?.status).startsWith('invalido')))throw erroCom('new row violates check constraint "status_check"',{status:400,code:'23514'});
+   if(payload.some(op=>String(op.changes?.status).startsWith('invalido')))throw erroCom(`new row violates check constraint "${ganchos.restricao||'status_check'}"`,{status:400,code:'23514'});
    for(const op of payload){servidor[op.table]=linhas(servidor,op.table).filter(r=>r.id!==op.key.id);if(!op.remove)servidor[op.table].push(structuredClone(op.changes));}
    const recibo={aliases:{}};recibos.set(pedido,recibo);return recibo;
   },
@@ -1192,7 +1192,8 @@ test('(n) PEND-10 completo e 12: grupo atômico (ficha e núcleo) recusado não 
   const grupo=parteDe(itens,'processos',P1),avisoGrupo=parteDe(itens,'notificacoes',AV2);
   assert.equal(grupo.id,parteDe(itens,'nucleos',NUC).id,'ficha e núcleo no mesmo pedido');
   assert.deepEqual([itens.length,avisoGrupo.original.divisao.origens],[2,[grupo.id]]);
-  // Lista com duas metas recusadas pela mesma regra e um aviso.
+  // Lista com duas metas recusadas pela mesma regra (restrição conhecida) e um aviso.
+  a.ganchos.restricao='processos_kanban_prioridade_check';
   await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';registroDe(db,'metas',M2).status='invalido-2';db.notificacoes.push({id:AV,texto:'Metas'});});
   itens=await a.itens();
   const [pM1,pM2,pAv]=[parteDe(itens,'metas',M1),parteDe(itens,'metas',M2),parteDe(itens,'notificacoes',AV)];

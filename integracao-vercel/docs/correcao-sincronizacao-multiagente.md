@@ -511,7 +511,7 @@ dentro dos grupos G1 a G4 (resposta F1-A do dono).
   - Parte do rascunho antigo: id calculado do conteúdo (`idDaParte`, nunca o id da gravação inteira), para a
     reimportação a cada abertura não duplicar.
 - **Marcadores e tetos:** nenhum novo. A divisão não cria tentativa automática; o encerramento do aviso é terminal
-  e acontece uma vez. Lote de recusas iguais só com 2 ou mais (mesmo módulo, código e regra ou restrição).
+  e acontece uma vez. Lote de recusas iguais só com 2 ou mais (mesmo módulo, código, categoria e regra ou restrição conhecida; recusa sem regra nem restrição identificada fica fora do lote).
 - **Com as outras frentes:** parte de um registro só tem `registroUnico` e entra na composição e em "Corrigir e
   reenviar"; grupo G2/G3/G4 e aviso não (o aviso tem dependência declarada, então também não passa à frente pela
   liberação do PEND-10). Reenvio por build e pausa por versão valem por parte, cada uma por um caminho só (item (p)).

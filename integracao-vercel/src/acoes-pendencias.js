@@ -103,14 +103,18 @@ export function situacaoPendencia(i,{agora=Date.now()}={}){
  return partes.join(' ');
 }
 
-// Recusas iguais: mesmo módulo, mesmo código e mesma regra (ou restrição),
-// comprovadas pelo servidor e com descarte possível. Grupos de duas ou mais
-// recebem uma ação em lote, com a contagem e a cópia baixada antes.
+// Recusas iguais: mesmo módulo, mesmo código, mesma categoria e mesma regra (ou
+// restrição) conhecida, comprovadas pelo servidor e com descarte possível.
+// Recusa sem regra nem restrição identificada (P0001 genérico, 23503, 23505,
+// 42501, restrição fora da lista) não tem causa comum comprovada e fica fora
+// do lote. Grupos de duas ou mais recebem uma ação em lote, com a contagem e
+// a cópia baixada antes.
 export function gruposRecusasIguais(pendencias,{agora=Date.now(),itens=pendencias}={}){
  const grupos=new Map();
  for(const i of pendencias||[]){
   if(i?.estado!=='bloqueado_validacao'||!revisaoDeRecusa(i)||i.recibo||!i.erro?.codigo||!provaParaDescartar(i,agora))continue;
-  const regra=i.erro.regra||i.erro.restricao||null,chave=JSON.stringify([i.original?.modulo||'',i.erro.codigo,regra]);
+  const regra=i.erro.regra||i.erro.restricao||null;if(!regra)continue;
+  const chave=JSON.stringify([i.original?.modulo||'',i.erro.codigo,i.erro.categoria||null,regra]);
   if(!grupos.has(chave))grupos.set(chave,{chave,modulo:i.original?.modulo||'alteração',codigo:i.erro.codigo,regra,itens:[]});
   grupos.get(chave).itens.push(i);
  }
