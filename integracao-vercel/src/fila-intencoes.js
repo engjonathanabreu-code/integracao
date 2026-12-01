@@ -16,6 +16,7 @@ import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
 import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
+import {conciliacoesFeitas,conciliacaoAutomaticaPendente,podeReavaliarConflito,marcarConflitoReavaliado} from './estado-sincronizacao.js';
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 import {planoComposicao} from './composicao-intencoes.js';
@@ -567,17 +568,65 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return total;
   });
  }
- // SYNC-M4: durable one-shot marker for the automatic field merge after a
+ // SYNC-M4, PEND-11: durable marker of each automatic field merge after a
  // refused conflict. Written before the attempt and never cleared, so a crash,
- // another tab or a later pass cannot repeat it. State, payload, error and
- // counters are untouched: the item stays in review unless it is replaced.
- async function marcarConciliacaoAutomatica(conta,id,modulos){
+ // another tab or a later pass cannot repeat it; the count has a ceiling and the
+ // next attempt has a wait (podeConciliarRecusaAutomaticamente, this queue's
+ // clock). State, payload, error and counters are untouched: the item stays in
+ // review unless it is replaced.
+ async function marcarConciliacaoAutomatica(conta,id){
   contaValida(conta);
   return transacao('readwrite',async s=>{
    const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
-   if(!item||!podeConciliarRecusaAutomaticamente(item,tempo,modulos))return null;
-   item.conciliacaoAutomatica={em:tempo};item.atualizadoEm=tempo;
+   if(!item||!podeConciliarRecusaAutomaticamente(item,tempo))return null;
+   item.conciliacaoAutomatica={...item.conciliacaoAutomatica,em:tempo,tentativas:conciliacoesFeitas(item)+1};item.atualizadoEm=tempo;
    await requisicao(s.intencoes.put(item));return item;
+  });
+ }
+ // PEND-11: the request created by that merge carries the attempts already
+ // spent on the request it replaced (`de`), so the ceiling is one per chain.
+ // Only that marker lets a replacement be merged again; a replacement made by
+ // the user in the review never gets it. Idempotent.
+ async function herdarConciliacaoAutomatica(conta,id){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const novo=await requisicao(s.intencoes.get([conta,id]));
+   const anterior=novo?.original?.substitui?await requisicao(s.intencoes.get([conta,novo.original.substitui])):null;
+   if(!novo||novo.conciliacaoAutomatica||anterior?.estado!=='substituido'||anterior.substituidaPor!==id||!anterior.conciliacaoAutomatica)return null;
+   novo.conciliacaoAutomatica={em:anterior.conciliacaoAutomatica.em,tentativas:conciliacoesFeitas(anterior),de:anterior.id};
+   await requisicao(s.intencoes.put(novo));return novo;
+  });
+ }
+ // PEND-11: the merge left nothing to write: every value this refused request
+ // wanted is what the server already returns. Closed as dispensed (it has no
+ // receipt), only for the attempt marked at `em` and with `ausencia`, the
+ // explicit JSON null of the request lookup made in that attempt. Nothing is
+ // sent and nothing is erased (original, payload and error stay stored).
+ async function encerrarConciliadaJaPresente(conta,id,{ausencia,em}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
+   // The attempt in progress is already counted: judged as it was before it.
+   if(ausencia!==null||!item||!Number.isFinite(em)||item.conciliacaoAutomatica?.em!==em||!conciliacaoAutomaticaPendente({...item,conciliacaoAutomatica:{...item.conciliacaoAutomatica,tentativas:conciliacoesFeitas(item)-1}},tempo))return null;
+   item.decisao={tipo:'ja_presente_no_servidor',em:tempo,origem:'conciliacao_automatica',estadoAnterior:item.estado};
+   item.estado='dispensado';item.atualizadoEm=tempo;
+   await requisicao(s.intencoes.put(item));return item;
+  });
+ }
+ // PEND-11: a conflict found before any send is prepared again when the server
+ // may have changed that record: realtime notice of one of its groups (`grupo`),
+ // focus or reconnection (no group). Floor of time and ceiling of attempts in
+ // podeReavaliarConflito; the counter is durable. Nothing was ever sent.
+ async function reavaliarConflitos(conta,{grupo=null}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const tempo=agora();let total=0;
+   for(const i of await requisicao(s.intencoes.index('conta').getAll(conta))){
+    if(!podeReavaliarConflito(i,tempo,grupo))continue;
+    marcarConflitoReavaliado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(i));total++;
+   }
+   return total;
   });
  }
  async function retomar(conta,id){
@@ -764,7 +813,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

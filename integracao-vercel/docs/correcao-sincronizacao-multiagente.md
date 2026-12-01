@@ -146,6 +146,8 @@ remove a restauração do pacote em outro aparelho.
   versão" (`substituirId`); esse novo pedido nunca é conciliado de novo. Com conflito no mesmo campo, recibo
   encontrado, consulta inconclusiva ou qualquer falha, o item permanece em revisão como antes. Conflitos achados
   na preparação, validação, permissão e os demais módulos não mudam.
+  **Alterado pelo PEND-11 (01/12/2026):** todos os módulos, até 3 tentativas com espera, e nova preparação do
+  conflito pré-envio por sinal do servidor. Regra vigente em `docs/pend11-juncao-automatica-20261201.md`.
 
 ## Adendo — pente fino, onda 2 de sincronização (29/11/2026)
 

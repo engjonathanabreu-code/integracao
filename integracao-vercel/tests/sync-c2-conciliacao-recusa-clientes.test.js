@@ -2,7 +2,7 @@
 // ficha, pelo escopo de SYNC-C1) e conciliada por campo uma única vez.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {podeConciliarRecusaAutomaticamente,requerRevisaoFila,MODULOS_CONCILIACAO_AUTOMATICA} from '../src/estado-sincronizacao.js';
+import {podeConciliarRecusaAutomaticamente,requerRevisaoFila} from '../src/estado-sincronizacao.js';
 import {escopoDaIntencao} from '../src/leitura-intencoes.js';
 import {ambienteConciliacao} from './apoio-conciliacao-recusa.js';
 import {uuid} from './apoio-sync-fila.js';
@@ -14,10 +14,6 @@ const editar=async(a,alterar)=>{
  depois.auditoria=[{id:AUD,acao:'Cadastro alterado'}];
  return a.diario.adicionar(antes,depois);
 };
-
-test('SYNC-C2: fichas de cliente entram na conciliação automática',()=>{
- assert.ok(MODULOS_CONCILIACAO_AUTOMATICA.includes('processos'));
-});
 
 test('SYNC-C2: duas pessoas na mesma ficha em campos diferentes — conciliado sozinho, lendo só a ficha',async()=>{
  const a=ambienteConciliacao({colecao:'processos',registro:FICHA});
@@ -56,15 +52,16 @@ test('SYNC-C2: mesmo campo da ficha continua em revisão; nada é sobrescrito ne
  }finally{a.diario.fechar();}
 });
 
-test('SYNC-C2: uma única conciliação por ficha — segunda recusa vai para revisão',async()=>{
+test('PEND-11: ficha recusada de novo depois da primeira junção é juntada outra vez, depois da espera, e fecha sozinha',async()=>{
  const a=ambienteConciliacao({colecao:'processos',registro:FICHA});
  try{
   const original=await editar(a,p=>{p.endereco.bairro='Norte';});
   a.ganchos.antesDoEnvio.push(()=>{a.atual(P).etapa=2;},()=>{a.atual(P).etapa=3;});
   for(let n=0;n<6;n++){a.relogio.agora+=10*60*1000;await a.diario.executar();}
   const itens=await a.itens();
-  assert.equal(itens.length,2);
-  assert.equal(itens.find(i=>i.original.substitui===original.id).estado,'bloqueado_conflito');
-  assert.equal(a.chamadas.envios,2);assert.equal(a.atual(P).endereco.bairro,'Centro');
+  assert.deepEqual(itens.map(i=>i.estado),['substituido','substituido','confirmado']);
+  assert.equal(itens[1].original.substitui,original.id);assert.equal(itens[2].original.substitui,itens[1].id);
+  assert.equal(itens[2].conciliacaoAutomatica.tentativas,2);
+  assert.equal(a.chamadas.envios,3);assert.equal(a.atual(P).endereco.bairro,'Norte');assert.equal(a.atual(P).etapa,3);
  }finally{a.diario.fechar();}
 });

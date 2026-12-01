@@ -7,6 +7,7 @@ import {provarMetasNoServidor,conflitoReconciliavelMetas} from './reconciliacao-
 import {ajustarComparacaoFinanceira} from './contrato-financeiro.js';
 import {revisaoDeRecusa,classificarFalha,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
 import {releituraAntecipada,leituraDivergenteComRecibo} from './estado-sincronizacao.js';
+import {podeReavaliarConflito} from './estado-sincronizacao.js';
 export {motivoEspera} from './estado-sincronizacao.js';
 import {edicaoDerivada,preservarDerivadasFixadas} from './projecoes-derivadas.js';
 import {abrirFilaIntencoes,processarIntencao,lerIntencaoExistente,reconciliarIntencaoMetas,recusadoComReciboConsultavel,checksumIntencao} from './fila-intencoes.js';
@@ -40,9 +41,9 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  // `db`, it is read over the base of the discarded request instead (rules in
  // saidas-pendencias.js). The stored original is never rewritten.
  let basesDe=null,basesItems=null;
- const semBaseDescartada=(item,edicoes,db,preparar=x=>x)=>{
+ const semBaseDescartada=(item,edicoes,db,preparar=x=>x,opcoes)=>{
   if(basesItems!==items){basesItems=items;basesDe=basesDescartadas(items);}
-  const alternativa=basesDe(item);
+  const alternativa=basesDe(item,opcoes);
   return alternativa?edicoesSemBaseDescartada(preparar(alternativa),edicoes,db,{aliases:aliases()}):edicoes;
  };
  function materializar(remoto){
@@ -151,10 +152,10 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    await atualizar();
   }
  }
- async function lerItem(item){
+ async function lerItem(item,opcoes){
   conferir();const ler=originais=>remapearIdentidades(originais,aliases()).filter(e=>preservarDerivadasFixadas(item)||!edicaoDerivada(e));
   const edicoes=ler(item.original.intencao.edicoes||[]);
-  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes:semBaseDescartada(item,edicoes,remoto.db,ler)};
+  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes:semBaseDescartada(item,edicoes,remoto.db,ler,opcoes)};
  }
  async function prepararItem(item){
   const {remoto,edicoes}=await lerItem(item);
@@ -197,16 +198,20 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  function verificarMetas(item,remoto,edicoes){
   try{return provarMetasNoServidor(item,edicoes,projetarProvaMetas(remoto,edicoes),items,planejarMetas);}catch{return null;}
  }
- // SYNC-M4: after a conflict refused by the server on send, reread the record
- // and merge by field once. Order of guards: durable one-shot marker first;
- // then the receipt lookup of the refused request (only an explicit null proves
- // it wrote nothing); then the same field merge used by preparation. A clean
- // merge replaces the refused request through the review path (`substituirId`);
- // anything else leaves it in review exactly as before. Never repeated.
- async function conciliarRecusas(tentados,validar,verificar){
-  const destaPassagem=new Set(tentados);
+ // SYNC-M4, PEND-11: after a conflict refused by the server on send, reread the
+ // record and merge by field. Order of guards: durable marker of the attempt
+ // first (it counts the attempts and holds the wait between them); then the
+ // receipt lookup of the refused request (only an explicit null proves it wrote
+ // nothing); then the same field merge used by preparation, over the base of a
+ // discarded request where the preparation used it (PEND-12). A clean merge
+ // replaces the refused request through the review path (`substituirId`) and the
+ // new request inherits the count; a merge that leaves nothing to write closes
+ // it as already on the server; anything else leaves it in review exactly as
+ // before. Every pass looks at every refused conflict that still has an attempt
+ // due, in any module: the ceiling is the marker, not the pass.
+ async function conciliarRecusas(validar,verificar){
   const sessaoUtilizavel=()=>typeof estadoSessao!=='function'||['valida','renovando'].includes(estadoSessao());
-  const candidatos=items.filter(i=>destaPassagem.has(i.id)&&podeConciliarRecusaAutomaticamente(i,Date.now())).map(i=>i.id);
+  const candidatos=items.filter(i=>podeConciliarRecusaAutomaticamente(i,Date.now())).map(i=>i.id);
   let total=0;
   for(const id of candidatos){
    conferir();if(!sessaoUtilizavel())break;
@@ -214,12 +219,19 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     await validar();conferir();verificar();
     const item=await fila.marcarConciliacaoAutomatica?.(conta,id);conferir();verificar();
     if(!item)continue;
-    if(await consultarRecibo(item)!==null)continue;
+    const ausencia=await consultarRecibo(item);
+    if(ausencia!==null)continue;
     conferir();verificar();
-    const {remoto,edicoes}=await lerItem(item),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
-    if(r.conflitos.length||!extrairIntencao(remoto.db,r.dados).length)continue;
+    const {remoto,edicoes}=await lerItem(item,{recusado:true}),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
+    if(r.conflitos.length)continue;
     await validar();conferir();verificar();
-    await adicionar(remoto.db,r.dados,{},{substituirId:id});conferir();verificar();total++;
+    if(!extrairIntencao(remoto.db,r.dados).length){
+     if(await fila.encerrarConciliadaJaPresente?.(conta,id,{ausencia,em:item.conciliacaoAutomatica.em}))total++;
+     conferir();continue;
+    }
+    const novo=await adicionar(remoto.db,r.dados,{},{substituirId:id});conferir();verificar();
+    if(novo)await fila.herdarConciliacaoAutomatica?.(conta,novo.id);
+    conferir();total++;
    }catch(e){if(e.code==='SESSAO_ALTERADA')throw e;/* stays in review */}
   }
   if(candidatos.length){await atualizar();if(total)sinalizar();}
@@ -340,7 +352,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    }
    await atualizar();if(!resultado)break;sinalizar();
   }
-  if(!id)await conciliarRecusas(tentados,validar,verificar);
+  if(!id)await conciliarRecusas(validar,verificar);
   return items;
  }
  async function consultarExistente(id,{modo='consulta',validar=async()=>{},verificar=()=>{}}={}){
@@ -541,18 +553,22 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   // PEND-04: focus and reconnection also bring forward the read-back of
   // writes that already have a receipt. The periodic tick does not.
   const leituras=['online','foco'].includes(motivo)?await fila.anteciparReleituras(conta):0;conferir();
+  // PEND-11: the same two signals prepare again a conflict found before any send.
+  const conflitos=['online','foco'].includes(motivo)&&fila.reavaliarConflitos?await fila.reavaliarConflitos(conta):0;conferir();
   const total=await fila.retomarTransitorias(conta);conferir();
-  if(total||leituras){await atualizar();sinalizar();}
-  return {motivo,total,leituras};
+  if(total||leituras||conflitos){await atualizar();sinalizar();}
+  return {motivo,total,leituras,...(conflitos?{conflitos}:{})};
  }
  // PEND-04: realtime notice of `grupo` (null = any). Notices are frequent, so
  // the list in memory is checked first and the queue is not opened for nothing.
  async function anteciparReleituras(grupo=null){
   await corrente.catch(()=>{});conferir();
-  if(!items.some(i=>releituraAntecipada(i,Date.now(),grupo)!==null))return 0;
+  // PEND-11: the same notice prepares again a conflict found before any send.
+  const conflitos=fila.reavaliarConflitos&&items.some(i=>podeReavaliarConflito(i,Date.now(),grupo))?await fila.reavaliarConflitos(conta,{grupo}):0;conferir();
+  if(!items.some(i=>releituraAntecipada(i,Date.now(),grupo)!==null)){if(conflitos){await atualizar();sinalizar();}return conflitos;}
   const total=await fila.anteciparReleituras(conta,{grupo});conferir();
-  if(total){await atualizar();sinalizar();}
-  return total;
+  if(total||conflitos){await atualizar();sinalizar();}
+  return total+conflitos;
  }
  async function retomarAutomaticas({id=null}={}){
   await corrente.catch(()=>{});conferir();await atualizar();

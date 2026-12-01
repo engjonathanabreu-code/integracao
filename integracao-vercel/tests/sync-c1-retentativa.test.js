@@ -114,7 +114,9 @@ test('C5: diario.retomarTransitorias torna elegível o item transitório agendad
  const {fila,relogio,ler,editar}=novaFila();
  const t=await enfileirarMeta(fila,{metaId:uuid(30)}),c=await enfileirarMeta(fila,{metaId:uuid(31)}),v=await enfileirarMeta(fila,{metaId:uuid(32)});
  editar(t.id,i=>{Object.assign(i,{estado:'resultado_desconhecido',fase:'preparacao',falhas:3,proximaTentativa:relogio.agora+120000,erro:{status:503,codigo:'TRANSPORTE',categoria:'transitoria',rejeicaoConfirmada:false,fase:'preparacao'}});});
- editar(c.id,i=>{Object.assign(i,{estado:'bloqueado_conflito',fase:'preparacao',falhas:1,proximaTentativa:MAX,erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}});});
+ // PEND-11: o conflito achado na preparação agora mesmo (falhouEm) fica como está; só depois do piso de
+ // tempo a reconexão o prepara de novo (pend11-juncao-automatica.test.js).
+ editar(c.id,i=>{Object.assign(i,{estado:'bloqueado_conflito',fase:'preparacao',falhas:1,falhouEm:relogio.agora,proximaTentativa:MAX,erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}});});
  editar(v.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'preparacao',falhas:1,proximaTentativa:MAX,erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'preparacao'}});});
  const antesC=ler(c.id),antesV=ler(v.id);
  const diario=criarDiarioCompartilhado({conta:CONTA,ativo:()=>true,carregar:semRede,preparar:semRede,enviar:semRede,consultarRecibo:semRede,confirmar:semRede,atualizou:()=>{},fila});
