@@ -1,5 +1,6 @@
 import {restricaoDaFalha,orientacaoRestricao,regraDaFalha,orientacaoRegra} from './diagnostico-validacao.js';
 import {gruposDasOperacoes} from './sincronizacao-regras.js';
+import {criarLiberacao} from './liberacao-dependentes.js';
 export const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 export const requerRevisaoFila=i=>!terminal(i)&&(i.estado.startsWith('bloqueado')||['persistencia_falhou','legado_revisao'].includes(i.estado)||i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!leituraDivergenteComRecibo(i));
 // Network/transport failures carry no server verdict, so they never require review.
@@ -135,16 +136,24 @@ export function marcarRetomadaVersao(i,versaoAtual,agora){
 // Without a receipt nothing changes.
 export const reciboLiberaSeguintes=i=>i?.estado==='confirmado_aguardando_leitura'&&!!i.recibo&&
  (i.erro?.codigo==='LEITURA_DIVERGENTE'||i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!['transitoria','sessao'].includes(i.erro?.categoria));
+// PEND-10: one evaluation of which waits no longer hold (liberacao-dependentes.js):
+// a dependent goes ahead of an entry that never left this device and only waits
+// for proven refusals, when both edit the shared record without crossing fields.
+export const liberacaoDependentes=(items,agora=Date.now(),opcoes)=>criarLiberacao(items,agora,reciboLiberaSeguintes,opcoes);
 // C5: why a non-terminal item is waiting on another one. Follows replacements,
 // explicit dependencies and earlier entries of the same unit down to the root.
-export function motivoEspera(item,items=[]){
+export function motivoEspera(item,items=[],agora=Date.now(),opcoes){
  if(!item||terminal(item))return null;
+ const liberacao=liberacaoDependentes(items,agora,opcoes);
  const porId=new Map(items.map(i=>[i.id,i]));
  const resolver=id=>{let d=porId.get(id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=porId.get(d.substituidaPor);}return d||{id,estado:'ausente'};};
  const bloqueios=i=>{
   const deps=(i.escopoArquivos?.dependencias||i.dependencias||i.original?.dependencias||[]).map(resolver);
   const unidade=i.original?.unidade?items.filter(a=>a.ordem<i.ordem&&a.original?.unidade===i.original.unidade):[];
-  return [...deps,...unidade].filter(d=>d.estado==='ausente'||!terminal(d)&&!reciboLiberaSeguintes(d)&&d.id!==i.id);
+  // PEND-10: an entry it may go ahead of does not hold it; an entry that went
+  // ahead of it and is still in flight does.
+  const adiantado=liberacao.retidoPor(i);
+  return [...deps,...unidade,...(adiantado?[adiantado]:[])].filter(d=>d.estado==='ausente'||!terminal(d)&&!reciboLiberaSeguintes(d)&&d.id!==i.id&&!liberacao.ultrapassa(i,d));
  };
  const direto=bloqueios(item)[0];
  if(!direto)return null;

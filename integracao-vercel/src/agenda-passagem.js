@@ -18,7 +18,7 @@ export function vencimentoDoItem(item,itens,agora,{editando=false}={}){
  // Releitura esgotada com reparo único disponível: é reaberta no começo da
  // próxima passagem, nunca durante uma edição.
  if(item.proximaTentativa===Number.MAX_SAFE_INTEGER)return !editando&&podeRetomarLeituraAutomaticamente(item,agora)?agora:null;
- if(motivoEspera(item,itens))return null;
+ if(motivoEspera(item,itens,agora))return null;
  return Math.max(Number(item.proximaTentativa)||0,Number(item.leaseAte)||0);
 }
 // A espera só depende dos itens vivos e dos que eles citam como dependência

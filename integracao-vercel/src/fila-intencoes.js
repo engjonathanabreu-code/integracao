@@ -1,7 +1,7 @@
 import {podeRetomarVinculo,podeRetomarVinculoFixado} from './retomada-vinculo-ficha.js';
 import {conflitoReconciliavelPreferencias,escopoPreferencias} from './reconciliacao-preferencias.js';
 import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
-import {motivoEspera,reciboLiberaSeguintes} from './estado-sincronizacao.js';
+import {motivoEspera,reciboLiberaSeguintes,liberacaoDependentes} from './estado-sincronizacao.js';
 import {elegivelReconciliacaoMetas,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {escopoArquivosDaIntencao,recursosEfetivosDaIntencao,dependenciasEfetivasDaIntencao,provaCampoSemEscrita,arquivoUnicoDaIntencao,provaArquivoSemGravacao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
 import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente,podeRearmarStatusCrm,marcarStatusCrmRearmado,recusaEspelhoStatusCrm} from './estado-sincronizacao.js';
@@ -201,7 +201,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    const anteriores=await requisicao(s.intencoes.index('conta').getAll(conta));
    if(retomadaRemota){
     retomadaRemota.verificar();
-    if(!elegivelRetomadaCrm(substituida,{conta,pedido:substituirId,revisao:retomadaRemota.revisao,agora:agora()})||motivoEspera(substituida,anteriores))
+    if(!elegivelRetomadaCrm(substituida,{conta,pedido:substituirId,revisao:retomadaRemota.revisao,agora:agora()})||motivoEspera(substituida,anteriores,agora()))
      throw erro('Revisão mudou; a retomada remota não foi registrada.','REVISAO_NECESSARIA');
    }
    // Persist proven pre-send scopes before capturing successor resources. The
@@ -235,6 +235,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     await requisicao(s.intencoes.put(item));
    }
    if(!somenteLeitura){await coalescerArquivos(s,items,tempo);await congelarEscopos(s,items,tempo);}
+   // PEND-10: which waits no longer hold in this snapshot (liberacao-dependentes.js).
+   const liberacao=liberacaoDependentes(items,tempo);
    for(const item of items){
     if(somenteId&&item.id!==somenteId)continue;
     if(ignorarIds.includes(item.id))continue;
@@ -249,16 +251,21 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
      !item.releituraRetencaoVerificada&&!item.releituraDivergenteVerificada&&estruturaReleituraNotificacoesLegadas(item,conta);
     if(!somenteLeitura&&item.proximaTentativa>tempo&&!reabrirReleitura&&!retomarVinculo&&!retomarVinculoFixado)continue;
     // PEND-02: an earlier request with a receipt whose read-back diverged no longer holds this one.
-    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)&&!reciboLiberaSeguintes(antes)))continue;
+    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)&&!reciboLiberaSeguintes(antes)&&!liberacao.ultrapassa(item,antes)))continue;
     const resolver=id=>{let d=items.find(i=>i.id===id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=items.find(i=>i.id===d.substituidaPor);}return d;};
     const escopo=escopoArquivosDaIntencao(item,items);
     const deps=(escopo?.dependencias||item.dependencias||item.original.dependencias).map(resolver);
-    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)&&!reciboLiberaSeguintes(d)))continue;
+    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)&&!reciboLiberaSeguintes(d)&&!liberacao.ultrapassa(item,d)))continue;
+    // PEND-10: a later entry that went ahead of this one is still in flight on
+    // the same record; wait for its result instead of writing next to it.
+    if(liberacao.retidoPor(item))continue;
     if(!item.payload&&!item.original.preparar){
      const aliases=Object.assign({},...deps.map(d=>d.recibo?.aliases||{}));
      item.payload=remapearIdentidades(item.original.operacoes,aliases);
     }
     if(escopo&&!item.escopoArquivos)item.escopoArquivos=escopo;
+    // PEND-10: durable record of the entries this one goes ahead of, committed with the lease.
+    if(!somenteLeitura&&!item.payload){const passados=liberacao.passados(item);if(passados.length)item.ultrapassados=passados;else delete item.ultrapassados;}
     if(retomarVinculo){item.vinculoCanonicoReavaliado=true;item.estado='pendente_local';item.proximaTentativa=tempo;}
     if(retomarVinculoFixado)item.vinculoFixadoReavaliado=true;
     if(!somenteConvergencia&&!retomarVinculoFixado)item.fase=!item.payload?'preparacao':item.estado==='confirmado_aguardando_leitura'?'releitura':item.estado==='resultado_desconhecido'?'recibo':'envio';
