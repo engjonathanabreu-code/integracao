@@ -1,4 +1,4 @@
-// PEND-07: SQL preparado (não aplicado) que inclui o módulo "notificacoes" no
+// PEND-07: SQL (aplicado em 30/11/2026) que inclui o módulo "notificacoes" no
 // validador do relato dos aparelhos. Banco em memória (PGlite); nada é enviado.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import {resumoDiagnostico} from '../src/diagnostico-sincronizacao.js';
 
 const ler=p=>readFileSync(new URL('../supabase/'+p,import.meta.url),'utf8');
 const BASE=ler('migrations/20261111134421_diagnostico_sincronizacao_dispositivos.sql');
-const APLICAR=ler('operacoes/pendencias-20261130/20261201080000_diagnostico_modulo_notificacoes.sql');
+const APLICAR=ler('migrations/20261130232806_diagnostico_modulo_notificacoes.sql');
 const REVERTER=ler('operacoes/pendencias-20261130/diagnostico_modulo_notificacoes-reversao.sql');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const LISTA_ANTIGA="'pontoSolicitacoes','marketingGrupos','outros')",LISTA_NOVA="'pontoSolicitacoes','marketingGrupos','notificacoes','outros')";
@@ -108,7 +108,7 @@ test('PEND-07 SQL: para sem alterar nada se o validador em produção não for a
  }finally{await db.close();}
 });
 
-test('PEND-07 SQL: os arquivos ficam fora de supabase/migrations e só redefinem o validador',()=>{
+test('PEND-07 SQL: a migration e a reversão só redefinem o validador',()=>{
  for(const sql of [APLICAR,REVERTER]){
   const semComentarios=sql.split('\n').filter(l=>!l.startsWith('--')).join('\n');
   assert.match(semComentarios,/^\s*begin;/);assert.match(semComentarios,/commit;\s*$/);
@@ -116,5 +116,5 @@ test('PEND-07 SQL: os arquivos ficam fora de supabase/migrations e só redefinem
   // Fora dos corpos entre $$ (o validador cita tg_op='UPDATE'), nenhum outro comando.
   assert.doesNotMatch(semComentarios.replace(/\$\$[\s\S]*?\$\$/g,''),/\b(drop|alter|grant|revoke|insert|update|delete|truncate|create (?!or replace function))/i);
  }
- assert.match(APLICAR,/PREPARADO, NÃO APLICADO/);
+ assert.match(APLICAR,/APLICADA em 30\/11\/2026/);
 });

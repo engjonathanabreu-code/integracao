@@ -246,9 +246,9 @@ Tabela inteira, um caso por linha, em `tests/pend07-classificacao-erros.test.js`
   | `PGnnn` | `PGRSTnnn` | código do PostgREST (por exemplo `PG202`, função ausente) |
   | `TLREP` | `57014` ou `55P03` com `tempoLimiteRepetido` | tempo-limite do banco repetido, no teto de uma tentativa por hora |
   | `LEGAD` | (sem erro guardado) | rascunho do protocolo 1 importado como rejeitado |
-- **Módulo `notificacoes`:** continua relatado como `outros`. O SQL que o inclui no validador está preparado,
-  **não aplicado**, em `supabase/operacoes/pendencias-20261130/20261201080000_diagnostico_modulo_notificacoes.sql`;
-  a lista do cliente só muda depois dele.
+- **Módulo `notificacoes`:** continua relatado como `outros`. O SQL que o inclui no validador foi aplicado em
+  30/11/2026 (`supabase/migrations/20261130232806_diagnostico_modulo_notificacoes.sql`);
+  a lista do cliente muda numa versão seguinte do aplicativo.
 
 ## Adendo — pendências de 30/11/2026, Fase 0
 

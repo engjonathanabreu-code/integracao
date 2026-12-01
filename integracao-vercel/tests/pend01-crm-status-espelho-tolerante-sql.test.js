@@ -1,5 +1,5 @@
-// PEND-01 (banco): espelho tolerante do status do CRM, preparado e não aplicado em
-// supabase/operacoes/pendencias-20261130/. A definição de partida é a migration
+// PEND-01 (banco): espelho tolerante do status do CRM, aplicado em 30/11/2026
+// (supabase/migrations/20261130232801). A definição de partida é a migration
 // 20261125184230, conferida com pg_get_functiondef no banco em 30/11/2026.
 // permite() e card_permitido() repetem as definições vigentes. Somente dados fictícios.
 import test from 'node:test';
@@ -78,7 +78,7 @@ async function banco(){
  return {db,ator,criar,gravar,moverCartao,estado,definicao};
 }
 const outra=etapa=>etapa==='Perdido'?'Cliente novo':'Perdido';
-const aplicar=async db=>db.exec(await ler('operacoes/pendencias-20261130/20261201020000_crm_status_espelho_tolerante.sql'));
+const aplicar=async db=>db.exec(await ler('migrations/20261130232801_crm_status_espelho_tolerante.sql'));
 const reverter=async db=>db.exec(await ler('operacoes/pendencias-20261130/crm_status_espelho_tolerante-reversao.sql'));
 
 test('antes: valor fora do funil, vazio, nulo ou autor sem CRM derrubam a gravação da ficha com cartão',async()=>{

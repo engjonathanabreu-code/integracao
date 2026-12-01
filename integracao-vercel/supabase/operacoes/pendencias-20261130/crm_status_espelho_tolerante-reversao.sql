@@ -1,4 +1,4 @@
--- Reversão de 20261201020000_crm_status_espelho_tolerante.sql (PEND-01).
+-- Reversão de supabase/migrations/20261130232801_crm_status_espelho_tolerante.sql (PEND-01).
 --
 -- Devolve integracao_crm_privado.sincronizar_status() à definição vigente em
 -- 30/11/2026 (migration 20261125184230_crm_status_pelo_cadastro_autorizado.sql) e

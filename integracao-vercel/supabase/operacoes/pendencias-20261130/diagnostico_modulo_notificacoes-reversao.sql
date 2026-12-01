@@ -1,4 +1,4 @@
--- Reversão de 20261201080000_diagnostico_modulo_notificacoes.sql (PEND-07).
+-- Reversão de supabase/migrations/20261130232806_diagnostico_modulo_notificacoes.sql (PEND-07).
 --
 -- Devolve o validador do relato dos aparelhos à definição anterior, sem o módulo
 -- 'notificacoes' (a da migration 20261111134421_diagnostico_sincronizacao_dispositivos.sql).

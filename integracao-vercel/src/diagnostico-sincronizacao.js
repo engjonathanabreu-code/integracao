@@ -3,9 +3,9 @@ import {restricaoPermitida} from './diagnostico-validacao.js';
 import {escopoArquivosDaIntencao} from './arquivos-intencoes.js';
 import {legadoRecusadoSemErro} from './estado-sincronizacao.js';
 const estados=new Set(['persistencia_falhou','legado_revisao','pendente_local','resultado_desconhecido','confirmado_aguardando_leitura','bloqueado_conflito','bloqueado_validacao','falha_transitoria']);
-// PEND-07: 'notificacoes' is still reported as 'outros'. It may enter this list
-// only after supabase/operacoes/pendencias-20261130/20261201080000_diagnostico_modulo_notificacoes.sql
-// is applied: until then the server validator rejects the whole report.
+// PEND-07: 'notificacoes' is still reported as 'outros'. The server validator
+// accepts it since supabase/migrations/20261130232806_diagnostico_modulo_notificacoes.sql
+// (applied 2026-11-30); a later client build may add it to this list.
 const modulos=new Set(['processos','municipios','remessas','nucleos','metas','planos','ordensServico','eventos','usuarios','arquivos','auditoria','config','crmCards','crmAtendimentos','crmTarefas','conversas','mensagens','pontoBatidas','pontoSolicitacoes','marketingGrupos']);
 const codigos=new Set(['SESSAO_EXPIRADA','SESSAO_AUSENTE','TRANSPORTE','LEITURA_DIVERGENTE','ARQUIVO_LOCAL_AUSENTE','RESPONSAVEL_INDISPONIVEL','IDENTIDADE_OUTRA_META','PERSISTENCIA_INDISPONIVEL','PERSISTENCIA_ABORTADA','FILA_BLOQUEADA']);
 // Fixed five-character code accepted by the existing server validator. Do

@@ -1,7 +1,7 @@
 -- PEND-07 (pendências de sincronização, Fase 0): o relato dos aparelhos passa a aceitar
 -- o módulo "notificacoes".
 --
--- PREPARADO, NÃO APLICADO.
+-- APLICADA em 30/11/2026 (20h28 de Brasília) com autorização do dono (versão registrada 20261130232806).
 --
 -- O que muda: só a lista de módulos aceitos pelo validador do relato
 -- (integracao_sincronizacao_privado.validar, gatilho de
@@ -26,7 +26,7 @@
 --
 -- Trava: se a função em produção não for a definição conhecida (lista de módulos
 -- diferente), o arquivo para sem alterar nada. Idempotente: aplicar de novo não muda
--- nada. Reversão: diagnostico_modulo_notificacoes-reversao.sql (mesma pasta).
+-- nada. Reversão: supabase/operacoes/pendencias-20261130/diagnostico_modulo_notificacoes-reversao.sql.
 
 begin;
 

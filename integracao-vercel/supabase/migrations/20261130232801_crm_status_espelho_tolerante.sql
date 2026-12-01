@@ -1,6 +1,6 @@
 -- PEND-01 (pendências de sincronização, 30/11/2026): espelho tolerante do status do CRM.
 --
--- PREPARADO, NÃO APLICADO. Aplicar fora do horário comercial.
+-- APLICADA em 30/11/2026 (20h28 de Brasília) com autorização do dono (versão registrada 20261130232801).
 --
 -- Antes: integracao_crm_privado.sincronizar_status() copiava dados.requerente.statusCRM
 -- da ficha para integracao_crm_cards.status sem conferir o valor. Com cartão no CRM, um
@@ -37,7 +37,7 @@
 -- SQL continua devolvendo a quem tem CRM mas não pode editar o cartão). Qualquer outra
 -- recusa gasta o rearme (src/estado-sincronizacao.js).
 --
--- Reversão: crm_status_espelho_tolerante-reversao.sql (mesma pasta).
+-- Reversão: supabase/operacoes/pendencias-20261130/crm_status_espelho_tolerante-reversao.sql.
 
 begin;
 
