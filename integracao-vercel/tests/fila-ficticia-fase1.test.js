@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {processarIntencao,checksumIntencao} from '../src/fila-intencoes.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
-import {terminal,motivoEspera,revisaoDeRecusa,VERSAO_REGRAS_STATUS_CRM} from '../src/estado-sincronizacao.js';
+import {terminal,motivoEspera,revisaoDeRecusa,VERSAO_REGRAS_STATUS_CRM,VERSAO_REGRAS_CONFIRMACAO} from '../src/estado-sincronizacao.js';
 import {resumoDiagnostico,VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 import {validarReciboOperacoes} from '../src/recibo-operacoes.js';
 import {carregarFilaFicticia,lerFilaFicticia,ordenarBanco,CONTA,CONTA_B,CONTA_C,CONTA_CAMPO,CONTAS} from './apoio-fila-ficticia.js';
@@ -77,10 +77,13 @@ test('a fila fictícia cobre os estados, os recibos, os anexos, os dependentes, 
  assert.equal(rot('comercial-v1').original.unidade,'arquivo:'+CONTA+'|integracao-comercial-offline-v1');
  assert.match(rot('meta-anexo').original.unidade,/^anexo-meta:/);assert.ok(rot('meta-anexo').original.apos.length);
  // Com dependentes: mesma unidade, cadeia transitiva por gravações de vários registros, identidade criada, `apos` e arquivo.
- const espera=n=>{const i=rot(n),m=motivoEspera(i,daConta(intencoes,i.conta));return m&&[f.rotulos[n].conta,m.itemId,m.causaRaiz.itemId];};
+ // O relógio é o da fotografia: a espera depende de quem está em reserva naquele momento (PEND-10).
+ const espera=n=>{const i=rot(n),m=motivoEspera(i,daConta(intencoes,i.conta),f.geradaEm);return m&&[f.rotulos[n].conta,m.itemId,m.causaRaiz.itemId];};
  const idDe=n=>f.rotulos[n].id;
+ // Fase 1, PEND-10: dep-c não toca nenhuma ficha da raiz recusada e não cruza campo com dep-b na ficha 8;
+ // deixou de esperar. dep-d (mesma ficha 9, mesmo campo) continua atrás de dep-c, que agora é quem anda.
  assert.deepEqual(['corr-crm','dep-b','dep-c','dep-d','corr-anexo','dep-evento','meta-anexo','foto-v2','legado-rascunho'].map(espera),[
-  [CONTA,idDe('recusa-crm'),idDe('recusa-crm')],[CONTA,idDe('recusa-varios'),idDe('recusa-varios')],[CONTA,idDe('dep-b'),idDe('recusa-varios')],[CONTA,idDe('dep-c'),idDe('recusa-varios')],
+  [CONTA,idDe('recusa-crm'),idDe('recusa-crm')],[CONTA,idDe('recusa-varios'),idDe('recusa-varios')],null,[CONTA,idDe('dep-c'),idDe('dep-c')],
   [CONTA,idDe('recusa-anexo'),idDe('recusa-anexo')],[CONTA,idDe('recusa-evento'),idDe('recusa-evento')],[CONTA,idDe('meta-comentario'),idDe('meta-comentario')],[CONTA,idDe('foto-v1'),idDe('foto-v1')],
   [CONTA,idDe('legado-tentativa-recusada'),idDe('legado-tentativa-recusada')]]);
  assert.ok(rot('dep-evento').original.referencias.some(r=>rot('recusa-evento').original.criadas.includes(r)),'o dependente referencia a identidade que a raiz criaria');
@@ -111,6 +114,10 @@ const MUDANCAS_AO_ABRIR={
  // mesmo pedido e mesma carga, com a consulta do recibo antes do reenvio.
  // (statusCrmRearmadoEm já está no item: é a data do primeiro rearme.)
  'recusa-crm':(i,agora)=>({...i,estado:'resultado_desconhecido',statusCrmRegrasVersao:VERSAO_REGRAS_STATUS_CRM,proximaTentativa:agora,atualizadoEm:agora}),
+ // Fase 1, PEND-11: as regras da junção mudaram (VERSAO_REGRAS_CONFIRMACAO 2 -> 3). O conflito achado na
+ // preparação, antes de qualquer envio, ganha uma única nova preparação: mesmo pedido, nada enviado, e o
+ // marcador da versão gravado. Se o conflito persistir, volta à revisão e não é tentado de novo.
+ 'conflito-preparacao-meta':(i,agora)=>({...i,estado:'pendente_local',fase:'preparacao',conflitoRegrasVersao:VERSAO_REGRAS_CONFIRMACAO,proximaTentativa:agora,atualizadoEm:agora}),
  // Fusão de versões de arquivo (coalescerArquivos): no aparelho de campo que
  // não abria desde antes dela, só a versão mais nova continua viva; as outras
  // ficam arquivadas como substituídas, com os bytes e o estado anterior.
@@ -180,7 +187,10 @@ test('uma passagem sem rede sobre a fila fictícia não envia, não encerra e n�
  assert.deepEqual(chamadas.enviar,[],'sem a consulta do pedido responder, nenhum pedido que já saiu do aparelho é reenviado; os demais nem chegam ao envio');
  // Quem já saiu do aparelho passa pela consulta do pedido; quem nunca saiu, pela preparação.
  assert.deepEqual(chamadas.consultarRecibo.sort(),['desconhecido-rede','foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','pausa-versao','recusa-crm','reserva-abandonada','resposta-perdida','sessao-401']);
- assert.deepEqual(chamadas.preparar.sort(),['campo-parado-v7','comercial-v1','meta-comentario','pendente-ficha','pendente-meta-nova','pendente-config','pendente-remessa','preparacao-sem-rede'].sort());
+ // Fase 1: entram na preparação o conflito reavaliado pela versão de regras (PEND-11) e dep-c, que passou à
+ // frente de dep-b (PEND-10). dep-b e dep-d continuam esperando: a raiz recusada e dep-c, nessa ordem.
+ assert.deepEqual(chamadas.preparar.sort(),['campo-parado-v7','comercial-v1','conflito-preparacao-meta','dep-c','meta-comentario','pendente-ficha','pendente-meta-nova','pendente-config','pendente-remessa','preparacao-sem-rede'].sort());
+ assert.deepEqual(f.ler('dep-c').ultrapassados,[f.id('dep-b')],'fica gravado em dep-c de quem ela passou à frente');
  assert.deepEqual(chamadas.reler,[]);
  assert.deepEqual(depois.map(imutaveis),antes.map(imutaveis));
  for(const [n,i] of depois.entries()){
@@ -189,7 +199,7 @@ test('uma passagem sem rede sobre a fila fictícia não envia, não encerra e n�
   assert.equal(i.estado.startsWith('bloqueado'),a.estado.startsWith('bloqueado'),rotulo);
   // Encerrados, bloqueados, quem espera outro item, quem está reservado por outra aba e quem não venceu: intocados.
   // (A primeira passagem só congela o escopo de arquivos de quem ainda não o tinha: congelarEscopos.)
-  if(terminal(a)||a.estado.startsWith('bloqueado')||motivoEspera(a,daConta(antes,a.conta))||a.leaseAte>f.relogio.agora||a.proximaTentativa>f.relogio.agora)
+  if(terminal(a)||a.estado.startsWith('bloqueado')||motivoEspera(a,daConta(antes,a.conta),f.relogio.agora)||a.leaseAte>f.relogio.agora||a.proximaTentativa>f.relogio.agora)
    assert.deepEqual(i,!a.escopoArquivos&&i.escopoArquivos?.versao===1?{...a,escopoArquivos:i.escopoArquivos}:a,rotulo);
   else assert.ok(i.proximaTentativa>f.relogio.agora&&i.proximaTentativa<MAX&&i.erro?.categoria==='transitoria'&&!i.leaseAte,`${rotulo}: falha de rede tem nova tentativa marcada, sem revisão`);
  }
