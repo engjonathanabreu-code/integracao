@@ -16,7 +16,7 @@ import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
 import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
-import {conciliacoesFeitas,conciliacaoAutomaticaPendente} from './estado-sincronizacao.js';
+import {conciliacoesFeitas,conciliacaoAutomaticaPendente,podeReavaliarConflito,marcarConflitoReavaliado} from './estado-sincronizacao.js';
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 
@@ -605,6 +605,22 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await requisicao(s.intencoes.put(item));return item;
   });
  }
+ // PEND-11: a conflict found before any send is prepared again when the server
+ // may have changed that record: realtime notice of one of its groups (`grupo`),
+ // focus or reconnection (no group). Floor of time and ceiling of attempts in
+ // podeReavaliarConflito; the counter is durable. Nothing was ever sent.
+ async function reavaliarConflitos(conta,{grupo=null}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const tempo=agora();let total=0;
+   for(const i of await requisicao(s.intencoes.index('conta').getAll(conta))){
+    if(!podeReavaliarConflito(i,tempo,grupo))continue;
+    marcarConflitoReavaliado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(i));total++;
+   }
+   return total;
+  });
+ }
  async function retomar(conta,id){
   contaValida(conta);return transacao('readwrite',async s=>{
    const item=await requisicao(s.intencoes.get([conta,id]));
@@ -738,7 +754,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

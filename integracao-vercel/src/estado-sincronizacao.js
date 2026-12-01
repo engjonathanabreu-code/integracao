@@ -1,5 +1,6 @@
 import {restricaoDaFalha,orientacaoRestricao,regraDaFalha,orientacaoRegra} from './diagnostico-validacao.js';
-import {gruposDasOperacoes} from './sincronizacao-regras.js';
+import {gruposDasOperacoes,GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
+import {tabelasModulos} from './persistencia-modulos.js';
 import {criarLiberacao} from './liberacao-dependentes.js';
 export const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 export const requerRevisaoFila=i=>!terminal(i)&&(i.estado.startsWith('bloqueado')||['persistencia_falhou','legado_revisao'].includes(i.estado)||i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!leituraDivergenteComRecibo(i));
@@ -291,6 +292,31 @@ export const conflitoPreEnvio=i=>i?.estado==='bloqueado_conflito'&&i.erro?.codig
 // again as bloqueado_conflito with the marker set, so it stays in review.
 export const podeReprepararConflito=(i,agora)=>conflitoPreEnvio(i)&&!(i.leaseAte>agora)&&regrasAnteriores(i.conflitoRegrasVersao);
 export function marcarConflitoRepreparado(i){i.estado='pendente_local';i.fase='preparacao';i.proximaTentativa=0;i.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;return i;}
+// PEND-11: besides that repair, a conflict found before any send is prepared
+// again when the server may have changed the record: a realtime notice of one
+// of the groups its collections are stored in, focus or reconnection (no
+// group). Never sooner than the floor after the conflict was last found, which
+// doubles at each of these preparations, and at most
+// LIMITE_REAVALIACOES_CONFLITO times per entry (durable counter
+// `conflitoReavaliacoes`); after that only the review. Nothing was ever sent.
+export const LIMITE_REAVALIACOES_CONFLITO=5,PISO_REAVALIACAO_CONFLITO_MS=300000;
+// Realtime groups of the tables an intention writes to (the audit line is
+// always new and never the conflict). null when a collection has no table of
+// its own (tabelasModulos): its rows may live in another group, so any notice counts.
+export function gruposDaIntencao(edicoes){
+ const colecoes=(Array.isArray(edicoes)?edicoes:[]).map(e=>e?.colecao).filter(c=>c!=='auditoria');
+ if(!colecoes.length||colecoes.some(c=>typeof c!=='string'||!Object.hasOwn(tabelasModulos,c)))return null;
+ return [...new Set(colecoes.flatMap(c=>Object.keys(GRUPOS_TEMPO_REAL).filter(g=>GRUPOS_TEMPO_REAL[g].includes(tabelasModulos[c]))))];
+}
+const reavaliacoesFeitas=i=>Number.isSafeInteger(i?.conflitoReavaliacoes)&&i.conflitoReavaliacoes>0?i.conflitoReavaliacoes:0;
+export function podeReavaliarConflito(i,agora,grupo=null){
+ if(!conflitoPreEnvio(i)||i.leaseAte>agora)return false;
+ const feitas=reavaliacoesFeitas(i);
+ if(feitas>=LIMITE_REAVALIACOES_CONFLITO||agora-(Number(i.falhouEm)||0)<PISO_REAVALIACAO_CONFLITO_MS*2**feitas)return false;
+ if(grupo){const grupos=gruposDaIntencao(i.original.intencao?.edicoes);if(grupos&&!grupos.includes(grupo))return false;}
+ return true;
+}
+export function marcarConflitoReavaliado(i){const feitas=reavaliacoesFeitas(i);marcarConflitoRepreparado(i);i.conflitoReavaliacoes=feitas+1;return i;}
 export const podeRetomarLeituraAutomaticamente=(i,agora)=>podeRetomarReleitura(i,agora)||podeRetomarReleituraDivergentePorVersao(i,agora);
 export function orientacaoPendencia(i){
  if(pausaDeVersao(i))return 'O servidor e este aparelho estão em versões diferentes do sistema (uma coluna ou função ainda não existe de um dos lados). Esta alteração não foi recusada: continua guardada neste aparelho e será enviada sozinha depois da atualização. Se aparecer um aviso de nova versão, atualize o aplicativo; fora isso, nenhuma ação é necessária.';

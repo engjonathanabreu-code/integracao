@@ -4,12 +4,16 @@
 //     explícito prossegue), relê e junta por campo, até
 //     LIMITE_CONCILIACOES_AUTOMATICAS vezes por cadeia de pedidos, com espera
 //     entre as tentativas. Só o conflito no mesmo campo fica em revisão.
+//  2. Conflito achado na preparação, antes de qualquer envio: nova preparação
+//     quando o servidor pode ter mudado o registro (aviso do tempo real do grupo,
+//     foco, reconexão), com piso de tempo e teto.
 // Fila real (IndexedDB em memória), diário real e relógio simulado; somente
 // dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {podeConciliarRecusaAutomaticamente,conciliacaoAutomaticaPendente,proximaConciliacao,conciliacoesFeitas,requerRevisaoFila,orientacaoPendencia,
- LIMITE_CONCILIACOES_AUTOMATICAS,ESPERAS_CONCILIACAO_MS} from '../src/estado-sincronizacao.js';
+ LIMITE_CONCILIACOES_AUTOMATICAS,ESPERAS_CONCILIACAO_MS,podeReavaliarConflito,gruposDaIntencao,conflitoPreEnvio,
+ LIMITE_REAVALIACOES_CONFLITO,PISO_REAVALIACAO_CONFLITO_MS} from '../src/estado-sincronizacao.js';
 import {atrasoProximaPassagem,PISO_PASSAGEM_MS} from '../src/agenda-passagem.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 import {tabelasModulos} from '../src/persistencia-modulos.js';
@@ -323,6 +327,121 @@ test('PEND-11: fila fictícia — o conflito de núcleo (antes fora da junção)
   assert.deepEqual(envios,[novo.pedido],'nenhum pedido recusado foi reenviado');
   assert.deepEqual([servidor.processos[0],servidor.metas[0]],[terceiro(ficha.antes.valor,ficha.depois.valor),terceiro(meta.antes.valor,meta.depois.valor)],'nada foi sobrescrito');
  }finally{diario.fechar();}
+});
+
+// ---------------------------------------------------------------------------
+// Conflito achado na preparação, antes de qualquer envio.
+const conflitoNaPreparacao=async()=>{
+ const a=ambienteConciliacao({colecao:'metas',registro:{id:R,titulo:'Título',observacoes:'Obs'}});
+ // A edição foi feita sobre uma leitura antiga: o servidor já tem outro título.
+ const visto=structuredClone(a.servidor);a.atual(R).titulo='Título de outra pessoa';
+ const item=await editar(a,'metas',r=>{r.titulo='Meu título';},visto);
+ await passar(a);
+ return {a,item};
+};
+
+test('PEND-11: conflito achado na preparação é preparado de novo quando o servidor muda o registro — aviso do grupo, com piso de tempo',async()=>{
+ const {a,item}=await conflitoNaPreparacao();
+ try{
+  let atual=a.ler(item.id);const t0=a.relogio.agora;
+  assert.equal(conflitoPreEnvio(atual),true);assert.equal(atual.falhouEm,t0);assert.equal(a.chamadas.envios,0);
+  assert.deepEqual(gruposDaIntencao(atual.original.intencao.edicoes),['metas']);
+  // Antes do piso, nenhum sinal adianta nada.
+  a.relogio.agora+=PISO_REAVALIACAO_CONFLITO_MS-1;
+  assert.equal(await a.diario.anteciparReleituras('metas'),0);
+  assert.deepEqual(await a.diario.retomarTransitorias('foco'),{motivo:'foco',total:0,leituras:0});
+  a.relogio.agora+=1;
+  // Aviso de outro grupo não é sobre este registro; o relógio periódico não é sinal de mudança.
+  assert.equal(await a.diario.anteciparReleituras('clientes'),0);
+  assert.deepEqual(await a.diario.retomarTransitorias('tick'),{motivo:'tick',total:0,leituras:0});
+  assert.equal(a.ler(item.id).estado,'bloqueado_conflito');
+  // Aviso do grupo do registro: nova preparação. O conflito persiste e volta à revisão, com a contagem.
+  assert.equal(await a.diario.anteciparReleituras('metas'),1);
+  atual=a.ler(item.id);
+  assert.deepEqual([atual.estado,atual.fase,atual.conflitoReavaliacoes,atual.proximaTentativa],['pendente_local','preparacao',1,a.relogio.agora]);
+  assert.equal(atual.pedido,item.pedido);assert.equal(atual.payload,undefined);
+  await passar(a);
+  atual=a.ler(item.id);
+  assert.equal(conflitoPreEnvio(atual),true);assert.equal(atual.conflitoReavaliacoes,1);assert.equal(a.chamadas.envios,0);
+  // O piso dobra a cada nova preparação, contado de quando o conflito foi achado de novo.
+  a.relogio.agora+=2*PISO_REAVALIACAO_CONFLITO_MS-1;
+  assert.equal(await a.diario.anteciparReleituras('metas'),0);
+  // A outra pessoa desfaz a mudança; o aviso chega depois do piso: a alteração é enviada e fecha.
+  a.atual(R).titulo='Título';a.relogio.agora+=1;
+  assert.equal(await a.diario.anteciparReleituras('metas'),1);
+  await passar(a);
+  assert.deepEqual(await estados(a),['confirmado']);assert.equal(a.atual(R).titulo,'Meu título');
+  assert.equal(a.ler(item.id).pedido,item.pedido,'o mesmo pedido, que nunca tinha saído do aparelho');
+  assert.equal(a.chamadas.envios,1);assert.deepEqual(a.chamadas.consultas,[]);
+ }finally{a.diario.fechar();}
+});
+
+test('PEND-11: foco e reconexão também reavaliam o conflito da preparação; o teto de reavaliações para tudo',async()=>{
+ const {a,item}=await conflitoNaPreparacao();
+ try{
+  const leiturasIniciais=a.chamadas.leituras;
+  const sinais=[()=>a.diario.retomarTransitorias('foco'),()=>a.diario.retomarTransitorias('online'),()=>a.diario.anteciparReleituras(null),()=>a.diario.anteciparReleituras('metas')];
+  for(let n=0;n<LIMITE_REAVALIACOES_CONFLITO;n++){
+   a.relogio.agora+=PISO_REAVALIACAO_CONFLITO_MS*2**n;
+   const r=await sinais[n%sinais.length]();
+   assert.equal(typeof r==='number'?r:r.conflitos,1,'reavaliação '+(n+1));
+   // O mesmo sinal repetido logo em seguida não prepara duas vezes.
+   await passar(a);
+   const atual=a.ler(item.id);
+   assert.equal(conflitoPreEnvio(atual),true);assert.equal(atual.conflitoReavaliacoes,n+1);
+  }
+  assert.equal(a.chamadas.leituras,leiturasIniciais+LIMITE_REAVALIACOES_CONFLITO,'uma leitura por reavaliação');
+  // Teto: daqui em diante nenhum sinal prepara de novo, por mais que o tempo passe.
+  for(const ms of [3600000,86400000,365*86400000]){
+   a.relogio.agora+=ms;
+   for(const sinal of sinais){const r=await sinal();assert.equal(typeof r==='number'?r:(r.conflitos||0),0);}
+   await passar(a);
+  }
+  const final=a.ler(item.id);
+  assert.equal(final.estado,'bloqueado_conflito');assert.ok(requerRevisaoFila(final));assert.equal(final.conflitoReavaliacoes,LIMITE_REAVALIACOES_CONFLITO);
+  assert.equal(podeReavaliarConflito(final,a.relogio.agora),false);
+  assert.equal(a.chamadas.leituras,leiturasIniciais+LIMITE_REAVALIACOES_CONFLITO);assert.equal(a.chamadas.envios,0);
+  assert.equal(a.atual(R).titulo,'Título de outra pessoa');
+ }finally{a.diario.fechar();}
+});
+
+test('PEND-11: regra da reavaliação do conflito da preparação — só antes de qualquer envio, fora de reserva, com piso, teto e grupo',()=>{
+ const edicoes=[{colecao:'metas',id:R,antes:{existe:true,valor:{id:R}},depois:{existe:true,valor:{id:R,titulo:'x'}}},{colecao:'auditoria',id:'a',antes:{existe:false},depois:{existe:true,valor:{id:'a'}}}];
+ const base=()=>({estado:'bloqueado_conflito',original:{preparar:true,intencao:{edicoes:structuredClone(edicoes)}},erro:{codigo:'PT409',fase:'preparacao',categoria:'conflito',rejeicaoConfirmada:true},falhouEm:1000});
+ const T=1000+PISO_REAVALIACAO_CONFLITO_MS;
+ assert.equal(podeReavaliarConflito(base(),T),true);assert.equal(podeReavaliarConflito(base(),T,'metas'),true);
+ assert.equal(podeReavaliarConflito(base(),T-1),false,'piso');
+ assert.equal(podeReavaliarConflito(base(),T,'clientes'),false,'aviso de outro grupo');
+ assert.equal(podeReavaliarConflito({...base(),falhouEm:undefined},1),false,'item antigo sem a data da falha: o piso conta do zero do relógio');
+ assert.equal(podeReavaliarConflito({...base(),falhouEm:undefined},PISO_REAVALIACAO_CONFLITO_MS),true);
+ for(const [mudanca,motivo] of [[i=>{i.leaseAte=T+1;},'reservado'],[i=>{i.payload=[{}];},'carga fixada'],[i=>{i.enviadoEm=1;},'já saiu do aparelho'],[i=>{i.recibo={};},'recibo'],
+  [i=>{i.erro.fase='envio';},'recusa no envio é da junção, não daqui'],[i=>{i.estado='bloqueado_validacao';},'validação'],[i=>{i.original.preparar=false;},'rascunho antigo'],
+  [i=>{i.conflitoReavaliacoes=LIMITE_REAVALIACOES_CONFLITO;},'teto'],[i=>{i.conflitoReavaliacoes=1;},'piso dobrado']]){
+  const i=base();mudanca(i);assert.equal(podeReavaliarConflito(i,T),false,motivo);
+ }
+ assert.equal(podeReavaliarConflito({...base(),conflitoReavaliacoes:1},1000+2*PISO_REAVALIACAO_CONFLITO_MS),true);
+ // Grupos: pela tabela própria de cada coleção; coleção sem tabela própria aceita qualquer aviso.
+ assert.deepEqual(gruposDaIntencao([{colecao:'processos'},{colecao:'auditoria'}]),['clientes']);
+ assert.deepEqual(gruposDaIntencao([{colecao:'nucleos'},{colecao:'eventos'}]),['processos','calendario']);
+ assert.deepEqual(gruposDaIntencao([{colecao:'usuarios'}]),['usuarios']);
+ assert.equal(gruposDaIntencao([{colecao:'setoresMeta'}]),null);assert.equal(gruposDaIntencao([{colecao:'auditoria'}]),null);assert.equal(gruposDaIntencao([]),null);
+ const semTabela=base();semTabela.original.intencao.edicoes[0].colecao='setoresMeta';
+ assert.equal(podeReavaliarConflito(semTabela,T,'clientes'),true);
+});
+
+test('PEND-11: fila fictícia — o conflito da preparação aceita a reavaliação por sinal; ao abrir, só a regra da versão mexe nele',async()=>{
+ const f=await carregarFilaFicticia();
+ const gravado=f.ler('conflito-preparacao-meta');
+ assert.equal(podeReavaliarConflito(gravado,f.relogio.agora,'metas'),true,'parado há dias: o piso já passou');
+ assert.equal(podeReavaliarConflito(gravado,f.relogio.agora,'clientes'),false);
+ assert.equal(await f.fila.reavaliarConflitos(CONTA_FICTICIA,{grupo:'clientes'}),0);
+ assert.deepEqual(f.ler('conflito-preparacao-meta'),gravado);
+ assert.equal(await f.fila.reavaliarConflitos(CONTA_FICTICIA,{grupo:'metas'}),1);
+ const depois=f.ler('conflito-preparacao-meta');
+ assert.deepEqual([depois.estado,depois.fase,depois.conflitoReavaliacoes,depois.proximaTentativa],['pendente_local','preparacao',1,f.relogio.agora]);
+ assert.deepEqual([depois.pedido,depois.checksum,depois.original,depois.ordem],[gravado.pedido,gravado.checksum,gravado.original,gravado.ordem]);
+ assert.equal(await f.fila.reavaliarConflitos(CONTA_FICTICIA),0,'já em nova preparação');
+ await f.fila.fechar();
 });
 
 test('PEND-11: a agenda marca uma passagem para o fim da espera da próxima junção, e nunca "agora" (sem laço de 3 s)',()=>{
