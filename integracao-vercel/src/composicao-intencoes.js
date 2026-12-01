@@ -4,7 +4,7 @@
 // transformava a correção em conflito.
 // Agora: a edição mais nova de um registro é composta com as anteriores do
 // mesmo registro que o servidor nunca aceitou, num pedido novo: base da
-// primeira, resultado da última. As compostas ficam arquivadas como
+// primeira, resultado da última (comporEdicoes). As compostas ficam arquivadas como
 // `substituido`, apontando para o pedido novo, com o original intacto.
 // É a regra de coalescerArquivos (fila-intencoes.js) estendida a dados.
 //
@@ -57,21 +57,29 @@ export function provaParaCompor(i,agora){
  return i.estado.startsWith('bloqueado_')&&i.erro?.rejeicaoConfirmada===true&&revisaoDeRecusa(i)?'consulta_pedido':null;
 }
 
-// Aplica as edições em ordem, registro a registro: a base é a da primeira e
-// cada edição seguinte entra pela mesma junção por campo da preparação
-// (conciliarEdicoes), sobre o resultado acumulado. Quando a seguinte foi feita
-// em cima da anterior (o caso comum) o resultado é o dela. Quando não foi
-// (outra aba, leitura do servidor no meio), as mudanças das duas ficam; se
-// mexem no mesmo campo com valores diferentes não há composição (null).
+// Aplica as edições em ordem, registro a registro, pela mesma junção por campo
+// da preparação (conciliarEdicoes). Quando a seguinte foi feita em cima da
+// anterior (o caso comum) sai exatamente a base da primeira e o resultado da
+// última. Quando a tela da seguinte não era o resultado da anterior (outra
+// aba, valor mais novo do servidor, pedido descartado no meio), cada uma entra
+// com a própria mudança: num campo que a anterior não mudou, a base e o valor
+// são os da seguinte; num campo que a anterior mudou, a base é a dela. Se as
+// duas mudam o mesmo campo para valores diferentes sem que a seguinte tenha
+// partido do valor da anterior, não há composição (null).
 // Edição que volta à base some do resultado.
 export function comporEdicoes(listas){
  const mapa=new Map();
  for(const edicoes of listas)for(const e of edicoes){
   const chave=JSON.stringify([e.colecao,e.id]),anterior=mapa.get(chave);
   if(!anterior){mapa.set(chave,structuredClone(e));continue;}
-  const r=conciliarEdicoes(lado(e.antes),lado(e.depois),lado(anterior.depois),{},{colecao:e.colecao});
-  if(r.conflitos.length)return null;
-  mapa.set(chave,{...anterior,depois:valor(r.dados)});
+  const juntar=(base,local,remoto)=>conciliarEdicoes(base,local,remoto,{},{colecao:e.colecao});
+  const a0=lado(anterior.antes),a1=lado(anterior.depois),b0=lado(e.antes),b1=lado(e.depois);
+  // A mudança da anterior sobre a tela da seguinte. Onde a tela trazia um
+  // terceiro valor num campo que a anterior mudou, fica o valor da anterior.
+  const sobre=juntar(a0,a1,b0).dados;
+  const antes=juntar(a1,a0,sobre),depois=juntar(b0,b1,sobre);
+  if(antes.conflitos.length||depois.conflitos.length)return null;
+  mapa.set(chave,{...anterior,antes:valor(antes.dados),depois:valor(depois.dados)});
  }
  return [...mapa.values()].filter(e=>!igualSemantico(lado(e.antes),lado(e.depois)));
 }

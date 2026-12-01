@@ -138,9 +138,20 @@ test('regras puras: as edições são aplicadas em ordem, pela junção por camp
  assert.deepEqual(comporEdicoes([[A],[B],[outraAba]]),[edicao(M,{status:'ok',nome:'Ana',fone:'1'},{status:'novo',nome:'Ana',fone:'9'})]);
  // Outra aba no MESMO campo, com outro valor: não há composição (seguem em ordem, como antes).
  assert.equal(comporEdicoes([[A],[B],[edicao(M,{status:'invalido',nome:'Ana',fone:'1'},{status:'outro',nome:'Ana',fone:'1'})]]),null);
- // A edição seguinte viu um valor mais novo do servidor num campo que ninguém aqui mudou: a composta não passa a "mudar" esse campo.
+ // A edição seguinte viu um valor mais novo do servidor num campo que a anterior não mudou: a composta não passa a "mudar"
+ // esse campo (base e valor são os da tela mais nova), e continua sendo a mudança de status com a base da primeira.
  const comLeitura=edicao(M,{status:'invalido',nome:'Ana Maria',fone:'1'},{status:'novo',nome:'Ana Maria',fone:'1'});
- assert.deepEqual(comporEdicoes([[A],[comLeitura]]),[edicao(M,{status:'ok',nome:'Ana',fone:'1'},{status:'novo',nome:'Ana',fone:'1'})]);
+ assert.deepEqual(comporEdicoes([[A],[comLeitura]]),[edicao(M,{status:'ok',nome:'Ana Maria',fone:'1'},{status:'novo',nome:'Ana Maria',fone:'1'})]);
+ // ...e se a seguinte muda justamente esse campo, a mudança dela parte do valor que ela viu.
+ assert.deepEqual(comporEdicoes([[A],[edicao(M,{status:'invalido',nome:'Ana Maria',fone:'1'},{status:'novo',nome:'Ana M.',fone:'1'})]]),[edicao(M,{status:'ok',nome:'Ana Maria',fone:'1'},{status:'novo',nome:'Ana M.',fone:'1'})]);
+ // Pedido descartado no meio (PEND-12): a anterior ainda carrega, num campo que ela não mudou, o valor descartado; a seguinte já foi
+ // feita sobre o valor do servidor. A composta leva a mudança de cada uma, e o valor descartado não entra nem como base.
+ const semTocarStatus=edicao(M,{status:'invalido',nome:'Ana',fone:'1'},{status:'invalido',nome:'Ana B',fone:'1'});
+ assert.deepEqual(comporEdicoes([[semTocarStatus],[edicao(M,{status:'ok',nome:'Ana B',fone:'1'},{status:'certo',nome:'Ana B',fone:'1'})]]),[edicao(M,{status:'ok',nome:'Ana',fone:'1'},{status:'certo',nome:'Ana B',fone:'1'})]);
+ // A tela da seguinte trazia um terceiro valor num campo que a anterior mudou (o servidor mudou o mesmo campo): se a seguinte não mexe
+ // nele, a mudança da anterior fica como estava (e vira conflito na preparação, como viraria sozinha); se mexe, não há composição.
+ assert.deepEqual(comporEdicoes([[A],[edicao(M,{status:'do servidor',nome:'Ana',fone:'1'},{status:'do servidor',nome:'Ana',fone:'9'})]]),[edicao(M,{status:'ok',nome:'Ana',fone:'1'},{status:'invalido',nome:'Ana',fone:'9'})]);
+ assert.equal(comporEdicoes([[A],[edicao(M,{status:'do servidor',nome:'Ana',fone:'1'},{status:'meu',nome:'Ana',fone:'1'})]]),null);
  // Voltar à base: a edição some. Criação seguida de edição: uma criação com o valor final. Criação seguida de remoção: nada.
  assert.deepEqual(comporEdicoes([[A],[edicao(M,{status:'invalido',nome:'Ana',fone:'1'},{status:'ok',nome:'Ana',fone:'1'})]]),[]);
  assert.deepEqual(comporEdicoes([[edicao(N,undefined,{status:'invalido'})],[edicao(N,{status:'invalido'},{status:'novo'})]]),[edicao(N,undefined,{status:'novo'})]);
@@ -534,4 +545,122 @@ test('dependentes e ordem: quem esperava a recusada passa a esperar o pedido nov
  while(await passar());
  assert.deepEqual(ordem,[nova.id,D.id]);
  await g.fila.fechar();
+});
+
+test('PEND-10 com PEND-09: quem passou à frente não é composto enquanto o resultado dele é desconhecido; recusado com prova, é composto com a correção, e o ultrapassado não é arquivado',async()=>{
+ const f=novaFila(),{fila,ler,relogio}=f,recusar=new Set(),semResposta=new Set(),envios=[];
+ const opcoes={conta:CONTA,dono:'t',sessaoAtual:()=>true,travas:null,
+  preparar:async item=>({operacoes:[{table:'metas',key:{id:item.id},changes:{}}],antes:{},depois:{}}),consultarRecibo:async()=>null,reler:async()=>{},
+  enviar:async item=>{envios.push(item.pedido);if(semResposta.delete(item.id))throw semRede();if(recusar.has(item.id))throw erroCom('new row violates check constraint',{status:400,code:'23514'});return {aliases:{}};}};
+ const passar=async()=>{try{return await processarIntencao(fila,opcoes);}catch(e){return e;}};
+ // A recusada (registro M) <- B (M e N, na mesma gravação) <- C (só N, outro campo): C passa à frente de B.
+ const A=await pedido(fila,{para:{status:'invalido'}});
+ const B=await pedido(fila,{edicoes:[edicao(M,{status:'invalido',obs:''},{status:'invalido',obs:'ligar'}),edicao(N,{fone:'1',email:'a'},{fone:'2',email:'a'})]});
+ const C=await pedido(fila,{registro:N,de:{fone:'2',email:'a'},para:{fone:'2',email:'invalido'}});
+ recusar.add(A.id);recusar.add(C.id);semResposta.add(C.id);
+ await passar();await passar();
+ assert.deepEqual([ler(A.id).estado,ler(C.id).estado,ler(C.id).ultrapassados,ler(B.id).estado],['bloqueado_validacao','resultado_desconhecido',[B.id],'pendente_local']);
+ // Resultado desconhecido: a edição seguinte de N não compõe por cima dele, nem com uma "prova" entregue à fila.
+ const D=await pedido(fila,{registro:N,de:{fone:'2',email:'invalido'},para:{fone:'2',email:'b'},compor:true});
+ assert.equal(D.estado,'pendente_local');
+ assert.equal(await fila.compor(CONTA,D.id,{ausencias:{[C.id]:{ausencia:null,visto:marcaDoPedido(ler(C.id))}}}),null);
+ assert.deepEqual([ler(C.id).estado,ler(C.id).substituidaPor],['resultado_desconhecido',undefined]);
+ // Quem passou à frente continua andando sozinho: consulta o pedido (null), reenvia o mesmo pedido e é recusado com prova.
+ relogio.agora=ler(C.id).proximaTentativa;
+ assert.equal((await passar()).code,'23514');
+ assert.deepEqual([ler(C.id).estado,ler(C.id).erro.rejeicaoConfirmada,envios],['bloqueado_validacao',true,[A.id,C.id,C.id]]);
+ // Agora sim: a correção D é composta com C. B (várias fichas, ultrapassado) não entra e não é arquivado.
+ assert.deepEqual(composicoesPendentes(await fila.listar(CONTA),relogio.agora).map(p=>[p.alvo.id,p.membros.map(m=>m.id),p.consultas.map(m=>m.id)]),[[D.id,[C.id],[C.id]]]);
+ const alvo=await fila.compor(CONTA,D.id,{ausencias:{[C.id]:{ausencia:null,visto:marcaDoPedido(ler(C.id))}}});
+ const itens=await fila.listar(CONTA),nova=itens.find(i=>i.id===alvo.substituidaPor);
+ assert.deepEqual([ler(C.id).estado,ler(C.id).substituidaPor,ler(D.id).substituidaPor,ler(B.id).estado,ler(B.id).substituidaPor],['substituido',nova.id,nova.id,'pendente_local',undefined]);
+ assert.deepEqual(nova.original.intencao.edicoes,[edicao(N,{fone:'2',email:'a'},{fone:'2',email:'b'})]);
+ // Todo arquivado por composição aponta para o pedido novo: nada fica esperando um pedido encerrado sem destino.
+ for(const i of itens.filter(i=>i.decisao?.tipo==='composta_em_pedido_novo'))assert.equal(i.substituidaPor,nova.id);
+ assert.equal(motivoEspera(ler(B.id),itens,relogio.agora)?.itemId,A.id,'B continua esperando só a recusa do registro que divide com ela');
+ // O pedido novo herda a espera por B e, como C, passa à frente dele (as edições não se cruzam em N); sai uma vez e é gravado.
+ assert.deepEqual([nova.dependencias,motivoEspera(nova,itens,relogio.agora)],[[B.id],null]);
+ assert.equal((await passar()).id,nova.id);
+ assert.deepEqual([ler(nova.id).estado,ler(nova.id).ultrapassados,envios,ler(B.id).estado],['confirmado',[B.id],[A.id,C.id,C.id,nova.id],'pendente_local']);
+ assert.equal(await passar(),null,'B segue esperando a recusa de A; nada mais anda');
+ await fila.fechar();
+});
+
+test('PEND-12 com PEND-09: descartada a recusa, a correção composta parte da base do pedido descartado e é preparada uma vez só',async()=>{
+ const a=ambiente(),base=REGISTROS[0];
+ // Fila como os aparelhos têm hoje: A recusada e B esperando atrás dela.
+ const A=await pedido(a.fila,{de:base,para:{...base,status:'invalido'}});
+ await a.diario.executar();
+ const B=await pedido(a.fila,{de:{...base,status:'invalido'},para:{...base,status:'invalido',nome:'Ana B'}});
+ // O usuário descarta a recusa (consulta do pedido: null). Nenhuma passagem roda entre o descarte e a edição seguinte.
+ await a.diario.descartar(A.id);
+ assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).decisao.tipo,a.ler(B.id).estado],['dispensado','manter_remoto','pendente_local']);
+ assert.deepEqual((await a.tela()).find(m=>m.id===M),{...base,nome:'Ana B'},'a tela não mostra mais o valor descartado');
+ // Nova edição do mesmo registro, mexendo no campo que a recusa tinha mudado: compõe com B, que nunca saiu do aparelho.
+ const C=await a.alterar({status:'certo'});
+ const nova=await a.composta(C);
+ assert.deepEqual([nova.original.compoe,nova.dependencias,nova.baseDescartadaReavaliada],[[B.id,C.id],[A.id],undefined],'o pedido novo continua ligado ao pedido descartado');
+ const antes={leituras:a.chamadas.leituras,envios:a.chamadas.envios.length};
+ await a.diario.executar();
+ // Sem a ligação, a base "invalido" (que nunca existiu no servidor) faria da correção um conflito.
+ assert.deepEqual([a.ler(nova.id).estado,a.atual(M),a.chamadas.envios.slice(antes.envios)],['confirmado',{...base,status:'certo',nome:'Ana B'},[nova.id]]);
+ assert.equal(a.chamadas.leituras-antes.leituras,2,'uma leitura para preparar e uma para conferir: nenhuma preparação repetida');
+ for(let d=0;d<10;d++){a.relogio.agora+=DIA;await a.fila.fechar();await a.diario.executar();}
+ assert.equal(a.chamadas.envios.length,antes.envios+1);
+ // A nova preparação sobre a base descartada que um dos compostos já gastou não é dada de novo ao pedido novo.
+ const g=novaFila(),p=await pedido(g.fila,{para:{status:'um'}});
+ g.editar(p.id,i=>{i.baseDescartadaReavaliada=true;});
+ const n=await pedido(g.fila,{de:{status:'um'},para:{status:'dois'},compor:true});
+ assert.equal(g.ler(n.substituidaPor).baseDescartadaReavaliada,true);
+ await g.fila.fechar();
+});
+
+test('fila fictícia (formato do commit f0ef086): abrir não compõe nada; com o null da consulta, só as correções que esperavam atrás de uma recusa do mesmo registro são compostas',async()=>{
+ const f=await carregarFilaFicticia(),{fila,relogio}=f,R=i=>f.rotuloDe(i.id,i.conta);
+ const porConta={};for(const conta of CONTAS)porConta[conta]=await fila.listar(conta);
+ const aberta=f.fotografia();
+ // Só leitura: o plano não grava nada, em nenhuma conta.
+ const planos=Object.fromEntries(CONTAS.map(conta=>[conta,composicoesPendentes(porConta[conta],relogio.agora)]));
+ assert.deepEqual(f.fotografia(),aberta);
+ assert.deepEqual(Object.fromEntries(Object.entries(planos).map(([conta,ps])=>[conta,ps.map(p=>[R(p.alvo),p.membros.map(R),p.consultas.map(R)])])),{
+  // recusa-crm não entra: a abertura a rearmou (PEND-01) e o resultado dela é desconhecido até a consulta do pedido.
+  // recusa-vinculo é da retomada de vínculo; recusa-varios é gravação de duas fichas; legado-tentativa-recusada é rascunho antigo.
+  'conta-fixture':[['corr-anexo',['recusa-anexo'],['recusa-anexo']],['dep-evento',['recusa-evento'],['recusa-evento']]],
+  'conta-fixture-b':[],'conta-fixture-c':[],'conta-fixture-campo':[]});
+ const conta=CONTAS[0],[anexo,evento]=planos[conta];
+ // Sem a consulta, a fila não mexe em nada.
+ for(const p of [anexo,evento])assert.equal(await fila.compor(conta,p.alvo.id),null);
+ assert.deepEqual(f.fotografia(),aberta);
+ // Com o null do servidor fictício (nada foi gravado sob esses pedidos), compõe.
+ const novos={};
+ for(const p of [anexo,evento]){
+  const [recusa]=p.consultas,ausencia=await f.consultarRecibo(recusa);
+  assert.equal(ausencia,null,R(recusa));
+  const alvo=await fila.compor(conta,p.alvo.id,{ausencias:{[recusa.id]:{ausencia,visto:marcaDoPedido(recusa)}}});
+  novos[R(p.alvo)]=f.ler(alvo.substituidaPor);
+ }
+ // Com anexo: o pedido novo leva o arquivo (mesma versão) e o recurso dele; base da recusada, resultado da correção.
+ const ra=f.ler('recusa-anexo'),ca=f.ler('corr-anexo'),na=novos['corr-anexo'];
+ assert.deepEqual([na.original.intencao.arquivos,na.original.recursos,na.original.compoe,na.dependencias],[ca.original.intencao.arquivos,ca.original.recursos,[ra.id,ca.id],[]]);
+ const ficha=e=>e.find(x=>x.colecao==='processos');
+ assert.deepEqual([ficha(na.original.intencao.edicoes).antes,ficha(na.original.intencao.edicoes).depois],[ficha(ra.original.intencao.edicoes).antes,ficha(ca.original.intencao.edicoes).depois]);
+ assert.deepEqual(na.original.intencao.edicoes.filter(e=>e.colecao==='auditoria').map(e=>e.id),[...ra.original.intencao.edicoes,...ca.original.intencao.edicoes].filter(e=>e.colecao==='auditoria').map(e=>e.id));
+ // Criação seguida de edição: o pedido novo cria o evento com o título corrigido e continua dono da identidade criada.
+ const re=f.ler('recusa-evento'),de=f.ler('dep-evento'),ne=novos['dep-evento'];
+ assert.deepEqual([ne.original.intencao.edicoes,ne.original.criadas,ne.original.compoe],[[{...re.original.intencao.edicoes[0],depois:de.original.intencao.edicoes[0].depois}],re.original.criadas,[re.id,de.id]]);
+ // Nada some e nada mais muda: os quatro compostos ficam arquivados com o original, e o resto da fila está como abriu.
+ const depois=f.fotografia(),mudou=new Set([ra,ca,re,de].map(i=>i.id));
+ assert.deepEqual(depois.intencoes.filter(i=>![na.id,ne.id].includes(i.id)).map(i=>mudou.has(i.id)?{...i,estado:null,substituidaPor:null,decisao:null,atualizadoEm:null}:i),
+  aberta.intencoes.map(i=>mudou.has(i.id)?{...i,estado:null,substituidaPor:null,decisao:null,atualizadoEm:null}:i));
+ assert.deepEqual([ra,ca,re,de].map(i=>[i.estado,i.decisao.tipo,i.decisao.prova,i.decisao.estadoAnterior]),[
+  ['substituido','composta_em_pedido_novo','consulta_pedido_ausente','bloqueado_validacao'],['substituido','composta_em_pedido_novo','nunca_enviado','pendente_local'],
+  ['substituido','composta_em_pedido_novo','consulta_pedido_ausente','bloqueado_validacao'],['substituido','composta_em_pedido_novo','nunca_enviado','pendente_local']]);
+ assert.deepEqual([ra.substituidaPor,ca.substituidaPor,re.substituidaPor,de.substituidaPor],[na.id,na.id,ne.id,ne.id]);
+ assert.deepEqual(depois.sequencias.find(x=>x.conta===conta).valor,aberta.sequencias.find(x=>x.conta===conta).valor+2);
+ // Compor de novo não faz nada, e abrir de novo também não.
+ assert.deepEqual(composicoesPendentes(await fila.listar(conta),relogio.agora),[]);
+ await fila.fechar();
+ const outra=f.abrir();for(const c of CONTAS)await outra.listar(c);
+ assert.deepEqual(f.fotografia(),depois);
+ await outra.fechar();
 });
