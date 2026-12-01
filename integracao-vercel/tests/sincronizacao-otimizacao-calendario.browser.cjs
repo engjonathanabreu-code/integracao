@@ -62,7 +62,11 @@ const assert=require('node:assert/strict');
     return {cenario,estado:i.estado,envios:envios.length,consultas,leituras,pedidos:rows.length,erro:i.erro?.codigo||null,alias:i.recibo?.aliases['novo-evento']||null,evento:{id:evento.id,agendaId:evento.agendaId,entidade:evento.entidade,status:evento.status,resposta:evento.respostas[actor.id],observacaoPrivada:evento.observacaoPrivada},agenda:ultimoRemoto.db.agendas[0].nome,meta:ultimoRemoto.db.metas[0].titulo,contratoAtual:contratoDoUsuario(actor)?.regras?.calendario?.editar===true,requests};
    }finally{d.fechar();window.fetch=fetchAnterior;definirSessao(null);}
   },cenario);
-  assert.equal(r.estado,['divergencia','leitura-negada'].includes(cenario)?'confirmado_aguardando_leitura':'confirmado',JSON.stringify(r));assert.equal(r.envios,1);assert.equal(r.consultas,0);assert.equal(r.leituras,cenario==='leitura-negada'?1:2);assert.equal(r.pedidos,1);if(cenario==='divergencia')assert.equal(r.erro,'LEITURA_DIVERGENTE');else if(cenario!=='leitura-negada')assert.equal(r.erro,null);assert.equal(r.contratoAtual,true);assert.equal(r.meta,'Meta Teste');
+  assert.equal(r.estado,['divergencia','leitura-negada'].includes(cenario)?'confirmado_aguardando_leitura':'confirmado',JSON.stringify(r));
+  // PEND-10: renomear a sala e mudar o evento de sala são dois cadastros, num pedido cada
+  // (cada um com a própria leitura antes de preparar e depois do recibo).
+  const pedidos=cenario==='agenda'?2:1;
+  assert.equal(r.envios,pedidos,JSON.stringify(r));assert.equal(r.consultas,0);assert.equal(r.leituras,cenario==='leitura-negada'?1:2*pedidos,JSON.stringify(r));assert.equal(r.pedidos,pedidos);if(cenario==='divergencia')assert.equal(r.erro,'LEITURA_DIVERGENTE');else if(cenario!=='leitura-negada')assert.equal(r.erro,null);assert.equal(r.contratoAtual,true);assert.equal(r.meta,'Meta Teste');
   for(const table of ['erp_agendas','erp_evento_respostas','integracao_calendario','profiles','integracao_usuarios','integracao_arquivos','integracao_auditoria'])assert.ok(r.requests.some(p=>p.endsWith('/'+table)),table);
   assert.ok(r.requests.some(p=>p.endsWith('/rpc/integracao_eventos')));assert.ok(r.requests.some(p=>p.endsWith('/rpc/integracao_atribuicoes_contrato_ler')));assert.ok(!r.requests.some(p=>p.endsWith('/metas')||p.endsWith('/erp_mensagens')));
   if(cenario==='criacao'){assert.equal(r.alias,'00000000-0000-4000-8000-000000000090');assert.equal(r.evento.agendaId,'00000000-0000-4000-8000-000000000040');assert.equal(r.evento.entidade.tipo,'nucleo');}

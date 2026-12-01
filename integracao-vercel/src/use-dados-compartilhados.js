@@ -34,6 +34,7 @@ import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtua
 // estadoSessao (C2) may be absent until the session work is integrated.
 import * as sessaoCompartilhada from './dados-compartilhados.js';
 import {pedidoDaAuditoria} from './composicao-intencoes.js';
+import {registrosDaConfirmacao} from './divisao-intencoes.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
 import {lerHistoricoMetas,substituirEscopo} from './dados-compartilhados.js';
 import {juntarHistoricoMetas,metasDasEdicoes,historicoMetaNaBase,registrarHistoricoMetas} from './historico-metas.js';
@@ -58,7 +59,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const [summaryReady,setSummaryReady]=useState(false),[summaryError,setSummaryError]=useState('');
   const summaryJob=useRef(null);
   const attempt=useRef(null),lastRefresh=useRef(0);
-  const confirmacoes=useRef(null),gravacoesLocais=useRef(0),ultimaGravacaoLocal=useRef(null),[avisoSessao,setAvisoSessao]=useState('');
+  const confirmacoes=useRef(null),gravacoesLocais=useRef(0),ultimaGravacaoLocal=useRef(null),registrosConfirmacao=useRef(null),[avisoSessao,setAvisoSessao]=useState('');
   // A timed-out confirmation is reported as background work only while its
   // queued intention does not require review.
   // PEND-09: after a composition the audit line is also in the archived entries; the live request answers.
@@ -520,7 +521,8 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(usarDiario){
       const gen=generation.current;gravacoesLocais.current++;
       // "Guardadas neste aparelho" only after the IndexedDB write resolves.
-      let gravacao;try{gravacao=diario.current.adicionar(antes,next,selecionarArquivosDaEdicao(extrairIntencao(antes,next),capturarArquivos()));}catch(e){gravacoesLocais.current--;throw e;}
+      // PEND-10: the queue splits this recording per record; "Salvo" checks the records of its audit line.
+      let gravacao;try{const edicoes=extrairIntencao(antes,next),arquivos=selecionarArquivosDaEdicao(edicoes,capturarArquivos());registrosConfirmacao.current=registrosDaConfirmacao(edicoes,arquivos);gravacao=diario.current.adicionar(antes,next,arquivos);}catch(e){gravacoesLocais.current--;throw e;}
       ultimaGravacaoLocal.current=Promise.resolve(gravacao).then(()=>true,()=>false);
       Promise.resolve(gravacao).then(()=>{gravacoesLocais.current--;if(gen===generation.current&&!gravacoesLocais.current)setStatus(s=>s==='Guardando alterações neste aparelho…'?'Alterações guardadas neste aparelho; aguardando confirmação.':s);},
           e=>{gravacoesLocais.current--;if(gen===generation.current){setError('Não foi possível guardar a alteração. Baixe uma cópia antes de sair.');setStatus('Alteração ainda não persistida');rejeitarConfirmacoes(e.message,'PERSISTENCIA_LOCAL',e);}});
@@ -541,11 +543,12 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     // A form reuses its idOperacao when saving again: resume the existing
     // intention instead of applying fn (and creating the record) a second time.
     const jaAplicada=!!entry?.id&&(confirmacoes.current.registrada?.(identificada.id)||(current.current.auditoria||[]).some(a=>a?.id===identificada.id));
+    registrosConfirmacao.current=null;
     if(!jaAplicada)mutate(dados=>{
       try { return fn(dados); }
       catch(e) { throw Object.assign(erroConfirmacao(e.message,e.code||"VALIDACAO_LOCAL",e),{naoEnviada:true}); }
     },identificada);
-    const primeira=jaAplicada?null:confirmacoes.current.aguardar(identificada.id,antes,current.current);
+    const primeira=jaAplicada?null:confirmacoes.current.aguardar(identificada.id,antes,current.current,{registros:registrosConfirmacao.current});
     const gravada=jaAplicada||!usarDiario?null:ultimaGravacaoLocal.current;
     const acompanhar=async(repetir=false)=>{
       try{

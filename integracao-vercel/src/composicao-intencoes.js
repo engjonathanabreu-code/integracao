@@ -14,8 +14,8 @@
 //    depois que a consulta do pedido responde `null` explícito).
 // Não entra: pedido com recibo, com resultado desconhecido, aguardando nova
 // tentativa de envio, em reserva, de outro registro, rascunho antigo importado,
-// ficha em retomada de vínculo, ou gravação de vários registros (a divisão em
-// um pedido por registro é da onda 3). A cadeia é contígua: o primeiro pedido vivo do mesmo registro que
+// ficha em retomada de vínculo, ou item de vários registros (já guardado antes
+// da divisão do PEND-10, ou grupo atômico G3/G4). A cadeia é contígua: o primeiro pedido vivo do mesmo registro que
 // não entra encerra a composição, e o que veio antes dele continua esperando.
 //
 // Regras puras; a fila aplica dentro da própria transação (fila-intencoes.js) e

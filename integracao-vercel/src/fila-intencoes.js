@@ -22,6 +22,7 @@ const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 import {planoComposicao} from './composicao-intencoes.js';
 import {podeReenviarPorVersao,marcarReenvioVersao} from './estado-sincronizacao.js';
 import {composicoesPendentes} from './composicao-intencoes.js';
+import {avisoSemOrigemGravada} from './divisao-intencoes.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -205,7 +206,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(escopo){item.escopoArquivos=escopo;await requisicao(s.intencoes.put(item));}
   }
  }
- async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[],compor=false}){
+ async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[],compor=false,divisao=null}){
   contaValida(conta);
   if(!unidade||!modulo||!Array.isArray(operacoes)||(!operacoes.length&&!preparar)||dependencias.includes(id))throw erro('Unidade, módulo ou operações inválidos.','INTENCAO_INVALIDA');
   // Copy before the first await; callers may keep editing their objects.
@@ -214,6 +215,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // SYNC-M3: comes after live entries of these units/resources without
   // becoming one of them (later entries of that unit do not wait on it).
   if(Array.isArray(apos)&&apos.length)original.apos=[...new Set(apos)];
+  // PEND-10: which part of a split recording this is (divisao-intencoes.js).
+  if(divisao)original.divisao=structuredClone(divisao);
   canonico(original);
   const checksum=await checksumIntencao(original);
   await migrarConta(conta);
@@ -264,6 +267,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    const items=(await requisicao(s.intencoes.index('conta').getAll(conta))).sort((a,b)=>a.ordem-b.ordem),tempo=agora();
    for(const item of items)if(!somenteLeitura&&(!somenteId||item.id===somenteId)&&!(item.leaseAte>tempo)&&pendenciaSomenteLocal(item)){
     item.estado='dispensado';item.decisao={tipo:item.original.intencao.edicoes.some(edicaoDerivada)?'somente_projecao_derivada_local':'somente_presenca_ou_acesso_local',em:tempo};
+    await requisicao(s.intencoes.put(item));
+   }
+   // PEND-10: a notice split from its record goes with it when the record was closed without writing.
+   for(const item of items){
+    const origem=!somenteLeitura&&(!somenteId||item.id===somenteId)?avisoSemOrigemGravada(item,items,tempo):null;
+    if(!origem)continue;
+    item.decisao={tipo:'aviso_sem_cadastro_gravado',em:tempo,origem,estadoAnterior:item.estado};
+    item.estado='dispensado';item.atualizadoEm=tempo;
     await requisicao(s.intencoes.put(item));
    }
    if(!somenteLeitura){await coalescerArquivos(s,items,tempo);await congelarEscopos(s,items,tempo);}
