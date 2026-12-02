@@ -6,6 +6,7 @@ import {processarIntencao} from '../src/fila-intencoes.js';
 import {requerRevisaoFila,revisaoDeRecusa,classificarFalha} from '../src/estado-sincronizacao.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 import {CONTA,uuid,novaFila,enfileirarMeta,erroCom} from './apoio-sync-fila.js';
+import {VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 
 const MAX=Number.MAX_SAFE_INTEGER;
 const semRede=()=>{throw new Error('callback de rede não esperado neste teste');};
@@ -95,7 +96,8 @@ test('C1: migração — item antigo transitório com MAX e sem recusa comprovad
  editar(antigo.id,i=>{Object.assign(i,{estado:'resultado_desconhecido',fase:'envio',payload,preparado:{antes:{},depois:{}},enviadoEm:relogio.agora-1000,
   tentativas:5,tentativasTotais:5,falhas:5,proximaTentativa:MAX,erro:{status:503,codigo:'TRANSPORTE',categoria:'transitoria',rejeicaoConfirmada:false,fase:'envio'}});});
  editar(recusado.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload:[{table:'metas',key:{id:uuid(21)},changes:{titulo:'x'}}],preparado:{antes:{},depois:{}},enviadoEm:relogio.agora-1000,
-  tentativas:1,tentativasTotais:1,falhas:1,proximaTentativa:MAX,erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'}});});
+  // PEND-09: recusa vista por este build; o reenvio por versão só vem com outro build.
+  tentativas:1,tentativasTotais:1,falhas:1,proximaTentativa:MAX,erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio'},reenvioVersao:{versao:VERSAO_CLIENTE}});});
  const recusadoAntes=ler(recusado.id);
  await fila.fechar();
  const reaberta=abrir();
@@ -114,7 +116,9 @@ test('C5: diario.retomarTransitorias torna elegível o item transitório agendad
  const {fila,relogio,ler,editar}=novaFila();
  const t=await enfileirarMeta(fila,{metaId:uuid(30)}),c=await enfileirarMeta(fila,{metaId:uuid(31)}),v=await enfileirarMeta(fila,{metaId:uuid(32)});
  editar(t.id,i=>{Object.assign(i,{estado:'resultado_desconhecido',fase:'preparacao',falhas:3,proximaTentativa:relogio.agora+120000,erro:{status:503,codigo:'TRANSPORTE',categoria:'transitoria',rejeicaoConfirmada:false,fase:'preparacao'}});});
- editar(c.id,i=>{Object.assign(i,{estado:'bloqueado_conflito',fase:'preparacao',falhas:1,proximaTentativa:MAX,erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}});});
+ // PEND-11: o conflito achado na preparação agora mesmo (falhouEm) fica como está; só depois do piso de
+ // tempo a reconexão o prepara de novo (pend11-juncao-automatica.test.js).
+ editar(c.id,i=>{Object.assign(i,{estado:'bloqueado_conflito',fase:'preparacao',falhas:1,falhouEm:relogio.agora,proximaTentativa:MAX,erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}});});
  editar(v.id,i=>{Object.assign(i,{estado:'bloqueado_validacao',fase:'preparacao',falhas:1,proximaTentativa:MAX,erro:{status:400,codigo:'P0001',categoria:'validacao',rejeicaoConfirmada:true,fase:'preparacao'}});});
  const antesC=ler(c.id),antesV=ler(v.id);
  const diario=criarDiarioCompartilhado({conta:CONTA,ativo:()=>true,carregar:semRede,preparar:semRede,enviar:semRede,consultarRecibo:semRede,confirmar:semRede,atualizou:()=>{},fila});

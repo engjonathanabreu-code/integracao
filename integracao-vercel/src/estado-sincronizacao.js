@@ -1,5 +1,7 @@
 import {restricaoDaFalha,orientacaoRestricao,regraDaFalha,orientacaoRegra} from './diagnostico-validacao.js';
-import {gruposDasOperacoes} from './sincronizacao-regras.js';
+import {gruposDasOperacoes,GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
+import {tabelasModulos} from './persistencia-modulos.js';
+import {criarLiberacao} from './liberacao-dependentes.js';
 export const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 export const requerRevisaoFila=i=>!terminal(i)&&(i.estado.startsWith('bloqueado')||['persistencia_falhou','legado_revisao'].includes(i.estado)||i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!leituraDivergenteComRecibo(i));
 // Network/transport failures carry no server verdict, so they never require review.
@@ -135,16 +137,24 @@ export function marcarRetomadaVersao(i,versaoAtual,agora){
 // Without a receipt nothing changes.
 export const reciboLiberaSeguintes=i=>i?.estado==='confirmado_aguardando_leitura'&&!!i.recibo&&
  (i.erro?.codigo==='LEITURA_DIVERGENTE'||i.proximaTentativa===Number.MAX_SAFE_INTEGER&&!['transitoria','sessao'].includes(i.erro?.categoria));
+// PEND-10: one evaluation of which waits no longer hold (liberacao-dependentes.js):
+// a dependent goes ahead of an entry that never left this device and only waits
+// for proven refusals, when both edit the shared record without crossing fields.
+export const liberacaoDependentes=(items,agora=Date.now(),opcoes)=>criarLiberacao(items,agora,reciboLiberaSeguintes,opcoes);
 // C5: why a non-terminal item is waiting on another one. Follows replacements,
 // explicit dependencies and earlier entries of the same unit down to the root.
-export function motivoEspera(item,items=[]){
+export function motivoEspera(item,items=[],agora=Date.now(),opcoes){
  if(!item||terminal(item))return null;
+ const liberacao=liberacaoDependentes(items,agora,opcoes);
  const porId=new Map(items.map(i=>[i.id,i]));
  const resolver=id=>{let d=porId.get(id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=porId.get(d.substituidaPor);}return d||{id,estado:'ausente'};};
  const bloqueios=i=>{
   const deps=(i.escopoArquivos?.dependencias||i.dependencias||i.original?.dependencias||[]).map(resolver);
   const unidade=i.original?.unidade?items.filter(a=>a.ordem<i.ordem&&a.original?.unidade===i.original.unidade):[];
-  return [...deps,...unidade].filter(d=>d.estado==='ausente'||!terminal(d)&&!reciboLiberaSeguintes(d)&&d.id!==i.id);
+  // PEND-10: an entry it may go ahead of does not hold it; an entry that went
+  // ahead of it and is still in flight does.
+  const adiantado=liberacao.retidoPor(i);
+  return [...deps,...unidade,...(adiantado?[adiantado]:[])].filter(d=>d.estado==='ausente'||!terminal(d)&&!reciboLiberaSeguintes(d)&&d.id!==i.id&&!liberacao.ultrapassa(i,d));
  };
  const direto=bloqueios(item)[0];
  if(!direto)return null;
@@ -221,6 +231,35 @@ export function marcarStatusCrmRearmado(i,agora){
  if(Number.isFinite(agora)&&!Number.isFinite(i.statusCrmRearmadoEm))i.statusCrmRearmadoEm=agora;
  return i;
 }
+// PEND-09 (reenvio por versão): the model above for any refusal proven by the
+// server on the send, without a receipt. A new build of the app may come with
+// the server-side fix that makes the same request valid, so each new build
+// gives it one new attempt: same id and payload, receipt lookup first
+// (estadoRetomado: resultado_desconhecido). Durable marker `reenvioVersao`
+// {versao, reenvios, em}: `versao` is the build that last refused or resent it
+// (registrarFalha writes it on every proven validation refusal), so the same
+// build never resends it; `reenvios` counts these attempts up to
+// LIMITE_REENVIOS_VERSAO, then only the review. Not reached here: what the two
+// rules above resend (version pause, CRM status mirror), a conflict (PT409 is
+// merged by PEND-11), a request never sent, a legacy draft or a client record
+// in its own link repair. Composition (PEND-09, fila) is preferred over this:
+// fila-intencoes checks it with the whole queue.
+export const LIMITE_REENVIOS_VERSAO=5;
+export const reenviosPorVersao=i=>Number.isSafeInteger(i?.reenvioVersao?.reenvios)&&i.reenvioVersao.reenvios>0?i.reenvioVersao.reenvios:0;
+export function podeReenviarPorVersao(i,versaoAtual,agora){
+ const e=i?.erro,o=i?.original;
+ return typeof versaoAtual==='string'&&!!versaoAtual&&i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&
+  revisaoDeRecusa(i)&&e?.rejeicaoConfirmada===true&&(e.fase??i.fase)==='envio'&&Number.isFinite(i.enviadoEm)&&
+  Array.isArray(i.payload)&&i.payload.length>0&&!!o&&!o.legado&&
+  !['conflito','versao','sessao','permissao','registro_indisponivel'].includes(e.categoria)&&e.codigo!=='PT409'&&!e.versaoEsgotada&&!CODIGOS_VERSAO_SISTEMA.includes(e.codigo)&&
+  e.codigo!=='CLIENTE_SEM_VINCULO_CANONICO'&&!i.vinculoCanonicoReavaliado&&!i.vinculoFixadoReavaliado&&
+  i.reenvioVersao?.versao!==versaoAtual&&reenviosPorVersao(i)<LIMITE_REENVIOS_VERSAO&&
+  !podeRearmarStatusCrm(i,agora)&&!podeRetomarFalhaVersao(i,versaoAtual,agora);
+}
+export function marcarReenvioVersao(i,versaoAtual,agora){
+ i.estado=estadoRetomado(i);i.reenvioVersao={versao:versaoAtual,reenvios:reenviosPorVersao(i)+1,em:agora};
+ i.proximaTentativa=agora;i.atualizadoEm=agora;return i;
+}
 // The live error (its text is never stored) is the status mirror refusing a
 // record save: the card's check named by the server, the card's NOT NULL status
 // or, inside the window above, the mirror's own permission message. Only a
@@ -260,7 +299,7 @@ export function podeRetomarReleituraDivergente(i,agora){
 // version. Bump it whenever those rules change: an entry that exhausted its
 // read-back or was blocked before any send under older rules gets exactly one
 // new evaluation per version, never a resend and never an automatic acceptance.
-export const VERSAO_REGRAS_CONFIRMACAO=2;
+export const VERSAO_REGRAS_CONFIRMACAO=3;
 const regrasAnteriores=v=>!(Number.isSafeInteger(v)&&v>=VERSAO_REGRAS_CONFIRMACAO);
 // Form of podeRetomarReleituraDivergente used by the automatic resumption.
 // PEND-04: no longer limited to one comparison per rules version. An entry
@@ -282,6 +321,31 @@ export const conflitoPreEnvio=i=>i?.estado==='bloqueado_conflito'&&i.erro?.codig
 // again as bloqueado_conflito with the marker set, so it stays in review.
 export const podeReprepararConflito=(i,agora)=>conflitoPreEnvio(i)&&!(i.leaseAte>agora)&&regrasAnteriores(i.conflitoRegrasVersao);
 export function marcarConflitoRepreparado(i){i.estado='pendente_local';i.fase='preparacao';i.proximaTentativa=0;i.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;return i;}
+// PEND-11: besides that repair, a conflict found before any send is prepared
+// again when the server may have changed the record: a realtime notice of one
+// of the groups its collections are stored in, focus or reconnection (no
+// group). Never sooner than the floor after the conflict was last found, which
+// doubles at each of these preparations, and at most
+// LIMITE_REAVALIACOES_CONFLITO times per entry (durable counter
+// `conflitoReavaliacoes`); after that only the review. Nothing was ever sent.
+export const LIMITE_REAVALIACOES_CONFLITO=5,PISO_REAVALIACAO_CONFLITO_MS=300000;
+// Realtime groups of the tables an intention writes to (the audit line is
+// always new and never the conflict). null when a collection has no table of
+// its own (tabelasModulos): its rows may live in another group, so any notice counts.
+export function gruposDaIntencao(edicoes){
+ const colecoes=(Array.isArray(edicoes)?edicoes:[]).map(e=>e?.colecao).filter(c=>c!=='auditoria');
+ if(!colecoes.length||colecoes.some(c=>typeof c!=='string'||!Object.hasOwn(tabelasModulos,c)))return null;
+ return [...new Set(colecoes.flatMap(c=>Object.keys(GRUPOS_TEMPO_REAL).filter(g=>GRUPOS_TEMPO_REAL[g].includes(tabelasModulos[c]))))];
+}
+const reavaliacoesFeitas=i=>Number.isSafeInteger(i?.conflitoReavaliacoes)&&i.conflitoReavaliacoes>0?i.conflitoReavaliacoes:0;
+export function podeReavaliarConflito(i,agora,grupo=null){
+ if(!conflitoPreEnvio(i)||i.leaseAte>agora)return false;
+ const feitas=reavaliacoesFeitas(i);
+ if(feitas>=LIMITE_REAVALIACOES_CONFLITO||agora-(Number(i.falhouEm)||0)<PISO_REAVALIACAO_CONFLITO_MS*2**feitas)return false;
+ if(grupo){const grupos=gruposDaIntencao(i.original.intencao?.edicoes);if(grupos&&!grupos.includes(grupo))return false;}
+ return true;
+}
+export function marcarConflitoReavaliado(i){const feitas=reavaliacoesFeitas(i);marcarConflitoRepreparado(i);i.conflitoReavaliacoes=feitas+1;return i;}
 export const podeRetomarLeituraAutomaticamente=(i,agora)=>podeRetomarReleitura(i,agora)||podeRetomarReleituraDivergentePorVersao(i,agora);
 export function orientacaoPendencia(i){
  if(pausaDeVersao(i))return 'O servidor e este aparelho estão em versões diferentes do sistema (uma coluna ou função ainda não existe de um dos lados). Esta alteração não foi recusada: continua guardada neste aparelho e será enviada sozinha depois da atualização. Se aparecer um aviso de nova versão, atualize o aplicativo; fora isso, nenhuma ação é necessária.';
@@ -309,6 +373,8 @@ export function orientacaoPendencia(i){
  if(leituraDivergenteComRecibo(i))return 'Esta alteração já foi gravada no servidor e tem recibo. O sistema continua conferindo a leitura sozinho, sem reenviar nada; nenhuma ação é necessária. Se preferir, abra a prévia para comparar os valores atuais.';
  if(i.recibo)return 'A gravação tem recibo. A retomada fará somente a leitura de confirmação. Se os valores atuais divergirem, confira a prévia antes de reconhecê-los; o original será preservado.';
  if(i.estado==='resultado_desconhecido')return 'O resultado ainda é desconhecido. A retomada consultará o recibo antes de repetir o mesmo pedido.';
+ // PEND-11: hoisted function declaration below; still has an automatic merge attempt left.
+ if(conciliacaoAutomaticaPendente(i,0))return 'Outra pessoa alterou este registro enquanto a sua alteração era enviada. Nada foi gravado por cima. O sistema vai juntar as duas alterações sozinho em instantes, sem perder nenhuma; se as duas mexeram no mesmo campo, esta pendência continua aqui para você escolher o valor.';
  if(categoria==='conflito')return 'Compare a base original, sua alteração e o valor compartilhado antes de escolher.';
  if(categoria==='validacao')return [orientacaoRestricao(i.erro?.restricao),'Revise os campos e vínculos do cadastro. Confirme a correção somente nesta alteração.'].filter(Boolean).join(' ');
  if(itemAtrasado(i))return 'O envio está atrasado por falhas temporárias de conexão. As alterações continuam preservadas e serão tentadas novamente automaticamente.';
@@ -316,24 +382,37 @@ export function orientacaoPendencia(i){
 }
 // SYNC-M4: uma recusa de conflito comprovada pelo servidor no ENVIO (HTTP 409 /
 // PT409 recebido, sem recibo) significa que o registro mudou depois que o
-// pedido foi preparado. A fila pode, UMA única vez por intenção, reler o
-// registro e juntar por campo (a mesma conciliação da preparação e da revisão
-// manual). Sem conflito de campo, a intenção recusada é substituída por um
-// novo pedido (o mesmo caminho de "manter minha versão" da revisão); com
-// conflito, falha ou resultado inconclusivo, continua em revisão como antes.
-// Limite explícito, sem laço: o marcador `conciliacaoAutomatica` é gravado
-// antes da tentativa e nunca é removido; um pedido que já é uma substituição
-// (`original.substitui`, manual ou automática) nunca é conciliado de novo.
-// SYNC-C2: fichas de Clientes (edição de ficha existente, relida pelo escopo de SYNC-C1).
-export const MODULOS_CONCILIACAO_AUTOMATICA=Object.freeze(['metas','processos']);
+// pedido foi preparado. A fila relê o registro e junta por campo (a mesma
+// conciliação da preparação e da revisão manual). Sem conflito de campo, a
+// intenção recusada é substituída por um novo pedido (o mesmo caminho de
+// "manter minha versão" da revisão); com conflito, falha ou resultado
+// inconclusivo, continua em revisão como antes.
+// PEND-11: vale para todos os módulos (a junção por campo é a da preparação,
+// que já é a mesma para todos) e por até LIMITE_CONCILIACOES_AUTOMATICAS
+// tentativas por cadeia de pedidos, com espera crescente entre elas
+// (ESPERAS_CONCILIACAO_MS, contada da tentativa anterior). Sem laço: o
+// marcador `conciliacaoAutomatica` {em, tentativas} é gravado antes de cada
+// tentativa e nunca é removido; o pedido novo criado pela junção herda a
+// contagem (`de` = pedido que ele substituiu) e só por isso pode ser juntado de
+// novo. Substituição feita pelo usuário na revisão não herda e nunca é juntada
+// sozinha. Marcador antigo, só com `em`, vale uma tentativa gasta.
+// Fica fora, em revisão: pedido que leva arquivo ou muda a lista de anexos.
+export const LIMITE_CONCILIACOES_AUTOMATICAS=3;
+export const ESPERAS_CONCILIACAO_MS=Object.freeze([0,60000,300000]);
+export const conciliacoesFeitas=i=>{const c=i?.conciliacaoAutomatica;return !c?0:Number.isSafeInteger(c.tentativas)&&c.tentativas>0?c.tentativas:1;};
+// Momento a partir do qual a próxima tentativa pode ser feita.
+export const proximaConciliacao=i=>{const n=conciliacoesFeitas(i);return n?(Number(i.conciliacaoAutomatica.em)||0)+(ESPERAS_CONCILIACAO_MS[n]??Number.MAX_SAFE_INTEGER):0;};
 const idsAnexos=v=>Array.isArray(v?.arquivos)?v.arquivos.map(a=>a?.id).join('|'):'';
-export function podeConciliarRecusaAutomaticamente(i,agora,modulos=MODULOS_CONCILIACAO_AUTOMATICA){
+// Ainda tem tentativa automática a fazer (agora ou depois da espera).
+export function conciliacaoAutomaticaPendente(i,agora){
  const o=i?.original,edicoes=o?.intencao?.edicoes;
- return !!i&&i.estado==='bloqueado_conflito'&&i.erro?.codigo==='PT409'&&i.erro.fase==='envio'&&i.erro.rejeicaoConfirmada===true&&revisaoDeRecusa(i)&&
-  !i.recibo&&!(i.leaseAte>agora)&&!i.conciliacaoAutomatica&&!i.vinculoCanonicoReavaliado&&!o.substitui&&!o.legado&&o.preparar===true&&Array.isArray(i.payload)&&i.payload.length>0&&
-  Array.isArray(edicoes)&&edicoes.some(e=>modulos.includes(e?.colecao))&&
-  edicoes.every(e=>e&&typeof e.id==='string'&&!!e.id&&[...modulos,'auditoria','notificacoes'].includes(e.colecao)&&
+ return !!i&&!!o&&i.estado==='bloqueado_conflito'&&i.erro?.codigo==='PT409'&&i.erro.fase==='envio'&&i.erro.rejeicaoConfirmada===true&&revisaoDeRecusa(i)&&
+  !i.recibo&&!(i.leaseAte>agora)&&conciliacoesFeitas(i)<LIMITE_CONCILIACOES_AUTOMATICAS&&!i.vinculoCanonicoReavaliado&&
+  (!o.substitui||i.conciliacaoAutomatica?.de===o.substitui)&&!o.legado&&o.preparar===true&&Array.isArray(i.payload)&&i.payload.length>0&&
+  Array.isArray(edicoes)&&edicoes.length>0&&
+  edicoes.every(e=>e&&typeof e.colecao==='string'&&!!e.colecao&&(e.id===undefined||typeof e.id==='string'&&!!e.id)&&
    // Anexos têm envio e confirmação próprios; ficam na revisão manual.
    idsAnexos(e.antes?.valor)===idsAnexos(e.depois?.valor))&&
   !Object.keys(o.intencao.arquivos||{}).length&&!Object.keys(i.preparado?.sent||{}).length;
 }
+export const podeConciliarRecusaAutomaticamente=(i,agora)=>conciliacaoAutomaticaPendente(i,agora)&&agora>=proximaConciliacao(i);

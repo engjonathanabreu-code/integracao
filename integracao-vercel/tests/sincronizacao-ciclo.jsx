@@ -77,6 +77,8 @@ window.fetch=async(input,options={})=>{
   if(receipts[pedido])return response(receipts[pedido]);
   if(['reserva-recusada','reserva-cancelada-rejeitada'].includes(scenario)&&operacoes.some(o=>o.action==='evento'))return response({message:'O ativo já está reservado em uma das datas selecionadas',code:'P0001'},400);
   if(scenario==='exclusao-recusada'&&operacoes.some(o=>o.remove))return response({message:'Exclusão não autorizada',code:'P0001'},400);
+  // PEND-09: a regra do banco recusa a etapa 9 da ficha; qualquer outra etapa passa.
+  if(scenario==='composicao'&&operacoes.some(o=>o.table==='integracao_moradores'&&o.changes?.dados?.etapa===9))return response({message:'new row for relation "integracao_moradores" violates check constraint "integracao_moradores_etapa_check"',code:'23514'},400);
   if(flags.deny)return response({message:'Sem permissão para gravar',code:'42501'},403);
   if(flags.conflict)return response({message:'Conflito real preservado',code:'PT409'},409);
   if(operacoes.some(o=>o.action==='evento_cor'))return response({message:'Somente a administração pode alterar cores',code:'P0001'},400);
@@ -116,11 +118,17 @@ window.fetch=async(input,options={})=>{
 };
 // Prevent sockets from reaching real services while exercising the production hook.
 window.WebSocket=class{static OPEN=1;constructor(){this.readyState=0;}close(){this.readyState=3;}send(){}};
+// PEND-09: o formulário da ficha que "Corrigir e reenviar" abre (no aplicativo, App.jsx `ir` abre a ficha).
+function FormularioFicha({ficha,salvar,fechar}){
+ const [etapa,setEtapa]=useState(String(ficha?.etapa??''));
+ return <form aria-label="Formulário da ficha" onSubmit={e=>{e.preventDefault();salvar(Number(etapa));fechar();}}><label>Etapa <input aria-label="Etapa da ficha" value={etapa} onChange={e=>setEtapa(e.target.value)}/></label><button>Salvar ficha</button><button type="button" onClick={fechar}>Cancelar</button></form>;
+}
 function Harness(){
- const [db,setDb]=useState(blank()),[ready,setReady]=useState(false),[fatal,setFatal]=useState('');
+ const [db,setDb]=useState(blank()),[ready,setReady]=useState(false),[fatal,setFatal]=useState(''),[rotaAberta,setRotaAberta]=useState(null);
  const sync=useDadosCompartilhados({setDb,storage,baseLimpa:blank,usarDiario:new URLSearchParams(location.search).has('diario')});
  useEffect(()=>{definirSessao({user:{id:id(1)},access_token:'isolated-fixture',expires_in:3600});sync.open(actor,null).then(()=>setReady(true)).catch(e=>setFatal(e.message));},[]);
  window.syncHarness={definirSessao,stats,flags,db,sync,ready,base:()=>base,salvarServidor:saveServer,draft:()=>JSON.parse(localStorage.getItem(key)),recover:()=>{flags.failReads=false;localStorage.setItem('harness-recovered','1');window.dispatchEvent(new Event('online'));}};
- return <main><PendenciasSincronizacao sync={sync}/><h1>Sincronização — {tipo}</h1><p id="status">{sync.status}</p><p id="error">{sync.error||fatal}</p>{sync.conflitos.length>0&&<RevisaoConcorrencia dados={db} conflitos={sync.conflitos} resolver={sync.resolverConflitos}/>}<p id="etapa">Etapa: {db.processos.find(x=>x.id===id(4))?.etapa}</p><p id="metas">Metas: {db.metas.map(m=>m.status).join(", ")}</p><p id="ghost">Ficha antiga: {db.processos.some(x=>x.id===id(99))?'presente':'ausente'}</p><button disabled={!ready} onClick={()=>sync.mutate(d=>{d.processos.find(x=>x.id===id(4)).etapa=2;return d;})}>Editar novamente</button><button onClick={()=>window.syncHarness.recover()}>Restaurar conexão</button></main>;
+ const ficha=rotaAberta?.pag==='processo'?db.processos.find(x=>x.id===rotaAberta.id):null;
+ return <main><PendenciasSincronizacao sync={sync} abrirRegistro={setRotaAberta}/>{ficha&&<FormularioFicha key={rotaAberta.id} ficha={ficha} fechar={()=>setRotaAberta(null)} salvar={n=>sync.mutate(d=>{d.processos.find(x=>x.id===rotaAberta.id).etapa=n;return d;})}/>}<h1>Sincronização — {tipo}</h1><p id="status">{sync.status}</p><p id="error">{sync.error||fatal}</p>{sync.conflitos.length>0&&<RevisaoConcorrencia dados={db} conflitos={sync.conflitos} resolver={sync.resolverConflitos}/>}<p id="etapa">Etapa: {db.processos.find(x=>x.id===id(4))?.etapa}</p><p id="metas">Metas: {db.metas.map(m=>m.status).join(", ")}</p><p id="ghost">Ficha antiga: {db.processos.some(x=>x.id===id(99))?'presente':'ausente'}</p><button disabled={!ready} onClick={()=>sync.mutate(d=>{d.processos.find(x=>x.id===id(4)).etapa=2;return d;})}>Editar novamente</button><button onClick={()=>window.syncHarness.recover()}>Restaurar conexão</button></main>;
 }
 createRoot(document.getElementById('root')).render(<Harness/>);

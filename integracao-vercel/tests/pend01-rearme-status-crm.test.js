@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {novaFila,CONTA,uuid,erroCom} from './apoio-sync-fila.js';
 import {processarIntencao} from '../src/fila-intencoes.js';
 import {classificarFalha,podeRearmarStatusCrm,marcarStatusCrmRearmado,VERSAO_REGRAS_STATUS_CRM,JANELA_REARME_P0001_MS} from '../src/estado-sincronizacao.js';
+import {VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 
 const MAX=Number.MAX_SAFE_INTEGER,REGRA='integracao_crm_cards_status_check';
 const sessao={conta:CONTA,dono:'d',sessaoAtual:()=>true,travas:null};
@@ -16,7 +17,8 @@ const ficha=(n,status='Cliente Ativo')=>[
 const enfileirarFicha=(fila,n=1,operacoes=ficha(n))=>fila.enfileirar({conta:CONTA,unidade:JSON.stringify(['processos',uuid(n)]),recursos:[JSON.stringify(['processos',uuid(n)])],
  modulo:'processos',operacoes,base:{},intencao:{edicoes:[],arquivos:{}}});
 // Estado deixado por registrarFalha depois da recusa comprovada no envio.
-const recusado=(i,extra={})=>Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',payload:structuredClone(i.original.operacoes),preparado:{antes:{},depois:{},sent:{}},
+// (PEND-09: com o build que viu a recusa, que por isso não ganha o reenvio por versão.)
+const recusado=(i,extra={})=>Object.assign(i,{estado:'bloqueado_validacao',fase:'envio',reenvioVersao:{versao:VERSAO_CLIENTE},payload:structuredClone(i.original.operacoes),preparado:{antes:{},depois:{},sent:{}},
  tentativas:1,tentativasTotais:1,falhas:1,falhouEm:900_000,enviadoEm:900_000,proximaTentativa:MAX,erro:{...classificarFalha(recusa()),rejeicaoConfirmada:true,fase:'envio'}},extra);
 
 test('a recusa do espelho é classificada com a regra usada pelo rearme',()=>{

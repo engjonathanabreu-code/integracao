@@ -15,6 +15,7 @@ import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNo
 import {FILTRO_HISTORICO_RESUMO,juntarHistoricoMetas} from './historico-metas.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
 import {tempoLimiteEnvioMs,anexoJaEnviado,registrarAnexoEnviado} from './envio-anexos.js';
+import {esperadoNaExclusao,esperadoComplementoNaExclusao} from './exclusao-sem-disputa.js';
 // Canonical ERP rows are read in place. Only explicit user edits produce writes.
 // Tokens stay in memory; local storage contains drafts, never credentials.
 export const configERP = {
@@ -497,8 +498,8 @@ export function alteracoesCompartilhadas(before,after,state,actor) {
         if(b.table==='erp_mensagens')throw erroLocal('Mensagens existentes são preservadas no histórico do ERP.');
         if(b.table==='erp_conversas') {if(!old.exclusaoSolicitada?.id)throw erroLocal('Solicite a exclusão da conversa antes de aprová-la.');ops.push({action:'decidir_exclusao',payload:{id:old.exclusaoSolicitada.id,status:'aprovado'}});}
         else if(b.table==='erp_eventos') ops.push({action:'evento_status',payload:{id:b.row.id,status:'cancelado'},expected:{status:b.row.status},table:b.table,key:b.key});
-        else if(b.table==='processos_kanban') ops.push({table:b.table,key:b.key,expected:b.row,changes:{excluido_erp:true}});
-        else ops.push({table:b.table,key:b.key,expected:b.row,remove:true});
+        else if(b.table==='processos_kanban') ops.push({table:b.table,key:b.key,expected:esperadoNaExclusao(b.table,b.row),changes:{excluido_erp:true}});
+        else ops.push({table:b.table,key:b.key,expected:esperadoNaExclusao(b.table,b.row),remove:true});
       }
       continue;
     }
@@ -677,7 +678,7 @@ export function complementos(before,after,state,actor) {
     const records=array?(collection==='auditoria'?after[collection].filter(r=>!['Entrou no sistema','Saiu do sistema','Sessão encerrada por inatividade'].includes(r.acao)):after[collection]):[{id:collection,valor:after[collection]}];
     if(array && !['auditoria','notificacoes'].includes(collection)) for(const removed of (before[collection]||[]).filter(x=>!records.some(r=>r.id===x.id))) {
       const prior=state.base.integracao_complementos.find(x=>x.colecao===collection && x.registro_id===removed.id);
-      if(prior) operations.push({table:prior._tabela||destinoComplemento(collection),key:{colecao:collection,registro_id:removed.id},expected:{dados:prior.dados},remove:true});
+      if(prior) operations.push({table:prior._tabela||destinoComplemento(collection),key:{colecao:collection,registro_id:removed.id},expected:esperadoComplementoNaExclusao(prior,state.bindings.some(b=>!b.parent&&b.collection===collection&&b.id===removed.id)),remove:true});
     }
     for(const r of records) {
       const old=array?(before[collection]||[]).find(x=>x.id===r.id):{id:collection,valor:before[collection]};

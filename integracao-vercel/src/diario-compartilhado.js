@@ -7,6 +7,7 @@ import {provarMetasNoServidor,conflitoReconciliavelMetas} from './reconciliacao-
 import {ajustarComparacaoFinanceira} from './contrato-financeiro.js';
 import {revisaoDeRecusa,classificarFalha,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
 import {releituraAntecipada,leituraDivergenteComRecibo} from './estado-sincronizacao.js';
+import {podeReavaliarConflito} from './estado-sincronizacao.js';
 export {motivoEspera} from './estado-sincronizacao.js';
 import {edicaoDerivada,preservarDerivadasFixadas} from './projecoes-derivadas.js';
 import {abrirFilaIntencoes,processarIntencao,lerIntencaoExistente,reconciliarIntencaoMetas,recusadoComReciboConsultavel,checksumIntencao} from './fila-intencoes.js';
@@ -20,6 +21,10 @@ import {recursosComAnexosMetas} from './anexos-metas-fila.js';
 import {arquivosDaIntencao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
 import {arquivoPresenteIdentico,confirmarArquivos} from './arquivos-compartilhados.js';
 import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.js';
+import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js';
+import {composicoesPendentes} from './composicao-intencoes.js';
+import {marcaDoPedido} from './saidas-pendencias.js';
+import {dividirIntencao,idDaParte} from './divisao-intencoes.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 // SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
 const podeEnviarSemResponsaveis=i=>i?.erro?.codigo==='RESPONSAVEL_INDISPONIVEL'&&!i.recibo&&revisaoDeRecusa(i);
@@ -32,9 +37,20 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  const conferir=()=>{if(!ativo())throw Object.assign(Error('Sessão encerrada.'),{code:'SESSAO_ALTERADA'});};
  const atualizar=async()=>{const novos=await fila.listar(conta);conferir();items=novos;atualizou([...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0}))]);return items;};
  const aliases=()=>Object.assign({},...items.filter(i=>i.recibo).map(i=>i.recibo.aliases||{}));
+ // PEND-12: an edit made on top of a request that was later discarded still
+ // has the discarded value as its base. Where that alone makes it conflict with
+ // `db`, it is read over the base of the discarded request instead (rules in
+ // saidas-pendencias.js). The stored original is never rewritten.
+ let basesDe=null,basesItems=null;
+ const semBaseDescartada=(item,edicoes,db,preparar=x=>x,opcoes)=>{
+  if(basesItems!==items){basesItems=items;basesDe=basesDescartadas(items);}
+  const alternativa=basesDe(item,opcoes);
+  return alternativa?edicoesSemBaseDescartada(preparar(alternativa),edicoes,db,{aliases:aliases()}):edicoes;
+ };
  function materializar(remoto){
   let db=structuredClone(remoto);
-  const aplicar=edicoes=>{
+  const aplicar=(edicoes,item=null)=>{
+   if(item)edicoes=semBaseDescartada(item,edicoes,db);
    const r=aplicarIntencao(db,edicoes,{aliases:aliases()});
    // A pending draft is not evidence that a competing value was saved. Keep
    // compatible local fields visible, but use the current server value for
@@ -59,33 +75,49 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    const depois=new Set(provados.filter(p=>p.ordem>item.ordem).flatMap(p=>(p.original?.intencao?.edicoes||[]).map(chave)));
    return depois.size?edicoes.filter(e=>!depois.has(chave(e))):edicoes;
   };
-  for(const item of items.filter(i=>!terminal(i)))aplicar(visiveis(item));
+  for(const item of items.filter(i=>!terminal(i)))aplicar(visiveis(item),item);
   for(const p of volateis.values())aplicar(p.intencao.edicoes);
   return db;
  }
  function adicionar(antes,depois,arquivos={},opcoes={}){
   // Notification retention is local; the encoder never sends these removals.
   // Do not make a new sync entry or dependency out of unsent changes.
-  const edicoes=extrairIntencao(antes,depois).filter(e=>opcoes.legado||opcoes.substituirId||
+  const edicoes=opcoes.edicoes||extrairIntencao(antes,depois).filter(e=>opcoes.legado||opcoes.substituirId||
    !(e.colecao==='notificacoes'&&e.id&&e.antes?.existe===true&&e.antes.valor?.id===e.id&&e.depois?.existe===false));
   const id=opcoes.id||crypto.randomUUID();
   if(!edicoes.length&&!Object.keys(arquivos).length&&!opcoes.legado)return Promise.resolve(null);
+  // PEND-10: one request per record, except the atomic groups (divisao-intencoes.js).
+  // A frozen attempt, a replacement (one for one) and a remote resume never split.
+  const partes=opcoes.legado||opcoes.substituirId||opcoes.retomadaRemota||opcoes.edicoes?null:dividirIntencao(edicoes,arquivos);
+  if(partes?.length>1){
+   const ids=partes.map(p=>opcoes.id?idDaParte(opcoes.id,p):crypto.randomUUID()),origens=ids.filter((_,k)=>!partes[k].aviso);
+   // The notice, and a part that cites a record created by an earlier part
+   // (p.depende), wait for those parts and are closed with them (origens).
+   return Promise.all(partes.map((p,k)=>{const de=p.aviso?origens:(p.depende||[]).map(n=>ids[n]);return adicionar(antes,depois,p.arquivos,{...opcoes,id:ids[k],edicoes:p.edicoes,
+    dependencias:[...(opcoes.dependencias||[]),...de],
+    divisao:{gravacao:ids[0],parte:k+1,partes:partes.length,...(de.length?{origens:de}:{})}});})).then(r=>r[0]);
+  }
   // SYNC-M3: an attachment-only meta edit gets its own unit and runs after
   // (apos) the meta's queued data edits; later data edits do not wait on it.
   const meta=recursosComAnexosMetas(edicoes,recursosIntencao(edicoes));
   const recursos=[...meta.recursos,...Object.keys(arquivos).map(k=>'arquivo:'+k)];
   const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,...(meta.apos.length?{apos:meta.apos}:{}),modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasIdentidades(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
   if(opcoes.substituirId)payload.substituirId=opcoes.substituirId;
+  if(opcoes.divisao)payload.divisao=opcoes.divisao;
   volateis.set(id,payload);
   // Serialization stays local to this controller; the database also orders other tabs.
-  const trabalho=corrente.catch(()=>{}).then(async()=>{let item;try{item=await fila.enfileirar({...payload,retomadaRemota:opcoes.retomadaRemota});}catch(e){if(opcoes.retomadaRemota||(opcoes.substituirId&&e.code==='REVISAO_NECESSARIA'))volateis.delete(id);throw e;}volateis.delete(id);sinalizar();if(ativo())await atualizar();return item;});corrente=trabalho;return trabalho;
+  const trabalho=corrente.catch(()=>{}).then(async()=>{let item;try{item=await fila.enfileirar({...payload,retomadaRemota:opcoes.retomadaRemota,compor:opcoes.compor===true});}catch(e){if(opcoes.retomadaRemota||(opcoes.substituirId&&e.code==='REVISAO_NECESSARIA'))volateis.delete(id);throw e;}volateis.delete(id);sinalizar();if(ativo())await atualizar();return item;});corrente=trabalho;return trabalho;
  }
  function adicionarArquivos(db,arquivos){
   const snapshot=structuredClone(arquivos),dados=structuredClone(db);
   const trabalho=capturas.catch(()=>{}).then(async()=>{
    await corrente.catch(()=>{});conferir();await atualizar();
+   // PEND-09: an entry archived by a composition no longer answers for its files;
+   // the new request does. A version the new request left out of its scope (an
+   // attachment removed by the correction) gets its own file-only entry here.
+   const responsaveis=items.filter(i=>i.decisao?.tipo!=='composta_em_pedido_novo');
    for(const [id,arquivo] of Object.entries(snapshot)){
-    const existe=[...items.map(i=>arquivosDaIntencao(i,items)),...[...volateis.values()].map(p=>p.intencao.arquivos)].some(a=>a?.[id]?.version&&a[id].version===arquivo.version);
+    const existe=[...responsaveis.map(i=>arquivosDaIntencao(i,items)),...[...volateis.values()].map(p=>p.intencao.arquivos)].some(a=>a?.[id]?.version&&a[id].version===arquivo.version);
     if(!existe)await adicionar(dados,dados,{[id]:arquivo});
    }
   });capturas=trabalho;return trabalho;
@@ -127,13 +159,16 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    if(!texto)throw e;
    // Keep malformed/incomplete originals quarantined; never import a whole snapshot.
    const original=await fila.preservarLegado(conta,texto);conferir();
+   // PEND-12: dismissed after its copy was downloaded; the original stays stored.
+   if(original.decisao?.tipo==='legado_dispensado_apos_copia'){await atualizar();return;}
    avisos.push({id:'legado:'+original.checksum,estado:'legado_revisao',original:{modulo:'Rascunho antigo',intencao:{edicoes:[]}},motivo:'O original precisa de revisão antes de ser convertido. Baixe a cópia preservada.',tentativas:0});
    await atualizar();
   }
  }
- async function lerItem(item){
-  conferir();const edicoes=remapearIdentidades(item.original.intencao.edicoes||[],aliases()).filter(e=>preservarDerivadasFixadas(item)||!edicaoDerivada(e));
-  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes};
+ async function lerItem(item,opcoes){
+  conferir();const ler=originais=>remapearIdentidades(originais,aliases()).filter(e=>preservarDerivadasFixadas(item)||!edicaoDerivada(e));
+  const edicoes=ler(item.original.intencao.edicoes||[]);
+  const remoto=await carregar(edicoes);conferir();return {remoto,edicoes:semBaseDescartada(item,edicoes,remoto.db,ler,opcoes)};
  }
  async function prepararItem(item){
   const {remoto,edicoes}=await lerItem(item);
@@ -176,16 +211,20 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  function verificarMetas(item,remoto,edicoes){
   try{return provarMetasNoServidor(item,edicoes,projetarProvaMetas(remoto,edicoes),items,planejarMetas);}catch{return null;}
  }
- // SYNC-M4: after a conflict refused by the server on send, reread the record
- // and merge by field once. Order of guards: durable one-shot marker first;
- // then the receipt lookup of the refused request (only an explicit null proves
- // it wrote nothing); then the same field merge used by preparation. A clean
- // merge replaces the refused request through the review path (`substituirId`);
- // anything else leaves it in review exactly as before. Never repeated.
- async function conciliarRecusas(tentados,validar,verificar){
-  const destaPassagem=new Set(tentados);
+ // SYNC-M4, PEND-11: after a conflict refused by the server on send, reread the
+ // record and merge by field. Order of guards: durable marker of the attempt
+ // first (it counts the attempts and holds the wait between them); then the
+ // receipt lookup of the refused request (only an explicit null proves it wrote
+ // nothing); then the same field merge used by preparation, over the base of a
+ // discarded request where the preparation used it (PEND-12). A clean merge
+ // replaces the refused request through the review path (`substituirId`) and the
+ // new request inherits the count; a merge that leaves nothing to write closes
+ // it as already on the server; anything else leaves it in review exactly as
+ // before. Every pass looks at every refused conflict that still has an attempt
+ // due, in any module: the ceiling is the marker, not the pass.
+ async function conciliarRecusas(validar,verificar){
   const sessaoUtilizavel=()=>typeof estadoSessao!=='function'||['valida','renovando'].includes(estadoSessao());
-  const candidatos=items.filter(i=>destaPassagem.has(i.id)&&podeConciliarRecusaAutomaticamente(i,Date.now())).map(i=>i.id);
+  const candidatos=items.filter(i=>podeConciliarRecusaAutomaticamente(i,Date.now())).map(i=>i.id);
   let total=0;
   for(const id of candidatos){
    conferir();if(!sessaoUtilizavel())break;
@@ -193,12 +232,19 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     await validar();conferir();verificar();
     const item=await fila.marcarConciliacaoAutomatica?.(conta,id);conferir();verificar();
     if(!item)continue;
-    if(await consultarRecibo(item)!==null)continue;
+    const ausencia=await consultarRecibo(item);
+    if(ausencia!==null)continue;
     conferir();verificar();
-    const {remoto,edicoes}=await lerItem(item),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
-    if(r.conflitos.length||!extrairIntencao(remoto.db,r.dados).length)continue;
+    const {remoto,edicoes}=await lerItem(item,{recusado:true}),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
+    if(r.conflitos.length)continue;
     await validar();conferir();verificar();
-    await adicionar(remoto.db,r.dados,{},{substituirId:id});conferir();verificar();total++;
+    if(!extrairIntencao(remoto.db,r.dados).length){
+     if(await fila.encerrarConciliadaJaPresente?.(conta,id,{ausencia,em:item.conciliacaoAutomatica.em}))total++;
+     conferir();continue;
+    }
+    const novo=await adicionar(remoto.db,r.dados,{},{substituirId:id});conferir();verificar();
+    if(novo)await fila.herdarConciliacaoAutomatica?.(conta,novo.id);
+    conferir();total++;
    }catch(e){if(e.code==='SESSAO_ALTERADA')throw e;/* stays in review */}
   }
   if(candidatos.length){await atualizar();if(total)sinalizar();}
@@ -230,9 +276,49 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   }
   if(total){await atualizar();sinalizar();}
  }
+ // PEND-09: a refused request followed by a newer edit of the same record that
+ // never left this device is composed with it into one new request (rules in
+ // composicao-intencoes.js; the queue decides inside its own transaction). A
+ // refused request that reached the server is archived only after the request
+ // lookup, asked here, answers its explicit JSON null. Each request is asked
+ // once per opened journal while it stays as it is (marcaDoPedido): a receipt,
+ // a refused lookup or a malformed answer leaves everything untouched; only a
+ // missing answer (network/session) is asked again, at most once a minute (the
+ // next 120 s tick, focus or reconnection finds the pause already over).
+ // The composed entries become terminal, so the same composition cannot repeat.
+ // Read-only on the server, and a failure here never fails the pass.
+ const ESPERA_CONSULTA_COMPOSICAO_MS=60000,pedidosSemGravacao=new Map();let composicaoApos=0;
+ async function comporRecusas(validar,verificar){
+  if(typeof fila.compor!=='function'||Date.now()<composicaoApos)return;
+  let total=0,planos=[];
+  try{planos=composicoesPendentes(items,Date.now());}catch{/* an unreadable entry never fails the pass */}
+  for(const plano of planos){
+   conferir();if(typeof estadoSessao==='function'&&!['valida','renovando'].includes(estadoSessao()))break;
+   const ausencias={};
+   try{
+    for(const pedido of plano.consultas){
+     const visto=marcaDoPedido(pedido),chave=pedido.id+'|'+visto;
+     if(!pedidosSemGravacao.has(chave)){
+      let ausente=false;
+      try{await validar();conferir();verificar();ausente=await consultarRecibo(pedido)===null;}
+      catch(e){if(e.code==='SESSAO_ALTERADA'||['transitoria','sessao'].includes(classificarFalha(e).categoria))throw e;}
+      conferir();verificar();pedidosSemGravacao.set(chave,ausente);
+     }
+     if(pedidosSemGravacao.get(chave))ausencias[pedido.id]={ausencia:null,visto};
+    }
+    if(plano.consultas.every(p=>ausencias[p.id])&&await fila.compor(conta,plano.alvo.id,{ausencias}))total++;
+    conferir();
+   }catch(e){
+    if(e.code==='SESSAO_ALTERADA')throw e;
+    if(['transitoria','sessao'].includes(classificarFalha(e).categoria)){composicaoApos=Date.now()+ESPERA_CONSULTA_COMPOSICAO_MS;break;}
+   }
+  }
+  if(total){await atualizar();sinalizar();}
+ }
  async function executar({id=null,validar=async()=>{},verificar=()=>{}}={}){
   await capturas.catch(()=>{});await corrente.catch(()=>{});conferir();await atualizar();
   if(!id)await encerrarRecibosSemGravacao(validar,verificar);
+  if(!id)await comporRecusas(validar,verificar);
   // Bound each pass; a later pass resumes independently ready entries.
   const limite=id?1:items.filter(i=>!terminal(i)).length;
   const tentados=[];
@@ -279,7 +365,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    }
    await atualizar();if(!resultado)break;sinalizar();
   }
-  if(!id)await conciliarRecusas(tentados,validar,verificar);
+  if(!id)await conciliarRecusas(validar,verificar);
   return items;
  }
  async function consultarExistente(id,{modo='consulta',validar=async()=>{},verificar=()=>{}}={}){
@@ -394,12 +480,68 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(!edicoes.length&&!Object.keys(arquivos).length){await fila.aceitarRemoto(conta,id);revisao=null;await atualizar();return;}
   await adicionar(remoto.db,dados,arquivos,{substituirId:id});revisao=null;await atualizar();
  }
- async function descartar(id){
-  if(!revisao||revisao.id!==id||!revisaoDeRecusa(revisao.item))throw Error('Abra a prévia de uma tentativa recusada antes de descartá-la.');
+ // PEND-12: closes a pending request that provably wrote nothing, as the user's
+ // discard or as "Arquivar com cópia" (rules in saidas-pendencias.js; the queue
+ // decides, with its own clock and inside its transaction). A request that never
+ // left the device is closed without any network call and without an open
+ // preview. Any other one is closed only after the request lookup, asked here
+ // and now, answers its explicit JSON null; a receipt, no answer or a send made
+ // in between leaves the entry untouched. `baixarCopia` runs before anything is
+ // closed and must resolve to true (the copy was handed to the user). No server
+ // read is made here: the edits of the closed request leave the screen with the
+ // next materialization. A request that carries a file never takes this path.
+ async function encerrarSemGravar(id,saida,baixarCopia=null){
+  await corrente.catch(()=>{});conferir();
+  if(typeof fila.provaSemGravacao!=='function')throw Error('Abra a prévia de uma tentativa recusada antes de descartá-la.');
+  const {item,prova,visto}=await fila.provaSemGravacao(conta,id,{saida});conferir();
+  if(!prova)throw Object.assign(Error(saida==='descarte'?'Esta alteração não pode ser descartada agora: ela pode já ter sido gravada, estar sendo enviada, ter o resultado do envio ainda desconhecido ou levar um arquivo. Nada foi alterado.':'Esta pendência ainda não pode ser arquivada com cópia. Nada foi alterado.'),{code:'REVISAO_NECESSARIA'});
+  if(baixarCopia){
+   const baixada=await baixarCopia(item);conferir();
+   if(baixada!==true)throw Object.assign(Error('A cópia não foi baixada. Nada foi arquivado.'),{code:'REVISAO_NECESSARIA'});
+  }
+  let ausencia;
+  if(prova==='consulta_pedido'){
+   try{ausencia=await consultarRecibo(item);}catch(e){
+    if(e.code==='SESSAO_ALTERADA')throw e;
+    throw Object.assign(Error('Sem resposta do servidor: não foi possível comprovar que nada foi gravado. A alteração continua guardada neste aparelho.',{cause:e}),{code:'RECIBO_INCONCLUSIVO'});
+   }
+   conferir();
+   if(ausencia&&typeof ausencia==='object')throw Object.assign(Error('O servidor informou que esta alteração foi gravada. Ela não foi descartada; retome o pedido para concluir a conferência.'),{code:'REVISAO_NECESSARIA'});
+   if(ausencia!==null)throw Object.assign(Error('A consulta do pedido não foi concluída. A alteração continua guardada neste aparelho.'),{code:'RECIBO_INCONCLUSIVO'});
+  }
+  const encerrado=await fila.encerrarSemGravacao(conta,id,{saida,ausencia,visto,copiaBaixada:!!baixarCopia});conferir();
+  if(revisao?.id===id)revisao=null;sinalizar();await atualizar();return encerrado;
+ }
+ // "Arquivar com cópia", for a request pending for DIAS_ARQUIVAR_COM_COPIA days
+ // or more: the copy first, then the same proof, then closed as dispensed.
+ async function arquivarComCopia(id,{baixarCopia}={}){
+  if(typeof baixarCopia!=='function')throw Error('Baixe a cópia de recuperação antes de arquivar esta pendência.');
+  return encerrarSemGravar(id,'arquivar_com_copia',baixarCopia);
+ }
+ async function descartar(id,{daLista=false}={}){
+  // PEND-12: outside the review of a proven refusal (below, unchanged), the
+  // discard needs its own proof that nothing was written. The list's button
+  // (daLista) always takes this path, even with the preview of this item open:
+  // its confirmation promises the request lookup (saidas-lista-pendencias.js).
+  if(daLista||!revisao||revisao.id!==id||!revisaoDeRecusa(revisao.item))return encerrarSemGravar(id,'descarte');
   const item=revisao.item,{remoto}=await lerItem(item),arquivos=arquivosDaIntencao(item,items);
   conferir();await fila.aceitarRemoto(conta,id);conferir();
   await aceitarLeitura({...item,preparado:{...item.preparado,sent:arquivos}},remoto);conferir();
   revisao=null;sinalizar();await atualizar();
+ }
+ // PEND-12: way out of the old-draft notice (`legado_revisao`). `baixarCopia`
+ // hands the preserved original to the user and must resolve to true; only then
+ // is the decision recorded on that original and the notice removed, here and
+ // on the next openings. Nothing is erased and nothing is sent.
+ async function dispensarLegado(id,{baixarCopia}={}){
+  const aviso=avisos.find(a=>a.id===id&&a.estado==='legado_revisao');
+  if(!aviso)throw Object.assign(Error('Este aviso não está mais na lista. Atualize as pendências.'),{code:'REVISAO_NECESSARIA'});
+  if(typeof baixarCopia!=='function')throw Error('Baixe o original preservado antes de dispensar este aviso.');
+  const baixada=await baixarCopia(aviso);conferir();
+  if(baixada!==true)throw Object.assign(Error('A cópia não foi baixada. O aviso continua na lista.'),{code:'REVISAO_NECESSARIA'});
+  await fila.dispensarLegado(conta,id.slice('legado:'.length),{copiaBaixada:true});conferir();
+  if(avisos.includes(aviso))avisos.splice(avisos.indexOf(aviso),1);
+  await atualizar();
  }
  async function rearmarCadastro(auditoriaId){
   await corrente.catch(()=>{});conferir();
@@ -426,18 +568,22 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   // PEND-04: focus and reconnection also bring forward the read-back of
   // writes that already have a receipt. The periodic tick does not.
   const leituras=['online','foco'].includes(motivo)?await fila.anteciparReleituras(conta):0;conferir();
+  // PEND-11: the same two signals prepare again a conflict found before any send.
+  const conflitos=['online','foco'].includes(motivo)&&fila.reavaliarConflitos?await fila.reavaliarConflitos(conta):0;conferir();
   const total=await fila.retomarTransitorias(conta);conferir();
-  if(total||leituras){await atualizar();sinalizar();}
-  return {motivo,total,leituras};
+  if(total||leituras||conflitos){await atualizar();sinalizar();}
+  return {motivo,total,leituras,...(conflitos?{conflitos}:{})};
  }
  // PEND-04: realtime notice of `grupo` (null = any). Notices are frequent, so
  // the list in memory is checked first and the queue is not opened for nothing.
  async function anteciparReleituras(grupo=null){
   await corrente.catch(()=>{});conferir();
-  if(!items.some(i=>releituraAntecipada(i,Date.now(),grupo)!==null))return 0;
+  // PEND-11: the same notice prepares again a conflict found before any send.
+  const conflitos=fila.reavaliarConflitos&&items.some(i=>podeReavaliarConflito(i,Date.now(),grupo))?await fila.reavaliarConflitos(conta,{grupo}):0;conferir();
+  if(!items.some(i=>releituraAntecipada(i,Date.now(),grupo)!==null)){if(conflitos){await atualizar();sinalizar();}return conflitos;}
   const total=await fila.anteciparReleituras(conta,{grupo});conferir();
-  if(total){await atualizar();sinalizar();}
-  return total;
+  if(total||conflitos){await atualizar();sinalizar();}
+  return total+conflitos;
  }
  async function retomarAutomaticas({id=null}={}){
   await corrente.catch(()=>{});conferir();await atualizar();
@@ -457,5 +603,5 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const salvo=await fila.exportar(conta),ids=new Set(salvo.intencoes.map(i=>i.id));
   return {...salvo,naoPersistidas:emCurso.filter(i=>!ids.has(i.id))};
  }
- return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
+ return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,arquivarComCopia,dispensarLegado,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
 }

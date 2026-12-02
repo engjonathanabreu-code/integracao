@@ -1,7 +1,7 @@
 import {podeRetomarVinculo,podeRetomarVinculoFixado} from './retomada-vinculo-ficha.js';
 import {conflitoReconciliavelPreferencias,escopoPreferencias} from './reconciliacao-preferencias.js';
 import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
-import {motivoEspera,reciboLiberaSeguintes} from './estado-sincronizacao.js';
+import {motivoEspera,reciboLiberaSeguintes,liberacaoDependentes} from './estado-sincronizacao.js';
 import {elegivelReconciliacaoMetas,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {escopoArquivosDaIntencao,recursosEfetivosDaIntencao,dependenciasEfetivasDaIntencao,provaCampoSemEscrita,arquivoUnicoDaIntencao,provaArquivoSemGravacao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
 import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPreparacaoAoReconectar,podeRetomarLeituraAutomaticamente,atrasoRetentativa,retomavelTransitoria,estadoRetomado,erroServidorDeterministico,marcarReleituraDivergente,podeReprepararConflito,marcarConflitoRepreparado,VERSAO_REGRAS_CONFIRMACAO,podeConciliarRecusaAutomaticamente,podeRearmarStatusCrm,marcarStatusCrmRearmado,recusaEspelhoStatusCrm} from './estado-sincronizacao.js';
@@ -10,13 +10,19 @@ const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=
 import {remapearIdentidades} from './aliases-tipados.js';
 import {VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
 import {validarReciboOperacoes,reciboSemGravacao} from './recibo-operacoes.js';
+import {provaParaDescartar,provaParaArquivarComCopia,marcaDoPedido,decisaoSemGravacao,SAIDAS_SEM_GRAVACAO,basesDescartadas,podeReprepararSobreBaseDescartada} from './saidas-pendencias.js';
 import {leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada} from './estado-sincronizacao.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
 import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
+import {conciliacoesFeitas,conciliacaoAutomaticaPendente,podeReavaliarConflito,marcarConflitoReavaliado} from './estado-sincronizacao.js';
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
+import {planoComposicao} from './composicao-intencoes.js';
+import {podeReenviarPorVersao,marcarReenvioVersao} from './estado-sincronizacao.js';
+import {composicoesPendentes} from './composicao-intencoes.js';
+import {avisoSemOrigemGravada} from './divisao-intencoes.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -43,7 +49,7 @@ export const recusadoComReciboConsultavel=(i,agora)=>i?.estado==='bloqueado_vali
  Array.isArray(i.payload)&&i.payload.length>0&&
  (!i.reconciliacaoVerificadaEm||agora-i.reconciliacaoVerificadaEm>=120000);
 
-export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integracao-intencoes-v2',agora=()=>Date.now(),aleatorio=Math.random}={}){
+export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integracao-intencoes-v2',agora=()=>Date.now(),aleatorio=Math.random,versaoCliente=VERSAO_CLIENTE}={}){
  let conexao,migradas=new Set();
  const abrir=()=>{
   if(!indexedDB)throw erro('O armazenamento persistente não está disponível. Exporte as alterações antes de sair.','PERSISTENCIA_INDISPONIVEL');
@@ -81,7 +87,12 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // A failed migration never blocks reading; the next operation retries it.
   await transacao('readwrite',async s=>{
    const tempo=agora(),todas=await requisicao(s.intencoes.index('conta').getAll(conta));
+   let bases=null,compostos=null;
+   // PEND-09: an older file version superseded by a newer live one is archived
+   // first, so no rule below (resend per build) rearms the replaced bytes.
+   await coalescerArquivos(s,todas,tempo);
    for(const i of todas){
+    if(['confirmado','substituido','dispensado'].includes(i.estado))continue;
     // One new preparation for a never-sent file request parked as "no
     // operations": it can now be closed with proof, or it parks again.
     if(i.estado==='bloqueado_validacao'&&i.erro?.codigo==='INTENCAO_SEM_OPERACOES'&&!i.semOperacoesVerificada&&!(i.leaseAte>tempo)&&arquivoUnicoDaIntencao(i)&&nuncaEnviada(i)){
@@ -100,13 +111,24 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // recorded again as bloqueado_conflito, with the marker, and stays in review.
     if(podeReprepararConflito(i,tempo)){
      marcarConflitoRepreparado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     // Fase 1 (PEND-11 + PEND-12): this same preparation already reads the edit
+     // over the base of a discarded request, so it also spends the marker below.
+     if((bases=bases||basesDescartadas(todas))(i))i.baseDescartadaReavaliada=true;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-12: a conflict found before any send, on an edit made on top of a
+    // request that was discarded afterwards, is prepared once more: it is now
+    // read over the base of the discarded request. The marker is durable, so a
+    // conflict that persists parks again and stays in review.
+    if(podeReprepararSobreBaseDescartada(i,tempo)&&(bases=bases||basesDescartadas(todas))(i)){
+     marcarConflitoRepreparado(i);i.baseDescartadaReavaliada=true;i.proximaTentativa=tempo;i.atualizadoEm=tempo;
      await requisicao(s.intencoes.put(i));continue;
     }
     // PEND-07: a version failure (missing column/function) resumes by itself
     // when this client's version changes; one parked for review by an older
     // client is reopened once. Same request, with the receipt lookup first.
-    if(podeRetomarFalhaVersao(i,VERSAO_CLIENTE,tempo)){
-     marcarRetomadaVersao(i,VERSAO_CLIENTE,tempo);
+    if(podeRetomarFalhaVersao(i,versaoCliente,tempo)){
+     marcarRetomadaVersao(i,versaoCliente,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
     // PEND-01: a record refused only by the CRM status mirror (23514, 23502 or
@@ -116,6 +138,14 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     // next opening tries once more; any other refusal stays in review.
     if(podeRearmarStatusCrm(i,tempo)){
      marcarStatusCrmRearmado(i,tempo);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));continue;
+    }
+    // PEND-09: any other refusal proven on the send gets one new attempt of the
+    // same request per new build of the app, up to 5, receipt lookup first.
+    // Not when a newer edit of the same record is waiting to be composed with
+    // it: the composition sends the correction instead of the refused value.
+    if(podeReenviarPorVersao(i,versaoCliente,tempo)&&!(compostos=compostos||new Set(composicoesPendentes(todas,tempo).flatMap(p=>p.membros.map(m=>m.id)))).has(i.id)){
+     marcarReenvioVersao(i,versaoCliente,tempo);
      await requisicao(s.intencoes.put(i));continue;
     }
     if(i.proximaTentativa!==Number.MAX_SAFE_INTEGER||!retomavelTransitoria(i,tempo))continue;
@@ -180,7 +210,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    if(escopo){item.escopoArquivos=escopo;await requisicao(s.intencoes.put(item));}
   }
  }
- async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[]}){
+ async function enfileirar({conta,id=crypto.randomUUID(),unidade,modulo,dependencias=[],operacoes,base,intencao,preparar=false,recursos=[unidade],referencias=[],criadas=[],legado=null,substituirId=null,retomadaRemota=null,apos=[],compor=false,divisao=null}){
   contaValida(conta);
   if(!unidade||!modulo||!Array.isArray(operacoes)||(!operacoes.length&&!preparar)||dependencias.includes(id))throw erro('Unidade, módulo ou operações inválidos.','INTENCAO_INVALIDA');
   // Copy before the first await; callers may keep editing their objects.
@@ -189,10 +219,12 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // SYNC-M3: comes after live entries of these units/resources without
   // becoming one of them (later entries of that unit do not wait on it).
   if(Array.isArray(apos)&&apos.length)original.apos=[...new Set(apos)];
+  // PEND-10: which part of a split recording this is (divisao-intencoes.js).
+  if(divisao)original.divisao=structuredClone(divisao);
   canonico(original);
   const checksum=await checksumIntencao(original);
   await migrarConta(conta);
-  return transacao('readwrite',async s=>{
+  const gravada=await transacao('readwrite',async s=>{
    const existente=await requisicao(s.intencoes.get([conta,id]));
    if(existente){if(existente.checksum!==checksum)throw erro('A mesma intenção foi reutilizada com outro conteúdo.','PEDIDO_DIVERGENTE');return existente;}
    const substituida=substituirId?await requisicao(s.intencoes.get([conta,substituirId])):null;
@@ -201,7 +233,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    const anteriores=await requisicao(s.intencoes.index('conta').getAll(conta));
    if(retomadaRemota){
     retomadaRemota.verificar();
-    if(!elegivelRetomadaCrm(substituida,{conta,pedido:substituirId,revisao:retomadaRemota.revisao,agora:agora()})||motivoEspera(substituida,anteriores))
+    if(!elegivelRetomadaCrm(substituida,{conta,pedido:substituirId,revisao:retomadaRemota.revisao,agora:agora()})||motivoEspera(substituida,anteriores,agora()))
      throw erro('Revisão mudou; a retomada remota não foi registrada.','REVISAO_NECESSARIA');
    }
    // Persist proven pre-send scopes before capturing successor resources. The
@@ -224,6 +256,13 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await coalescerArquivos(s,await requisicao(s.intencoes.index('conta').getAll(conta)));
    return requisicao(s.intencoes.get([conta,id]));
   });
+  // PEND-09: an ordinary screen edit (`compor`) is composed with the earlier
+  // requests of the same record that never left this device. The entry above is
+  // already stored as it was queued; a failure here only leaves it in the
+  // ordinary chain. Returns it as stored now (archived, pointing to the new
+  // request, when it was composed).
+  if(!compor||substituirId||legado)return gravada;
+  return await comporIntencoes(conta,id).catch(()=>null)||gravada;
  }
  async function reservar(conta,{dono,leaseMs=60000,somenteId=null,somenteLeitura=false,exigirRecibo=false,somenteConvergencia=false,ignorarIds=[]}={}){
   contaValida(conta);if(!dono||leaseMs<1000)throw erro('Consumidor inválido.','CONSUMIDOR_INVALIDO');
@@ -234,7 +273,18 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     item.estado='dispensado';item.decisao={tipo:item.original.intencao.edicoes.some(edicaoDerivada)?'somente_projecao_derivada_local':'somente_presenca_ou_acesso_local',em:tempo};
     await requisicao(s.intencoes.put(item));
    }
+   // PEND-10: a notice split from its record, or a part that cites a record
+   // created by another part, goes with it when that part was closed without writing.
+   for(const item of items){
+    const origem=!somenteLeitura&&(!somenteId||item.id===somenteId)?avisoSemOrigemGravada(item,items,tempo):null;
+    if(!origem)continue;
+    item.decisao={tipo:item.original.modulo==='notificacoes'?'aviso_sem_cadastro_gravado':'parte_sem_cadastro_gravado',em:tempo,origem,estadoAnterior:item.estado};
+    item.estado='dispensado';item.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(item));
+   }
    if(!somenteLeitura){await coalescerArquivos(s,items,tempo);await congelarEscopos(s,items,tempo);}
+   // PEND-10: which waits no longer hold in this snapshot (liberacao-dependentes.js).
+   const liberacao=liberacaoDependentes(items,tempo);
    for(const item of items){
     if(somenteId&&item.id!==somenteId)continue;
     if(ignorarIds.includes(item.id))continue;
@@ -249,16 +299,21 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
      !item.releituraRetencaoVerificada&&!item.releituraDivergenteVerificada&&estruturaReleituraNotificacoesLegadas(item,conta);
     if(!somenteLeitura&&item.proximaTentativa>tempo&&!reabrirReleitura&&!retomarVinculo&&!retomarVinculoFixado)continue;
     // PEND-02: an earlier request with a receipt whose read-back diverged no longer holds this one.
-    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)&&!reciboLiberaSeguintes(antes)))continue;
+    if(items.some(antes=>antes.ordem<item.ordem&&antes.original.unidade===item.original.unidade&&!['confirmado','substituido','dispensado'].includes(antes.estado)&&!reciboLiberaSeguintes(antes)&&!liberacao.ultrapassa(item,antes)))continue;
     const resolver=id=>{let d=items.find(i=>i.id===id);const vistos=new Set();while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=items.find(i=>i.id===d.substituidaPor);}return d;};
     const escopo=escopoArquivosDaIntencao(item,items);
     const deps=(escopo?.dependencias||item.dependencias||item.original.dependencias).map(resolver);
-    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)&&!reciboLiberaSeguintes(d)))continue;
+    if(deps.some(d=>!d||!['confirmado','dispensado'].includes(d.estado)&&!reciboLiberaSeguintes(d)&&!liberacao.ultrapassa(item,d)))continue;
+    // PEND-10: a later entry that went ahead of this one is still in flight on
+    // the same record; wait for its result instead of writing next to it.
+    if(liberacao.retidoPor(item))continue;
     if(!item.payload&&!item.original.preparar){
      const aliases=Object.assign({},...deps.map(d=>d.recibo?.aliases||{}));
      item.payload=remapearIdentidades(item.original.operacoes,aliases);
     }
     if(escopo&&!item.escopoArquivos)item.escopoArquivos=escopo;
+    // PEND-10: durable record of the entries this one goes ahead of, committed with the lease.
+    if(!somenteLeitura&&!item.payload){const passados=liberacao.passados(item);if(passados.length)item.ultrapassados=passados;else delete item.ultrapassados;}
     if(retomarVinculo){item.vinculoCanonicoReavaliado=true;item.estado='pendente_local';item.proximaTentativa=tempo;}
     if(retomarVinculoFixado)item.vinculoFixadoReavaliado=true;
     if(!somenteConvergencia&&!retomarVinculoFixado)item.fase=!item.payload?'preparacao':item.estado==='confirmado_aguardando_leitura'?'releitura':item.estado==='resultado_desconhecido'?'recibo':'envio';
@@ -394,10 +449,10 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    // have been (redo or discard). Another client version reopens it once.
    if(!atual.recibo&&agora()-atual.versaoDesde>=LIMITE_PAUSA_VERSAO_MS){
     atual.estado='bloqueado_validacao';atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
-    atual.erro={...falha,categoria:'validacao',rejeicaoConfirmada:['preparacao','envio'].includes(fase)&&[400,403,404,409,422].includes(status),fase,versaoCliente:VERSAO_CLIENTE,versaoEsgotada:true};
+    atual.erro={...falha,categoria:'validacao',rejeicaoConfirmada:['preparacao','envio'].includes(fase)&&[400,403,404,409,422].includes(status),fase,versaoCliente,versaoEsgotada:true};
     soltar(atual);return;}
    atual.estado=atual.recibo?'confirmado_aguardando_leitura':atual.payload?'resultado_desconhecido':'pendente_local';
-   atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente:VERSAO_CLIENTE};
+   atual.erro={...falha,rejeicaoConfirmada:false,fase,versaoCliente};
    // Same reason: the pause follows the failures of this run, not `falhas`.
    atual.proximaTentativa=agora()+atrasoFalhaVersao(atual.falhasVersao);
    soltar(atual);return;}
@@ -412,6 +467,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // lookup leaves the result unknown, so the lookup is repeated before any resend.
   else atual.estado=status===429&&fase==='envio'?'falha_transitoria':'resultado_desconhecido';
   atual.fase=fase;atual.erro={...falha,rejeicaoConfirmada,fase};
+  // PEND-09: the build that saw this refusal; only another build resends it.
+  if(atual.estado==='bloqueado_validacao'&&rejeicaoConfirmada)atual.reenvioVersao={...atual.reenvioVersao,versao:versaoCliente};
   // A conflict found with the current rules is not prepared again by the
   // once-per-version repair; only conflicts recorded by older rules are.
   if(atual.estado==='bloqueado_conflito'&&fase==='preparacao')atual.conflitoRegrasVersao=VERSAO_REGRAS_CONFIRMACAO;
@@ -539,17 +596,65 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return total;
   });
  }
- // SYNC-M4: durable one-shot marker for the automatic field merge after a
+ // SYNC-M4, PEND-11: durable marker of each automatic field merge after a
  // refused conflict. Written before the attempt and never cleared, so a crash,
- // another tab or a later pass cannot repeat it. State, payload, error and
- // counters are untouched: the item stays in review unless it is replaced.
- async function marcarConciliacaoAutomatica(conta,id,modulos){
+ // another tab or a later pass cannot repeat it; the count has a ceiling and the
+ // next attempt has a wait (podeConciliarRecusaAutomaticamente, this queue's
+ // clock). State, payload, error and counters are untouched: the item stays in
+ // review unless it is replaced.
+ async function marcarConciliacaoAutomatica(conta,id){
   contaValida(conta);
   return transacao('readwrite',async s=>{
    const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
-   if(!item||!podeConciliarRecusaAutomaticamente(item,tempo,modulos))return null;
-   item.conciliacaoAutomatica={em:tempo};item.atualizadoEm=tempo;
+   if(!item||!podeConciliarRecusaAutomaticamente(item,tempo))return null;
+   item.conciliacaoAutomatica={...item.conciliacaoAutomatica,em:tempo,tentativas:conciliacoesFeitas(item)+1};item.atualizadoEm=tempo;
    await requisicao(s.intencoes.put(item));return item;
+  });
+ }
+ // PEND-11: the request created by that merge carries the attempts already
+ // spent on the request it replaced (`de`), so the ceiling is one per chain.
+ // Only that marker lets a replacement be merged again; a replacement made by
+ // the user in the review never gets it. Idempotent.
+ async function herdarConciliacaoAutomatica(conta,id){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const novo=await requisicao(s.intencoes.get([conta,id]));
+   const anterior=novo?.original?.substitui?await requisicao(s.intencoes.get([conta,novo.original.substitui])):null;
+   if(!novo||novo.conciliacaoAutomatica||anterior?.estado!=='substituido'||anterior.substituidaPor!==id||!anterior.conciliacaoAutomatica)return null;
+   novo.conciliacaoAutomatica={em:anterior.conciliacaoAutomatica.em,tentativas:conciliacoesFeitas(anterior),de:anterior.id};
+   await requisicao(s.intencoes.put(novo));return novo;
+  });
+ }
+ // PEND-11: the merge left nothing to write: every value this refused request
+ // wanted is what the server already returns. Closed as dispensed (it has no
+ // receipt), only for the attempt marked at `em` and with `ausencia`, the
+ // explicit JSON null of the request lookup made in that attempt. Nothing is
+ // sent and nothing is erased (original, payload and error stay stored).
+ async function encerrarConciliadaJaPresente(conta,id,{ausencia,em}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
+   // The attempt in progress is already counted: judged as it was before it.
+   if(ausencia!==null||!item||!Number.isFinite(em)||item.conciliacaoAutomatica?.em!==em||!conciliacaoAutomaticaPendente({...item,conciliacaoAutomatica:{...item.conciliacaoAutomatica,tentativas:conciliacoesFeitas(item)-1}},tempo))return null;
+   item.decisao={tipo:'ja_presente_no_servidor',em:tempo,origem:'conciliacao_automatica',estadoAnterior:item.estado};
+   item.estado='dispensado';item.atualizadoEm=tempo;
+   await requisicao(s.intencoes.put(item));return item;
+  });
+ }
+ // PEND-11: a conflict found before any send is prepared again when the server
+ // may have changed that record: realtime notice of one of its groups (`grupo`),
+ // focus or reconnection (no group). Floor of time and ceiling of attempts in
+ // podeReavaliarConflito; the counter is durable. Nothing was ever sent.
+ async function reavaliarConflitos(conta,{grupo=null}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const tempo=agora();let total=0;
+   for(const i of await requisicao(s.intencoes.index('conta').getAll(conta))){
+    if(!podeReavaliarConflito(i,tempo,grupo))continue;
+    marcarConflitoReavaliado(i);i.proximaTentativa=tempo;i.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(i));total++;
+   }
+   return total;
   });
  }
  async function retomar(conta,id){
@@ -607,6 +712,88 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await requisicao(s.intencoes.put(item));return item;
   });
  }
+ // PEND-12: the ways out of a pending request that provably wrote nothing
+ // (rules in saidas-pendencias.js). `saida` is the user's discard or "Arquivar
+ // com cópia". provaSemGravacao only reads: it says, with this queue's clock,
+ // which proof the entry needs now and what must stay unchanged until it is
+ // closed. encerrarSemGravacao closes it as dispensed, with the decision
+ // recorded. Nothing is sent and nothing is erased (original, payload and last
+ // error stay stored). A request that never left the device needs no network.
+ // Any other one needs `ausencia`, the answer of the request lookup for this
+ // same account asked after `visto` was taken: only its explicit JSON null
+ // proves that nothing was written under this request. A receipt, an active
+ // lease, an unknown result still being resolved or a send registered in
+ // between refuses the exit and leaves the entry exactly as it is.
+ const provaDaSaida=(item,saida,tempo)=>!SAIDAS_SEM_GRAVACAO.includes(saida)?null:saida==='descarte'?provaParaDescartar(item,tempo):provaParaArquivarComCopia(item,tempo);
+ async function provaSemGravacao(conta,id,{saida='descarte'}={}){
+  contaValida(conta);
+  return transacao('readonly',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id]));
+   return {item:item||null,prova:provaDaSaida(item,saida,agora()),visto:marcaDoPedido(item)};
+  });
+ }
+ async function encerrarSemGravacao(conta,id,{saida='descarte',ausencia,visto,copiaBaixada=false}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora(),prova=provaDaSaida(item,saida,tempo);
+   if(!prova||saida==='arquivar_com_copia'&&copiaBaixada!==true||prova==='consulta_pedido'&&(ausencia!==null||visto!==marcaDoPedido(item)))
+    throw erro('A pendência mudou ou ainda não há prova de que nada foi gravado no servidor. Nada foi encerrado.','REVISAO_NECESSARIA');
+   item.decisao=decisaoSemGravacao(item,{saida,prova,em:tempo});
+   item.estado='dispensado';item.atualizadoEm=tempo;
+   await requisicao(s.intencoes.put(item));return item;
+  });
+ }
+ // PEND-09: composes the newest edit of a record (`id`) with the earlier requests
+ // of that same record that the server never accepted, into one new request:
+ // base of the first, result of the last (rules in composicao-intencoes.js).
+ // The new request has its own id, takes the attachments, created identities
+ // and dependencies of the composed ones, and goes to the end of the queue.
+ // The composed entries, `id` included, are archived as `substituido` pointing
+ // to it, with their originals kept for export; whoever waited for one of them
+ // now waits for the new request. When the composition changes nothing against
+ // its base, no request is created: `id` is closed as dispensed, nothing sent.
+ // A composed request that never left the device needs no network. One that
+ // did leave (a proven refusal) needs `ausencias[itsId]={ausencia,visto}`: the
+ // answer of the request lookup for this same account, asked after `visto`
+ // (marcaDoPedido) was taken. Only its explicit JSON null proves that nothing
+ // was written under that request; without it nothing is archived or created.
+ // The plan is computed twice: before the checksum of the new request (hashing
+ // cannot run inside the transaction) and again inside it, where it must be the
+ // same. Returns `id` as stored after the composition, or null when nothing was
+ // composed. The archived entries are terminal, so it cannot happen twice.
+ async function comporIntencoes(conta,id,{ausencias={}}={}){
+  contaValida(conta);await migrarConta(conta);
+  const planejar=async s=>{
+   const plano=planoComposicao(await requisicao(s.intencoes.index('conta').getAll(conta)),id,agora());
+   return plano&&{...plano,original:{protocolo:PROTOCOLO,...plano.original}};
+  };
+  const previsto=await transacao('readonly',planejar);
+  if(!previsto)return null;
+  const novo=crypto.randomUUID(),checksum=await checksumIntencao(previsto.original);
+  return transacao('readwrite',async s=>{
+   const plano=await planejar(s),tempo=agora();
+   if(!plano||plano.semMudanca!==previsto.semMudanca||canonico(plano.original)!==canonico(previsto.original)||
+      plano.consultas.some(m=>ausencias?.[m.id]?.ausencia!==null||ausencias[m.id].visto!==marcaDoPedido(m)))return null;
+   const {alvo,membros}=plano,destino=plano.semMudanca?alvo.id:novo;
+   const arquivar=(i,prova)=>{
+    i.decisao={tipo:'composta_em_pedido_novo',em:tempo,por:destino,prova,estadoAnterior:i.estado};
+    i.estado='substituido';i.substituidaPor=destino;i.atualizadoEm=tempo;
+    return requisicao(s.intencoes.put(i));
+   };
+   for(const m of membros)await arquivar(m,plano.provas[m.id]==='consulta_pedido'?'consulta_pedido_ausente':'nunca_enviado');
+   if(plano.semMudanca){
+    alvo.decisao={tipo:'composicao_sem_mudanca',em:tempo,compoe:membros.map(m=>m.id),estadoAnterior:alvo.estado};
+    alvo.estado='dispensado';alvo.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(alvo));return alvo;
+   }
+   const seq=await requisicao(s.sequencias.get(conta));
+   const item={conta,id:novo,pedido:novo,checksum,original:plano.original,ordem:(seq?.valor||0)+1,estado:'pendente_local',clienteVersao:VERSAO_CLIENTE,tentativas:0,tentativasTotais:0,criadoEm:tempo,atualizadoEm:tempo,proximaTentativa:0,dependencias:plano.dependencias};
+   if(plano.baseDescartadaReavaliada)item.baseDescartadaReavaliada=true;
+   await requisicao(s.sequencias.put({conta,valor:item.ordem}));await requisicao(s.intencoes.add(item));
+   await arquivar(alvo,'nunca_enviado');
+   return alvo;
+  });
+ }
  async function preservarLegado(conta,texto){
   contaValida(conta);if(typeof texto!=='string')throw erro('Rascunho original inválido.','LEGADO_INVALIDO');
   const checksum=await checksumIntencao(texto);
@@ -628,6 +815,20 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return original;
   });
  }
+ // PEND-12: the notice of an old draft that could not be converted
+ // (`legado_revisao`) was shown again every time the journal opened, with no
+ // way out. After the user downloaded the copy, the preserved original records
+ // that decision and the journal stops showing the notice. The raw text and its
+ // classification stay stored and exported as before. Idempotent.
+ async function dispensarLegado(conta,checksum,{copiaBaixada=false}={}){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const original=await requisicao(s.originais.get([conta,checksum]));
+   if(!original||copiaBaixada!==true)throw erro('Baixe a cópia do rascunho antigo antes de dispensar este aviso.','REVISAO_NECESSARIA');
+   if(!original.decisao){original.decisao={tipo:'legado_dispensado_apos_copia',em:agora(),copiaBaixada:true};await requisicao(s.originais.put(original));}
+   return original;
+  });
+ }
  async function exportar(conta){
   contaValida(conta);return transacao('readonly',async s=>({protocolo:PROTOCOLO,conta,intencoes:await requisicao(s.intencoes.index('conta').getAll(conta)),originais:await requisicao(s.originais.index('conta').getAll(conta))}));
  }
@@ -640,7 +841,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

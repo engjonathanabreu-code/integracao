@@ -3,6 +3,7 @@ import {remapearIdentidades as remapear} from './aliases-tipados.js';
 import {igualSemantico as igual,igualCampo,adaptadorCampo} from './igualdade-semantica.js';
 import {instanteChecklist} from './contrato-checklist.js';
 import {validarReciboOperacoes} from './recibo-operacoes.js';
+import {mudancaDoRegistro} from './divisao-intencoes.js';
 // Observa o pipeline existente; não grava, repete ou concilia mutações.
 // A auditoria identifica o snapshot enviado, e os campos alterados são conferidos
 // contra a leitura feita depois do recibo. Edições posteriores aguardam outro lote.
@@ -354,11 +355,13 @@ export function criarConfirmacoesMutacoes({ timeout = 45000, setTimer = setTimeo
     return promessa;
   };
   return {
-    aguardar(id, antes, depois) {
+    aguardar(id, antes, depois, { registros: daParte = null } = {}) {
       if (!id) throw new Error('A confirmação precisa de um identificador de operação.');
       // Same operation id = same intention: resume it, never register a second one.
       if (registros.has(id)) return esperar(id);
-      registros.set(id, { mudancas: diferencas(antes, depois) });
+      // PEND-10: a split recording confirms the records of the request that
+      // carries its audit line (G1); the other parts confirm on their own.
+      registros.set(id, { mudancas: diferencas(antes, depois).filter(m => mudancaDoRegistro(daParte, m.caminho)) });
       for (const chave of registros.keys()) {
         if (registros.size <= 32) break;
         if (chave !== id && !pendentes.has(chave)) registros.delete(chave);
@@ -366,6 +369,16 @@ export function criarConfirmacoesMutacoes({ timeout = 45000, setTimer = setTimeo
       return esperar(id);
     },
     retentar: esperar,
+    // PEND-12: the queue closed this operation without sending anything (a
+    // composition that changed nothing against its base, decisao
+    // composicao_sem_mudanca). The form's wait ends at once, saying so, instead
+    // of running into the background-send timeout. True when newly concluded.
+    concluirSemEnvio(id) {
+      const registro = registros.get(id);
+      if (!registro || registro.resultado) return false;
+      concluir(id, null, { confirmado: true, semAlteracoes: true, semEnvio: true, id });
+      return true;
+    },
     registrada: id => registros.has(id),
     confirmada: id => !!registros.get(id)?.resultado,
     confirmar(enviado, remoto, recibo = {}) {

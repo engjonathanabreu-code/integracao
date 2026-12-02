@@ -32,7 +32,10 @@ export function aplicarIntencao(remoto,edicoes,{aliases={},escolhas={},preservar
   const relativas=Object.fromEntries(Object.entries(escolhas).filter(([k])=>JSON.stringify(JSON.parse(k).slice(0,caminho.length))===JSON.stringify(caminho)).map(([k,v])=>[JSON.stringify(JSON.parse(k).slice(caminho.length)),v]));
   const r=conciliarEdicoes(base,local,atual,relativas,{colecao:id?colecao:''});
   conflitos.push(...r.conflitos.map(c=>({...c,caminho:[...caminho,...c.caminho],chave:JSON.stringify([...caminho,...c.caminho])})));
-  if(id){dados[colecao]=(dados[colecao]||[]).filter(x=>x.id!==id);if(r.dados!==undefined)dados[colecao].push(r.dados);}
+  // PEND-10 (G1): an existing record keeps its place in the list. Moving it to
+  // the end made the order of the screen depend on which records have pending
+  // edits, and the first record of a recording carries its audit line.
+  if(id){const lista=dados[colecao]||[],k=lista.findIndex(x=>x.id===id);dados[colecao]=lista.filter(x=>x.id!==id);if(r.dados!==undefined)dados[colecao].splice(k<0?dados[colecao].length:k,0,r.dados);}
   else if(r.dados===undefined)delete dados[colecao];else dados[colecao]=r.dados;
  }
  return {dados,conflitos};

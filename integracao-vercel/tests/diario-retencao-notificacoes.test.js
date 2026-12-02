@@ -12,9 +12,13 @@ test('retenção local não enfileira exclusão nem bloqueia confirmação da me
  try{
   assert.equal(await d.adicionar(antes,{notificacoes:[],metas:[]}),null);
   await d.adicionar(antes,depois);
-  const [entrada]=entradas;
-  assert.deepEqual(entrada.intencao.edicoes.map(e=>e.id),['nova','m1']);
-  assert.deepEqual(entrada.recursos,['["notificacoes","nova"]','["metas","m1"]']);
+  // PEND-10: a meta e o aviso vão em pedidos próprios, o aviso depois da meta;
+  // a remoção local da notificação antiga não entra em nenhum dos dois.
+  const [entrada,aviso]=entradas;
+  assert.equal(entradas.length,2);
+  assert.deepEqual([entrada.intencao.edicoes.map(e=>e.id),aviso.intencao.edicoes.map(e=>e.id)],[['m1'],['nova']]);
+  assert.deepEqual([entrada.recursos,aviso.recursos],[['["metas","m1"]'],['["notificacoes","nova"]']]);
+  assert.deepEqual(aviso.dependencias,[entrada.id]);
   const ops=complementos(antes,depois,state,{erpRef:'fixture'});
   assert.ok(ops.some(o=>o.key.registro_id==='nova'&&o.insert));
   assert.equal(ops.some(o=>o.key.registro_id==='antiga'),false);

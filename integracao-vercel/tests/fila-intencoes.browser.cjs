@@ -50,6 +50,42 @@ const assert=require('node:assert/strict');
    await fila.fechar();const depois=(await fila.listar('check-seguro'))[0];
    return {restricao:depois.erro.restricao,estado:depois.estado,erro:JSON.stringify(depois.erro),originalPreservado:JSON.stringify(antes.original)===JSON.stringify(depois.original),checksumPreservado:antes.checksum===depois.checksum};
   });assert.equal(diagnosticoSeguro.restricao,'fin_receb_clientes_dia_vencimento_check');assert.equal(diagnosticoSeguro.estado,'bloqueado_validacao');assert.equal(diagnosticoSeguro.originalPreservado,true);assert.equal(diagnosticoSeguro.checksumPreservado,true);assert.doesNotMatch(diagnosticoSeguro.erro,/CPF|renda|details|message|relation/);cenarios++;
+  // PEND-09: composition of a record's edits in real IndexedDB. Two tabs queue at the
+  // same time; whatever the transaction order, one live request ends with both edits.
+  const c=await context.newPage();await iniciar(c);
+  const preparar=p=>p.evaluate(()=>{
+   const R=JSON.stringify(['metas','m1']);
+   window.edita=(id,de,para,conta,compor=true)=>fila.enfileirar({conta,id,unidade:R,recursos:[R],modulo:'metas',operacoes:[],base:{},preparar:true,compor,
+    intencao:{arquivos:{},edicoes:[{colecao:'metas',id:'m1',antes:{existe:true,valor:{id:'m1',...de}},depois:{existe:true,valor:{id:'m1',...para}}}]}});
+   window.vivos=async conta=>(await fila.listar(conta)).filter(i=>!['confirmado','substituido','dispensado'].includes(i.estado));
+  });
+  await Promise.all([preparar(b),preparar(c)]);
+  await b.evaluate(()=>edita('p',{status:'ok',fone:'1'},{status:'rascunho',fone:'1'},'compor'));
+  await Promise.all([b.evaluate(()=>edita('n1',{status:'rascunho',fone:'1'},{status:'final',fone:'1'},'compor')),c.evaluate(()=>edita('n2',{status:'rascunho',fone:'1'},{status:'rascunho',fone:'9'},'compor'))]);
+  const duasAbas=await c.evaluate(async()=>{
+   let v=await vivos('compor');if(v.length>1){await fila.compor('compor',v.at(-1).id);v=await vivos('compor');}
+   const todos=await fila.listar('compor'),[nova]=v,e=nova.original.intencao.edicoes[0];
+   return {vivos:v.length,total:todos.length,antes:e.antes.valor,depois:e.depois.valor,compoe:[...nova.original.compoe].sort(),pedidoNovo:nova.pedido===nova.id&&!['p','n1','n2'].includes(nova.id),
+    checksum:await mod.checksumIntencao(nova.original)===nova.checksum,arquivadas:todos.filter(i=>i.estado==='substituido').map(i=>[i.id,i.substituidaPor===nova.id||todos.find(x=>x.id===i.substituidaPor)?.substituidaPor===nova.id,i.original.intencao.edicoes.length]).sort()};
+  });
+  assert.equal(duasAbas.vivos,1);assert.deepEqual([duasAbas.antes,duasAbas.depois],[{id:'m1',status:'ok',fone:'1'},{id:'m1',status:'final',fone:'9'}]);
+  assert.deepEqual([duasAbas.pedidoNovo,duasAbas.checksum],[true,true]);assert.ok(['p','n1','n2'].every(id=>duasAbas.arquivadas.some(a=>a[0]===id&&a[1]&&a[2]===1)));cenarios++;
+  // A request refused by the server is composed only with the explicit null of its lookup, and is never resent.
+  const recusada=await b.evaluate(async()=>{
+   const envios=[],callbacks={conta:'recusa',dono:'worker',sessaoAtual:()=>true,preparar:async item=>({operacoes:[{table:'metas',key:{id:'m1'},changes:item.original.intencao.edicoes[0].depois.valor}],antes:{},depois:{}}),consultarRecibo:async()=>null,reler:async()=>{},
+    enviar:async item=>{envios.push(item.pedido);if(item.payload[0].changes.status==='invalido')throw Object.assign(Error('check'),{status:400,code:'23514'});return {aliases:{}};}};
+   await edita('a',{status:'ok'},{status:'invalido'},'recusa',false);try{await mod.processarIntencao(fila,callbacks);}catch{}
+   const corr=await edita('corr',{status:'invalido'},{status:'certo'},'recusa');
+   const a=(await fila.listar('recusa')).find(i=>i.id==='a'),visto=JSON.stringify([a.pedido,a.estado,a.enviadoEm,a.tentativas,a.tentativasTotais]);
+   const semProva=await fila.compor('recusa','corr'),comRecibo=await fila.compor('recusa','corr',{ausencias:{a:{ausencia:{aliases:{}},visto}}});
+   const meio=(await fila.listar('recusa')).map(i=>i.estado);
+   const composta=await fila.compor('recusa','corr',{ausencias:{a:{ausencia:null,visto}}});
+   const final=await mod.processarIntencao(fila,callbacks),todos=await fila.listar('recusa');
+   return {naFila:corr.estado,semProva,comRecibo,meio,destino:composta.substituidaPor===final.id,estados:todos.map(i=>[i.id===final.id?'nova':i.id,i.estado]),enviosDeA:envios.filter(p=>p==='a').length,envios:envios.length,
+    edicao:[final.original.intencao.edicoes[0].antes.valor.status,final.original.intencao.edicoes[0].depois.valor.status],provas:todos.filter(i=>i.decisao).map(i=>i.decisao.prova)};
+  });
+  assert.deepEqual(recusada,{naFila:'pendente_local',semProva:null,comRecibo:null,meio:['bloqueado_validacao','pendente_local'],destino:true,estados:[['a','substituido'],['corr','substituido'],['nova','confirmado']],enviosDeA:1,envios:2,
+   edicao:['ok','certo'],provas:['consulta_pedido_ausente','nunca_enviado']});cenarios++;
   console.log(JSON.stringify({ok:true,cenarios,duasAbasReais:true,indexedDBReal:true,fluxoPrincipalIntegrado:false}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

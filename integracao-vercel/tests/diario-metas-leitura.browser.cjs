@@ -43,9 +43,14 @@ const assert=require('node:assert/strict');
    await p.evaluate(async()=>{const h=metasLeitura;h.flags.chat503=true;h.stats.requests.length=0;h.sync.mutate(d=>{d.metas[0].titulo='Mista preservada';d.nucleos[0].prioridade='Alta';return d;});await h.sync.flush();});
    // Contrato C1: 503 é transitória e não esgota nem exige revisão, então pode não haver mensagem
    // de erro; basta a falha registrada no item preservado (ou o erro exibido).
-   await p.waitForFunction(()=>metasLeitura.sync.error.length>0||metasLeitura.sync.pendencias.some(i=>i.erro?.categoria==='transitoria'));
-   assert.equal(await p.evaluate(()=>metasLeitura.stats.posts),0);
-   assert.ok(await p.evaluate(()=>metasLeitura.stats.requests.some(x=>x.t==='erp_mensagens')),'intenção mista mantém leitura completa');casos++;await c.close();
+   // PEND-10 (um pedido por registro): a meta e o núcleo da mesma gravação vão em
+   // pedidos próprios. A meta sai com a leitura por escopo; o núcleo continua pedindo
+   // a leitura completa, que falha (503), e fica preservado sem envio.
+   await p.waitForFunction(()=>metasLeitura.stats.posts===1&&metasLeitura.sync.pendencias.some(i=>i.erro?.categoria==='transitoria'&&i.original?.intencao?.edicoes?.some(e=>e.colecao==='nucleos')));
+   const mista=await p.evaluate(()=>({posts:metasLeitura.stats.posts,tabelas:metasLeitura.stats.operations.flat().map(x=>x.table),titulo:metasLeitura.base.metas[0].titulo}));
+   assert.equal(mista.posts,1);assert.equal(mista.titulo,'Mista preservada');
+   assert.ok(mista.tabelas.includes('metas')&&!mista.tabelas.some(t=>/nucleo|processos_kanban/.test(t)),mista.tabelas.join(','));
+   assert.ok(await p.evaluate(()=>metasLeitura.stats.requests.some(x=>x.t==='erp_mensagens')),'o pedido do núcleo mantém a leitura completa');casos++;await c.close();
   }
   // Without a receipt, the exact read can reconcile an offline save without a POST.
   {

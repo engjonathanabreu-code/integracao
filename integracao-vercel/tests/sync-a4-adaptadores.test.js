@@ -106,3 +106,16 @@ test('[GUARDA] A4: conjunto inválido ou com duplicatas não confirma por adapta
  assert.equal(r.conflitos.length,1,'sem conjunto válido não há merge automático');
  assert.equal(conciliarEdicoes({titulo:null},{titulo:''},{titulo:'x'},{},{colecao:'eventos'}).conflitos.length,1,'nulo_vazio só vale nos campos registrados');
 });
+
+// PEND-11. Prova: alterarNotificacoes (notificacoes-usuario.js) grava versao
+// aleatória e alteradaEm por ação; outro aparelho da mesma conta os regrava.
+test('A4/usuarios: versao e alteradaEm da preferência de notificação ficam fora da comparação; lida e arquivada continuam estritas',()=>{
+ const prefs=p=>({usuarios:[{id:pessoa(1),nome:'A',notificacoesPreferencias:p}]});
+ const antes=prefs({}),depois=prefs({n1:{lida:true,alteradaEm:'2026-11-30T12:00:00.000Z',versao:'aqui'}});
+ assert.equal(alteracoesConfirmadas(antes,depois,prefs({n1:{lida:true,alteradaEm:'2026-11-30T12:05:00.000Z',versao:'outro aparelho'}})),true);
+ assert.equal(alteracoesConfirmadas(antes,depois,prefs({n1:{lida:false,alteradaEm:'2026-11-30T12:00:00.000Z',versao:'aqui'}})),false);
+ assert.equal(alteracoesConfirmadas(antes,depois,prefs({n1:{alteradaEm:'2026-11-30T12:00:00.000Z',versao:'aqui'}})),false,'campo de negócio ausente diverge');
+ assert.equal(alteracoesConfirmadas(antes,depois,prefs({})),false,'preferência ausente diverge');
+ assert.equal(igualCampo('usuarios',['notificacoesPreferencias','n1','arquivadaEm'],'2026-11-30T12:00:00.000Z','2026-11-30T12:05:00.000Z'),false);
+ assert.equal(igualCampo('metas',['notificacoesPreferencias','n1','versao'],'a','b'),false,'só vale na coleção registrada');
+});

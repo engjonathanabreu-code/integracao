@@ -146,6 +146,8 @@ remove a restauração do pacote em outro aparelho.
   versão" (`substituirId`); esse novo pedido nunca é conciliado de novo. Com conflito no mesmo campo, recibo
   encontrado, consulta inconclusiva ou qualquer falha, o item permanece em revisão como antes. Conflitos achados
   na preparação, validação, permissão e os demais módulos não mudam.
+  **Alterado pelo PEND-11 (01/12/2026):** todos os módulos, até 3 tentativas com espera, e nova preparação do
+  conflito pré-envio por sinal do servidor. Regra vigente em `docs/pend11-juncao-automatica-20261201.md`.
 
 ## Adendo — pente fino, onda 2 de sincronização (29/11/2026)
 
@@ -192,6 +194,45 @@ remove a restauração do pacote em outro aparelho.
 - **Consequência conhecida:** a prova periódica de conflito "já está no servidor" (a cada 120 s) deixa de pegar
   carona no relógio de 3 s quando há dependentes e passa a depender do tick de 120 s, como já acontecia com um
   conflito sem dependentes.
+
+## Adendo — Fase 1 das pendências, PEND-10, passo imediato (01/12/2026)
+
+Auditoria: `docs/auditoria-pendencias-20261130/A-fila.md`, seção 2 e achado 6. Regra em
+`src/liberacao-dependentes.js`; casos em `tests/pend-10-dependente-liberado.test.js`. Fica junto do PEND-06
+porque muda a mesma espera (C5).
+
+- **Antes:** a espera era transitiva. Com A recusada, B (edita o registro de A e mais outro, na mesma gravação)
+  esperava A, e C (edita só o outro registro) esperava B, sem prazo.
+- **Agora — alteração explícita da ordem:** um item passa à frente de outro que o segura quando, ao mesmo tempo:
+  1. o que segura nunca saiu do aparelho (`pendente_local`, sem carga fixada, sem envio, sem recibo, fora de
+     reserva) e tudo o que o segura, direta ou indiretamente, é recusa comprovada sem recibo (`bloqueado_*` com
+     `erro.rejeicaoConfirmada===true`, sem recibo, fora de reserva: nada foi gravado) ou outro item nessa mesma
+     situação;
+  2. os dois são edições comuns de registros que já existem: preparadas contra leitura nova, sem operações
+     fixas, sem anexo, sem dependência explícita, sem `apos`, e nenhum cita identidade que o outro criaria;
+  3. em cada registro que os dois editam, as edições não se cruzam: a junção por campo da preparação
+     (`conciliarEdicoes`) dá o mesmo resultado nas duas ordens, sem conflito (`edicoesComutam`).
+- **Continua esperando:** quem divide registro, arquivo ou identidade criada com a própria recusa (ela é
+  dependência direta e nunca é ultrapassada); quem regrava ou desfaz um campo do item à frente; qualquer cadeia
+  que passe por resultado desconhecido, item em envio ou em reserva, recusa não comprovada, item com recibo ou
+  dependência ausente; item com anexo, coleção sem identidade de registro, criação ou remoção de registro; e
+  listas com identidade (checklist, comentários) em que os dois acrescentam itens, porque a ordem final muda.
+- **Ordem entre gravações do mesmo registro:** passa a ser garantida por campo nesses casos. Quando as edições
+  não se cruzam, a ordem de chegada ao servidor pode inverter e o resultado final é o mesmo; quando se cruzam,
+  a ordem de criação continua valendo. Garantias 1 a 5 não mudam: nenhum pedido novo, nenhum reenvio, nenhuma
+  composição, original intacto.
+- **Registro no item (`ultrapassados`, campo novo e opcional):** ids dos itens à frente dos quais ele passou,
+  gravado na mesma transação da reserva. Com a carga já fixada, o item não volta a esperar por eles (vale
+  também para o substituto de um deles); e eles, enquanto não saírem do aparelho, esperam o resultado dele,
+  salvo recusa comprovada: dois pedidos do mesmo registro não ficam em curso ao mesmo tempo. Item gravado por
+  versão anterior, sem o campo, segue a regra de sempre.
+- **Onde vale:** `reservar`, `motivoEspera` (agora recebe o relógio; a agenda do PEND-06 passa a marcar passagem
+  para o item liberado), o diagnóstico (`pronto_para_verificacao` e `dependencia`; nenhum motivo novo, os
+  validadores do banco não mudam) e o agrupamento por causa da tela de Pendências.
+- **Limites conhecidos:** só destrava cadeia que passa por uma gravação de vários registros; a divisão em um
+  pedido por registro é da onda 3. Uma aba ainda aberta na versão anterior ignora `ultrapassados`: nela o item
+  que passou à frente volta a esperar e o ultrapassado pode sair ao lado dele; o pior caso é um conflito
+  `PT409` comprovado no envio, nunca gravação perdida (a comparação do valor anterior continua no servidor).
 
 ## Adendo — pendências de 30/11/2026, Fase 0: classificação de erros (PEND-07)
 
@@ -311,3 +352,175 @@ Casos em `tests/fase0-integracao.test.js`.
   `/version.json` trazem a mesma: o service worker instalado antes desta publicação responde esse arquivo com a
   cópia da checagem anterior até todas as abas fecharem, e uma leitura isolada fazia o aparelho recarregar
   sozinho sem haver versão nova. O custo é um tique (120 s) a mais para perceber a publicação.
+
+## Adendo — Fase 1 das pendências, onda 1: frentes juntas (01/12/2026)
+
+Regra de cada frente: adendo do PEND-10 acima (junto do PEND-06), `docs/pend11-exclusao-e-preferencias-20261201.md`
+(PEND-11) e `docs/auditoria-pendencias-20261130/fase1-pend12-fila.md` (PEND-12). Casos das frentes juntas em
+`tests/fase0-integracao.test.js`, itens (e), (f) e (g). Garantias 1 a 5 não mudam; nada aqui cria envio ou reenvio.
+
+- **Campos novos gravados na fila** (todos opcionais; item sem eles segue a regra de sempre e o cliente
+  publicado os ignora):
+  - `ultrapassados` (PEND-10), no item: ids dos itens à frente dos quais ele passou. Gravado por `reservar`,
+    na transação da reserva, só enquanto o item não tem carga; a cada nova reserva sem carga é recalculado ou
+    removido. Com a carga fixada não muda mais.
+  - `baseDescartadaReavaliada` (PEND-12), no item: `true` depois da nova preparação sobre a base de um pedido
+    descartado.
+  - `decisao` do item encerrado pelas saídas novas (PEND-12): `{tipo:'manter_remoto', em, saida, prova,
+    estadoAnterior}` e, no arquivamento, `copiaBaixada` e `diasLimite`. O descarte pela prévia continua
+    gravando só `{tipo, em}`; os dois valem como "descartado sem gravar" (`descartadaSemGravar`).
+  - `decisao` no registro de `originais` (PEND-12): `{tipo:'legado_dispensado_apos_copia', em, copiaBaixada}`.
+    O texto do rascunho antigo continua guardado e exportável.
+- **Marcadores e tetos:**
+  - `VERSAO_REGRAS_CONFIRMACAO` vale 3 (PEND-11): uma nova preparação, na abertura da fila, para cada conflito
+    achado antes de qualquer envio; o item guarda `conflitoRegrasVersao`.
+  - `baseDescartadaReavaliada`: uma nova preparação para o conflito pré-envio feito em cima de um pedido
+    descartado. Quando as duas regras valem para o mesmo item na mesma abertura, é uma preparação só: a da
+    versão das regras grava também este marcador. Descarte feito depois ainda dá direito a uma reavaliação.
+  - `DIAS_ARQUIVAR_COM_COPIA` vale 15, decisão F1-B do dono em 01/12/2026 (`src/saidas-pendencias.js`, único lugar), contados de `criadoEm`. Número
+    escolhido sem decisão do dono (pergunta F1-B).
+  - PEND-10 não tem contador: só muda quem pode ser reservado. Quem altera a espera muda juntos `reservar`,
+    `motivoEspera`, o diagnóstico e a tela, todos por `liberacaoDependentes`.
+- **Liberação com descarte (PEND-10 com PEND-12):** descartada a raiz recusada, quem esperava por ela sai com
+  leitura nova e não leva o valor recusado. Se quem passou à frente ainda está em curso, o ultrapassado espera
+  o resultado dele. Quem passou à frente e ficou com resultado desconhecido não aceita descarte, e o
+  arquivamento dele depende do `null` da consulta do pedido, como qualquer outro. Descartado o item do meio
+  (nunca enviado, sem rede), o seguinte deixa de esperar e não leva o valor descartado.
+- **`motivoEspera(item, itens, agora)`:** a espera passou a depender de quem está em reserva. Sem o terceiro
+  argumento vale `Date.now()`; teste com relógio simulado sempre informa o relógio.
+- **Fila fictícia de referência:** `tests/fixtures/fila-ficticia-fase1.json` é o formato do commit `f0ef086`,
+  o que os aparelhos têm. Não regenerar com `src/` alterado (`gerar-fila-ficticia.mjs --conferir` já acusa
+  diferença com o código desta onda, como esperado). Mudança no que a fila faz ao abrir entra em
+  `MUDANCAS_AO_ABRIR` (`tests/fila-ficticia-fase1.test.js`), com o motivo. Hoje são três: o rearme do status do
+  CRM (PEND-01), a fusão das versões do pacote de Campo e a nova preparação do conflito pré-envio (PEND-11).
+- **Sem saída pela fila, por enquanto:** item com recibo, item em reserva, pedido que leva arquivo
+  (`intencao.arquivos` ou `preparado.sent`) e resultado desconhecido com menos de 15 dias. A lista por item da
+  fila fictícia está no caso (g). O anexo de meta ainda não preparado (SYNC-M3) não leva arquivo na intenção
+  (os bytes ficam no armazenamento local, sob a `chave` do anexo) e por isso aceita o descarte de "nunca
+  enviado", ao contrário do que a frente 4 relatou. Depois de encerrado, a cópia de recuperação deixa de reunir
+  esses bytes (`recuperarAnexosMetas` pula item encerrado). Fica para a revisão decidir se esse item entra na
+  regra de "leva arquivo".
+
+## Adendo — Fase 1 das pendências, PEND-09 (fila): composição (01/12/2026)
+
+Regra completa em `docs/auditoria-pendencias-20261130/fase1-pend09-composicao.md`; código em
+`src/composicao-intencoes.js`; casos em `tests/pend09-composicao.test.js`.
+
+- **Garantia 5 — alteração de contrato, explícita:** a recusa comprovada continua em revisão enquanto não houver
+  edição mais nova do mesmo registro. Havendo, a edição mais nova é composta com as anteriores do mesmo registro
+  que o servidor nunca aceitou (nunca saíram do aparelho, ou recusadas com prova e sem recibo) num pedido novo,
+  que é enviado sem revisão. Garantias 1 a 4 não mudam: identidade nova para o pedido novo, nenhum composto é
+  reenviado, e pedido que já saiu do aparelho só é arquivado depois do `null` explícito de
+  `integracao_consultar_pedido`.
+- **Não compõe:** recibo, resultado desconhecido, nova tentativa de envio marcada, recusa não comprovada, reserva,
+  outro registro, gravação de vários registros, rascunho antigo, ficha em retomada de vínculo, nem por cima de um
+  pedido vivo do mesmo registro que não entra.
+- **Onde:** na passagem do diário (`comporRecusas`), antes de enviar. No enfileiramento só quando pedido
+  (`compor:true`) e só com anteriores que nunca saíram do aparelho; o hook não pede. A abertura da fila não compõe.
+- **Campos novos, opcionais:** `original.compoe` no pedido novo; `decisao.tipo` `composta_em_pedido_novo` (com
+  `por`, `prova`, `estadoAnterior`) nos arquivados e `composicao_sem_mudanca` na edição encerrada sem envio.
+  Quem esperava um composto passa a esperar o pedido novo por `substituidaPor`.
+- **Sem laço:** os compostos ficam terminais; o pedido novo recusado de novo fica em revisão. Pausa de 1 minuto
+  depois de uma consulta sem resposta (número escolhido sem decisão do dono).
+
+## Adendo — Fase 1 das pendências, PEND-09 (tela e reenvio): "Corrigir e reenviar" e reenvio por build (01/12/2026)
+
+Regra completa em `docs/auditoria-pendencias-20261130/fase1-pend09-tela-reenvio.md`; código em
+`src/estado-sincronizacao.js` (`podeReenviarPorVersao`), `src/fila-intencoes.js` (abertura da fila e
+`registrarFalha`) e `src/correcao-pendencia.js`; casos em `tests/pend09-reenvio-versao.test.js`,
+`tests/pend09-corrigir-reenviar.test.js` e `tests/diario-corrigir-reenviar.browser.cjs`.
+
+- **Garantia 5 — segunda alteração, explícita:** a recusa comprovada no envio, sem recibo, deixa de esperar só
+  pela revisão: a cada build novo do aplicativo ganha uma nova tentativa do mesmo pedido (mesmo id e carga), com a
+  consulta do pedido antes, até 5 builds por item; depois, só pela tela. Garantias 1 a 4 não mudam.
+- **Marcador:** `reenvioVersao` `{versao, reenvios, em}`. `registrarFalha` grava o build de cada recusa
+  comprovada; a abertura num build diferente rearma e soma um. Item gravado pelo código anterior não tem marcador
+  e ganha a tentativa na primeira abertura do código novo.
+- **Um caminho por build:** não alcança o que o PEND-01 (espelho do status do CRM) ou o PEND-07 (pausa por versão)
+  reenviam, conflito PT409 (junção automática do PEND-11), recusa na preparação, pedido nunca enviado, rascunho
+  antigo, ficha em retomada de vínculo, recusa de permissão (42501) ou de registro indisponível (um build novo não
+  muda isso), nem recusa com correção do mesmo registro esperando composição.
+- **Tela:** a prévia de uma recusa de validação de um registro com formulário oferece "Corrigir e reenviar" em
+  destaque; salvar a correção aciona a composição. "Confirmar retomada" continua, sem destaque.
+
+## Adendo — Fase 1, onda 2 (01/12/2026)
+
+Frentes 5 (composição, PEND-09), 7 (junção automática, PEND-11) e 6 (reenvio por build, PEND-09) juntas.
+Regras de cada uma nos adendos acima e em `docs/pend11-juncao-automatica-20261201.md`; interações em
+`tests/fase0-integracao.test.js`, itens (h) a (l). Fila já gravada: a abertura do código novo só muda o que o
+reenvio por build alcança (registrado em `MUDANCAS_AO_ABRIR`); composição e junção acontecem na passagem.
+
+- **Campos novos gravados nos itens** (todos opcionais; item sem eles segue a regra de sempre):
+  - `original.compoe` (ids, em ordem) no pedido novo da composição. Ele não leva `original.substitui`.
+  - `decisao` `{tipo:'composta_em_pedido_novo', por, prova, estadoAnterior}` em cada composto arquivado
+    (`substituido`, com `substituidaPor`); `{tipo:'composicao_sem_mudanca', compoe, estadoAnterior}` na edição
+    encerrada sem envio; `{tipo:'ja_presente_no_servidor', origem:'conciliacao_automatica', estadoAnterior}` no
+    item que a junção encerrou sem nada a gravar.
+  - `conciliacaoAutomatica` `{em, tentativas, de}`: gravado antes de cada tentativa de junção depois de PT409 no
+    envio; o pedido novo da junção herda a contagem, com `de` = pedido substituído. Marcador antigo `{em}` vale 1.
+  - `conflitoReavaliacoes`: quantas vezes o conflito achado na preparação foi preparado de novo por sinal do
+    servidor (tempo real do grupo, reconexão, foco).
+  - `reenvioVersao` `{versao, reenvios, em}`: `registrarFalha` grava `versao` (o build) em toda recusa
+    comprovada de validação; a abertura em outro build soma `reenvios` e volta o item a resultado desconhecido.
+- **Tetos:** junção, 3 tentativas por cadeia, esperas de 0, 1 e 5 min (`LIMITE_CONCILIACOES_AUTOMATICAS`,
+  `ESPERAS_CONCILIACAO_MS`); reavaliação do conflito da preparação, 5 por item, piso de 5 min dobrando
+  (`LIMITE_REAVALIACOES_CONFLITO`, `PISO_REAVALIACAO_CONFLITO_MS`); reenvio por build, 5 por item
+  (`LIMITE_REENVIOS_VERSAO`); composição sem teto numérico: cada uma arquiva o que compôs e só uma nova edição do
+  usuário produz outra. Consulta do pedido para compor: uma por pedido e por abertura, pausa de 1 min sem resposta.
+- **Quem reenvia o quê, um caminho só:** a abertura da fila aplica, nesta ordem e com `continue`, a pausa por
+  versão (PEND-07), o rearme do espelho do CRM (PEND-01) e o reenvio por build; este exclui os dois anteriores,
+  PT409 e categoria conflito, e qualquer recusa com correção do mesmo registro esperando composição (a composição
+  tem preferência). Na passagem: primeiro a composição (`comporRecusas`), depois os envios, por fim a junção
+  (`conciliarRecusas`). A junção só pega `bloqueado_conflito` PT409 do envio; a composição só arquiva com o
+  `null` da consulta. Nenhum dos três reenvia pedido com recibo ou com resultado desconhecido.
+- **Decisão da integração — pedido composto e junção:** o pedido composto nasce sem `conciliacaoAutomatica` e não
+  herda as tentativas da recusada (a cadeia recomeça porque traz uma edição nova do usuário); o PT409 dele é
+  juntado como o de qualquer pedido (caso (j)). Conflito real no mesmo campo continua em revisão.
+- **Contagens por item, não por cadeia:** o pedido novo da junção ou da composição começa sem `reenvioVersao`.
+  Não há laço (cada reenvio exige um build novo; cada pedido novo exige junção, limitada a 3, ou edição do usuário).
+- **Limite conhecido:** o pedido novo da junção não leva `original.compoe`; se ele substituir um pedido composto
+  e voltar à revisão, a confirmação do descarte não diz que ele junta várias gravações (os originais continuam na
+  cópia exportada).
+
+## Adendo — Fase 1, onda 3 (01/12/2026)
+
+Frentes 8 (um pedido por registro, PEND-10 completo) e 9 (toda pendência com ação, PEND-12 tela) juntas, sem
+conflito de merge. Lista dos grupos atômicos em `docs/auditoria-pendencias-20261130/fase1-gravacoes-varios-registros.md`;
+regras em `src/divisao-intencoes.js` e `src/acoes-pendencias.js`; interações em `tests/fase0-integracao.test.js`,
+itens (m) a (p). Garantias 1 a 4 não mudam. A garantia de "tudo ou nada" entre registros diferentes passa a valer só
+dentro dos grupos G1 a G4 (resposta F1-A do dono).
+
+- **Divisão, só no enfileiramento de gravação nova** (`diario.adicionar`, inclusive a diferença da abertura e o
+  rascunho antigo): uma parte por registro, com a linha de auditoria no pedido do primeiro registro da gravação (G1;
+  a tela mantém cada registro com pendência no seu lugar da lista, `aplicarIntencao`, para essa escolha não depender
+  das pendências; não é necessariamente a primeira parte a sair, e o "Salvo" confere os registros dela), quem cita
+  o mesmo arquivo junto com o arquivo (G2) e ficha com núcleo num pedido só (G3/G4). O aviso (`notificacoes`) vai
+  por último, num pedido próprio. Não dividem: tentativa congelada do rascunho antigo, `substituirId`,
+  `retomadaRemota` e chamada com `opcoes.edicoes`. Item já gravado nos aparelhos nunca é dividido.
+- **Campos novos gravados nos itens** (opcionais; item sem eles segue a regra de antes):
+  - `original.divisao` `{gravacao, parte, partes, origens?}` em cada parte; `gravacao` é o id da primeira parte;
+    `origens` (ids dos cadastros da gravação) no aviso, que também os declara em `dependencias`; e na parte que
+    cita, em qualquer campo de texto (por exemplo `tipos` da regra da IA), um cadastro criado por outra parte da
+    mesma gravação (item 16: tipo de documento novo antes da regra): `origens` e `dependencias` são as partes que
+    criam esse cadastro.
+  - `decisao` `{tipo:'aviso_sem_cadastro_gravado', em, origem, estadoAnterior}` no aviso encerrado como
+    `dispensado` porque um cadastro de origem (seguindo `substituidaPor`) terminou sem gravar. Só vale para aviso que
+    nunca saiu do aparelho e não está em reserva; é feito por `reservar`, na transação da reserva. Origem confirmada,
+    com recibo ou já presente no servidor libera o aviso. O original continua guardado e exportável. A parte que
+    cita um cadastro criado por outra parte é encerrada pela mesma regra, com `tipo:'parte_sem_cadastro_gravado'`.
+  - Parte do rascunho antigo: id calculado do conteúdo (`idDaParte`, nunca o id da gravação inteira), para a
+    reimportação a cada abertura não duplicar.
+- **Marcadores e tetos:** nenhum novo. A divisão não cria tentativa automática; o encerramento do aviso é terminal
+  e acontece uma vez. Lote de recusas iguais só com 2 ou mais (mesmo módulo, código, categoria e regra ou restrição conhecida; recusa sem regra nem restrição identificada fica fora do lote).
+- **Com as outras frentes:** parte de um registro só tem `registroUnico` e entra na composição e em "Corrigir e
+  reenviar"; grupo G2/G3/G4 e aviso não (o aviso tem dependência declarada, então também não passa à frente pela
+  liberação do PEND-10). Reenvio por build e pausa por versão valem por parte, cada uma por um caminho só (item (p)).
+  A composição sem mudança encerra também o aviso da gravação recusada.
+- **Tela (frente 9), o que toca a fila:** nenhuma saída nova na fila; os botões usam as de onda 1 (descartar,
+  arquivar com cópia, dispensar rascunho antigo), sempre com a prova da fila. O anexo de meta ainda não enviado
+  (`levaAnexoMetaLocal`) passa a contar como "leva arquivo": fica fora do descarte e do arquivamento. "Enviar agora"
+  é a passagem da fila inteira (`flush`), não o envio de um item. A composição sem mudança conclui a espera do
+  formulário na hora (`concluirSemEnvio`), sem envio.
+- **"Salvo" do formulário:** numa gravação dividida confere só os registros do pedido que leva a linha de auditoria;
+  o que for recusado nas outras partes aparece em Pendências.
+- **Recarga:** nenhuma dessas regras chama a recarga; com edição aberta o verificador de versão só avisa (item (o)).

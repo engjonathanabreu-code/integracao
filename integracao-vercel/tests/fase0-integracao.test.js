@@ -5,14 +5,42 @@
 //     pausa do PEND-07 e o rearme do PEND-01;
 // (c) PEND-07 (retomada quando a versão muda) com o identificador real do PEND-05;
 // (d) a recarga automática do PEND-05 diante dos estados novos das outras frentes.
+//
+// Fase 1, onda 1 (01/12/2026), no fim do arquivo:
+// (e) PEND-10 (dependente liberado) com PEND-12 (saídas da fila): o descarte da
+//     raiz recusada, de quem foi ultrapassado e de quem passou à frente;
+// (f) PEND-11 (nova versão das regras de junção) com PEND-12 (base do item
+//     descartado): as duas reavaliações do conflito antigo não se somam;
+// (g) a fila fictícia de referência (formato do commit f0ef086) no código das
+//     quatro frentes juntas: saídas por item, sete dias sem laço e sem reenvio.
+// Fase 1, onda 2:
+// (h) PEND-09 (reenvio por build) com PEND-01 (rearme do espelho do CRM) e
+//     PEND-07 (retomada da pausa por versão): nunca dois caminhos no mesmo build.
+// Fase 1, onda 2 integrada (frentes 5, 7 e 6 juntas), pelo diário real:
+// (i) composição (PEND-09) com a liberação de dependentes (PEND-10);
+// (j) composição com a junção automática depois de PT409 (PEND-11);
+// (k) reenvio por build com a composição (a pausa e o rearme estão em (h));
+// (l) descarte (PEND-12) seguido de nova edição, com e sem composição.
+// Fase 1, onda 3 integrada (frentes 8 e 9 juntas, sobre as ondas 1 e 2):
+// (m) um pedido por registro (PEND-10 completo) com a composição;
+// (n) um pedido por registro com grupo atômico e aviso separado, na tela (PEND-12):
+//     o aviso espera a recusa, a composição sem mudança o encerra, o lote de
+//     recusas iguais e o descarte seguido de nova edição;
+// (o) nenhuma das interações das ondas 2 e 3 provoca recarga automática com edição aberta;
+// (p) reenvio por build (PEND-09) e pausa por versão (PEND-07) nas partes de uma gravação dividida.
 // Fila real com IndexedDB em memória e relógio simulado; somente dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {processarIntencao} from '../src/fila-intencoes.js';
+import {abrirFilaIntencoes} from '../src/fila-intencoes.js';
+import {criarIndexedDBMemoria} from './apoio-indexeddb-memoria.js';
 import {atrasoProximaPassagem,PISO_PASSAGEM_MS} from '../src/agenda-passagem.js';
 import {classificarFalha,requerRevisaoFila,leituraDivergenteComRecibo,reciboLiberaSeguintes,motivoEspera,terminal,pausaDeVersao,
- podeRetomarFalhaVersao,ESPERA_RELEITURA_LONGA_MS,VERSAO_REGRAS_STATUS_CRM} from '../src/estado-sincronizacao.js';
+ podeRetomarFalhaVersao,ESPERA_RELEITURA_LONGA_MS,VERSAO_REGRAS_STATUS_CRM,VERSAO_REGRAS_CONFIRMACAO,conflitoPreEnvio} from '../src/estado-sincronizacao.js';
+import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
+import {provaParaDescartar,provaParaArquivarComCopia,DIAS_ARQUIVAR_COM_COPIA,levaArquivo} from '../src/saidas-pendencias.js';
+import {carregarFilaFicticia,CONTAS} from './apoio-fila-ficticia.js';
 import {VERSAO_CLIENTE} from '../src/diagnostico-sincronizacao.js';
 import {reciboSemGravacao} from '../src/recibo-operacoes.js';
 import {decidirAtualizacao,criarVerificadorAtualizacao} from '../src/atualizacao-aplicativo.js';
@@ -20,6 +48,12 @@ import {filaPermiteAtualizar} from '../src/suporte-remoto-local.js';
 import {avisoAguardandoEnvio} from '../src/aviso-aguardando-envio.js';
 import {identificadorBuild} from '../scripts/versao-build.mjs';
 import {CONTA,uuid,novaFila,enfileirarMeta,erroCom} from './apoio-sync-fila.js';
+import {textoDescartarRecusa} from '../src/correcao-pendencia.js';
+import {extrairIntencao} from '../src/intencoes-edicao.js';
+import {correcaoPelaTela} from '../src/correcao-pendencia.js';
+import {acoesPendencia,gruposRecusasIguais,auditoriasSemEnvio} from '../src/acoes-pendencias.js';
+import {criarConfirmacoesMutacoes} from '../src/confirmacao-mutacoes.js';
+import {criarSaidasLista} from '../src/saidas-lista-pendencias.js';
 
 const MAX=Number.MAX_SAFE_INTEGER,MIN=60000,HORA=3600000;
 const sessao={conta:CONTA,dono:'consumidor-teste',sessaoAtual:()=>true,travas:null};
@@ -308,4 +342,967 @@ test('(d) PEND-05 diante das outras frentes: pausa por versão, conferência, re
  assert.equal(ler(vazio.id).estado,'dispensado');
  assert.equal(await verificador.passo(),'recarregar');assert.equal(recargas,1);
  await fila.fechar();
+});
+
+// ───────────────────────── Fase 1, onda 1 ─────────────────────────
+const DIA=24*HORA,M1=uuid(1),M2=uuid(2);
+// Diário real sobre um servidor fictício de metas, como em pend12-saidas-fila.test.js:
+// recusa o status "invalido" com a regra do banco (23514), compara o registro inteiro
+// no envio (PT409) e guarda o recibo por pedido. `semResposta`: o pedido não chega;
+// `respostaPerdida`: o servidor grava e a resposta se perde; `semConsulta`: a
+// consulta do pedido fica sem resposta; `aoEnviar(pedido)`: o que outra pessoa grava
+// no servidor no instante em que o pedido chega (antes da comparação).
+// Onda 2: o registro que não existe na leitura é criado (`insert`), e `abrirDiario`
+// abre outro diário sobre a mesma fila guardada (outro build, `versaoCliente`).
+function ambienteMetas(){
+ const f=novaFila(),servidor={metas:[{id:M1,status:'ok',nome:'Ana',obs:''},{id:M2,status:'ok',nome:'Bia',obs:''}]};
+ const chamadas={leituras:0,envios:[],consultas:[]},ganchos={semResposta:new Set(),respostaPerdida:new Set(),semConsulta:new Set(),recibos:new Map(),aoEnviar:null};
+ const atual=id=>servidor.metas.find(r=>r.id===id),semRedeAgora=()=>new TypeError('Failed to fetch');
+ const abrirDiario=fila=>criarDiarioCompartilhado({conta:CONTA,fila,ativo:()=>true,atualizou:()=>{},
+  carregar:async()=>{chamadas.leituras++;return {db:structuredClone(servidor),bindings:[],base:{}};},
+  preparar:async(state,depois)=>({sent:{},identicos:{},operacoes:(depois.metas||[]).flatMap(r=>{
+   const antes=(state.db.metas||[]).find(x=>x.id===r.id);
+   return !antes?[{table:'metas',key:{id:r.id},insert:true,changes:r}]:JSON.stringify(antes)!==JSON.stringify(r)?[{table:'metas',key:{id:r.id},expected:antes,changes:r}]:[];
+  })}),
+  enviar:async(payload,pedido)=>{
+   chamadas.envios.push(pedido);
+   if(ganchos.semResposta.has(pedido))throw semRedeAgora();
+   ganchos.aoEnviar?.(pedido);
+   for(const op of payload){
+    if(String(op.changes.status).startsWith('invalido'))throw erroCom('new row violates check constraint "metas_status_check"',{status:400,code:'23514'});
+    if(!op.insert&&JSON.stringify(atual(op.key.id))!==JSON.stringify(op.expected))throw erroCom('Registro alterado por outra pessoa.',{status:409,code:'PT409'});
+   }
+   for(const op of payload)if(op.insert)servidor.metas.push(structuredClone(op.changes));else Object.assign(atual(op.key.id),op.changes);
+   const recibo={aliases:{}};ganchos.recibos.set(pedido,recibo);
+   if(ganchos.respostaPerdida.delete(pedido))throw semRedeAgora();
+   return recibo;
+  },
+  consultarRecibo:async item=>{chamadas.consultas.push(item.pedido);if(ganchos.semConsulta.has(item.pedido))throw semRedeAgora();return ganchos.recibos.get(item.pedido)??null;},
+  confirmar:async()=>{}});
+ const a={...f,servidor,chamadas,ganchos,atual,abrirDiario,itens:()=>f.fila.listar(CONTA)};
+ a.diario=abrirDiario(f.fila);
+ // Como a tela: a base da edição é o que está materializado (servidor + pendências). Uma gravação pode tocar vários registros.
+ a.alterar=async(...mudancas)=>{
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(servidor),depois=structuredClone(antes);
+  for(const [id,mudanca] of mudancas)Object.assign(depois.metas.find(m=>m.id===id),mudanca);
+  return a.diario.adicionar(antes,depois);
+ };
+ // Onda 3 (PEND-10 completo): a gravação de vários registros feita agora vira um
+ // pedido por registro. `alterarInteira` é o item de vários registros que o
+ // aparelho já guardava antes disso: entra pronto, sem se dividir.
+ a.alterarInteira=async(...mudancas)=>{
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(servidor),depois=structuredClone(antes);
+  for(const [id,mudanca] of mudancas)Object.assign(depois.metas.find(m=>m.id===id),mudanca);
+  return a.diario.adicionar(antes,depois,{},{edicoes:extrairIntencao(antes,depois)});
+ };
+ a.criar=async registro=>{
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(servidor),depois=structuredClone(antes);
+  depois.metas.push(structuredClone(registro));
+  return a.diario.adicionar(antes,depois);
+ };
+ a.tela=async()=>{await a.diario.atualizar();return a.diario.materializar(servidor).metas;};
+ return a;
+}
+// A cadeia do PEND-10 pela tela: A muda o status de M1 (o servidor decide); B, num
+// item de vários registros já guardado (alterarInteira), muda o nome de M1 e o de M2; C muda só a observação de M2.
+async function cadeiaMetas(a,statusDeA='invalido'){
+ const A=await a.alterar([M1,{status:statusDeA}]);
+ await a.diario.executar();
+ const B=await a.alterarInteira([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
+ assert.deepEqual([a.ler(B.id).dependencias,a.ler(C.id).dependencias],[[A.id],[B.id]],'B nasce atrás de A (M1) e C atrás de B (M2)');
+ return {A,B,C};
+}
+// A ordem dos registros materializados não importa aqui.
+const porId=lista=>[...lista].sort((x,y)=>x.id.localeCompare(y.id));
+const guardado=(depois,antes)=>{for(const campo of ['original','checksum','pedido','ordem','payload','preparado','criadoEm'])assert.deepEqual(depois[campo],antes[campo],campo);};
+
+test('(e) PEND-10 e 12: a raiz recusada é descartada pela saída nova; quem passou à frente não é refeito, quem esperava anda e o valor recusado não volta',async()=>{
+ const a=ambienteMetas();
+ try{
+  const {A,B,C}=await cadeiaMetas(a);
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).erro.rejeicaoConfirmada,!!a.ler(A.id).recibo],['bloqueado_validacao',true,false]);
+  // PEND-10: C não toca o registro recusado nem cruza campo com B em M2: passa à frente. B espera A.
+  await a.diario.executar();
+  assert.deepEqual([a.ler(C.id).estado,a.ler(C.id).ultrapassados,a.ler(B.id).estado,a.ler(B.id).payload??null],['confirmado',[B.id],'pendente_local',null]);
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id]);
+  assert.deepEqual(a.atual(M2),{id:M2,status:'ok',nome:'Bia',obs:'ligar'});
+  let itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(B.id),itens,a.relogio.agora)?.itemId,A.id);
+  assert.equal(atrasoProximaPassagem(itens,a.relogio.agora),null,'só resta quem espera a revisão da recusa: nenhuma passagem agendada');
+  // PEND-12: descarte da recusa sem a prévia aberta. O pedido chegou a sair do aparelho: só o null da consulta encerra.
+  const antesA=a.ler(A.id),antesB=a.ler(B.id),antesC=a.ler(C.id);
+  a.relogio.agora+=5000;
+  await a.diario.descartar(A.id);
+  const dA=a.ler(A.id);
+  assert.deepEqual([dA.estado,dA.decisao],['dispensado',{tipo:'manter_remoto',em:a.relogio.agora,saida:'descarte',prova:'consulta_pedido_ausente',estadoAnterior:'bloqueado_validacao'}]);
+  guardado(dA,antesA);assert.deepEqual(dA.erro,antesA.erro);
+  assert.deepEqual(a.chamadas.consultas,[A.id],'uma consulta, do pedido descartado');
+  assert.deepEqual([a.ler(B.id),a.ler(C.id)],[antesB,antesC],'o descarte da raiz não regrava quem esperava nem quem passou à frente');
+  // Na tela: o valor recusado saiu; a edição de B continua; a de C é a do servidor.
+  assert.deepEqual(porId(await a.tela()),[{id:M1,status:'ok',nome:'Ana Maria',obs:''},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]);
+  // Quem esperava pela raiz anda, com leitura nova: grava só os próprios campos, sobre o que C já gravou.
+  itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(B.id),itens,a.relogio.agora),null);
+  assert.ok(atrasoProximaPassagem(itens,a.relogio.agora)!==null,'a agenda marca passagem para B');
+  await a.diario.executar();
+  const b=a.ler(B.id);
+  assert.equal(b.estado,'confirmado');
+  assert.deepEqual(b.payload.map(op=>[op.key.id,op.expected,op.changes]).sort((x,y)=>x[0].localeCompare(y[0])),[
+   [M1,{id:M1,status:'ok',nome:'Ana',obs:''},{id:M1,status:'ok',nome:'Ana Maria',obs:''}],
+   [M2,{id:M2,status:'ok',nome:'Bia',obs:'ligar'},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]],'a base de B tinha o status recusado; o pedido não o leva');
+  assert.deepEqual(a.servidor.metas,[{id:M1,status:'ok',nome:'Ana Maria',obs:''},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]);
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id,B.id],'cada pedido saiu uma vez; o recusado não foi reenviado e C não foi refeita');
+  guardado(a.ler(C.id),antesC);assert.equal(b.checksum,antesB.checksum);assert.deepEqual(b.original,antesB.original);
+  itens=await a.itens();
+  assert.deepEqual(itens.map(i=>i.estado),['dispensado','confirmado','confirmado']);
+  assert.equal(atrasoProximaPassagem(itens,a.relogio.agora),null);
+  assert.deepEqual((await a.fila.exportar(CONTA)).intencoes.find(i=>i.id===A.id).original,antesA.original,'o original do pedido descartado continua exportável');
+ }finally{a.diario.fechar();}
+});
+
+test('(e) PEND-10 e 12: com o resultado de quem passou à frente desconhecido, ele não aceita descarte nem arquivamento; o ultrapassado espera por ele mesmo depois do descarte da raiz',async()=>{
+ const a=ambienteMetas();
+ try{
+  const {A,B,C}=await cadeiaMetas(a);
+  // C passa à frente, o servidor grava e a resposta se perde.
+  a.ganchos.respostaPerdida.add(C.id);
+  await a.diario.executar();
+  const c=a.ler(C.id);
+  assert.deepEqual([c.estado,c.ultrapassados,Array.isArray(c.payload),!!c.recibo],['resultado_desconhecido',[B.id],true,false]);
+  assert.deepEqual(a.atual(M2).obs,'ligar','o servidor gravou; o aparelho não sabe');
+  // PEND-12 negado: resultado desconhecido não tem descarte, e "Arquivar com cópia" só depois do prazo.
+  let copias=0;const baixarCopia=async()=>{copias++;return true;};
+  assert.deepEqual([provaParaDescartar(c,a.relogio.agora),provaParaArquivarComCopia(c,a.relogio.agora)],[null,null]);
+  await assert.rejects(a.diario.descartar(C.id),{code:'REVISAO_NECESSARIA'});
+  await assert.rejects(a.diario.arquivarComCopia(C.id,{baixarCopia}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual([a.ler(C.id),copias,a.chamadas.consultas],[c,0,[]],'nada mudou, nada foi baixado, nada foi consultado');
+  // A raiz é descartada pela saída nova. B deixa de esperar A, mas não grava M2 ao lado do pedido em curso de C.
+  await a.diario.descartar(A.id);
+  assert.equal(a.ler(A.id).estado,'dispensado');
+  let itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(B.id),itens,a.relogio.agora)?.itemId,C.id,'B espera o resultado de C');
+  await a.diario.executar();
+  assert.deepEqual([a.ler(B.id).estado,a.ler(B.id).enviadoEm??null,a.chamadas.envios],['pendente_local',null,[A.id,C.id]]);
+  // B, que nunca saiu do aparelho, continua com a saída própria (sem rede); aqui o usuário não a usa.
+  assert.equal(provaParaDescartar(a.ler(B.id),a.relogio.agora),'nunca_enviado');
+  // Passado o prazo, "Arquivar com cópia" de C baixa a cópia, consulta o pedido e é negado: o servidor tem o recibo.
+  a.relogio.agora+=DIAS_ARQUIVAR_COM_COPIA*DIA;
+  const antesC=a.ler(C.id);
+  assert.equal(provaParaArquivarComCopia(antesC,a.relogio.agora),'consulta_pedido');
+  await assert.rejects(a.diario.arquivarComCopia(C.id,{baixarCopia}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual([a.ler(C.id),copias,a.chamadas.consultas],[antesC,1,[A.id,C.id]],'o que o servidor gravou não é arquivado como "nada foi gravado"');
+  // A fila resolve sozinha: consulta o recibo de C (sem reenviar) e só então B sai, sobre o que C gravou.
+  await a.diario.executar();
+  assert.deepEqual([a.ler(C.id).estado,a.ler(B.id).estado],['confirmado','confirmado']);
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id,B.id],'C não foi reenviada; B saiu depois dela');
+  assert.deepEqual(a.servidor.metas,[{id:M1,status:'ok',nome:'Ana Maria',obs:''},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]);
+ }finally{a.diario.fechar();}
+});
+
+test('(e) PEND-10 e 12: raiz com resultado desconhecido — ninguém anda e ela não aceita descarte; descartado o elo do meio, o último segue sem trazer o valor descartado; depois do prazo, só o null da consulta arquiva a raiz',async()=>{
+ const a=ambienteMetas();
+ try{
+  // A sai do aparelho e fica sem resposta (o servidor não gravou); a consulta do pedido também não responde.
+  const A=await a.alterar([M1,{status:'novo'}]);
+  a.ganchos.semResposta.add(A.id);a.ganchos.semConsulta.add(A.id);
+  await a.diario.executar();
+  const B=await a.alterarInteira([M1,{nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]),C=await a.alterar([M2,{obs:'ligar'}]);
+  assert.equal(a.ler(A.id).estado,'resultado_desconhecido');
+  a.relogio.agora=a.ler(A.id).proximaTentativa+1;
+  await a.diario.executar();
+  // PEND-10: com a raiz em resultado desconhecido, C não passa à frente de B.
+  let itens=await a.itens();
+  assert.deepEqual([a.ler(A.id).estado,a.ler(B.id).estado,a.ler(C.id).estado,a.ler(C.id).ultrapassados],['resultado_desconhecido','pendente_local','pendente_local',undefined]);
+  assert.deepEqual([motivoEspera(a.ler(B.id),itens,a.relogio.agora)?.itemId,motivoEspera(a.ler(C.id),itens,a.relogio.agora)?.causaRaiz.itemId],[A.id,A.id]);
+  assert.deepEqual(a.chamadas.envios,[A.id],'sem a resposta da consulta, o pedido não é reenviado');
+  // PEND-12 negado para a raiz: nem descarte, nem arquivamento antes do prazo.
+  let copias=0;const baixarCopia=async()=>{copias++;return true;};
+  const antesA=a.ler(A.id);
+  await assert.rejects(a.diario.descartar(A.id),{code:'REVISAO_NECESSARIA'});
+  await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia}),{code:'REVISAO_NECESSARIA'});
+  assert.deepEqual([a.ler(A.id),copias],[antesA,0]);
+  // O usuário descarta B (nunca saiu do aparelho: sem rede). C só estava ligada à raiz por B.
+  const consultas=a.chamadas.consultas.length,leituras=a.chamadas.leituras;
+  await a.diario.descartar(B.id);
+  assert.deepEqual([a.ler(B.id).estado,a.ler(B.id).decisao.prova,a.chamadas.consultas.length,a.chamadas.leituras],['dispensado','nunca_enviado',consultas,leituras]);
+  itens=await a.itens();
+  assert.equal(motivoEspera(a.ler(C.id),itens,a.relogio.agora),null,'C não divide nada com a raiz');
+  await a.diario.executar();
+  assert.equal(a.ler(C.id).estado,'confirmado');
+  assert.deepEqual(a.atual(M2),{id:M2,status:'ok',nome:'Bia',obs:'ligar'},'a base de C tinha o nome que B escreveu; o pedido não o leva');
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ok',nome:'Ana',obs:''});
+  // A raiz continua em resultado desconhecido. Passado o prazo, com a consulta ainda sem resposta, nada é arquivado.
+  a.relogio.agora+=DIAS_ARQUIVAR_COM_COPIA*DIA;
+  const parada=a.ler(A.id);
+  assert.equal(parada.estado,'resultado_desconhecido');
+  await assert.rejects(a.diario.arquivarComCopia(A.id,{baixarCopia}),{code:'RECIBO_INCONCLUSIVO'});
+  assert.deepEqual([a.ler(A.id),copias],[parada,1]);
+  // Quando a consulta responde null explícito, a raiz é arquivada com a cópia e nunca mais é enviada.
+  a.ganchos.semConsulta.clear();
+  await a.diario.arquivarComCopia(A.id,{baixarCopia});
+  const arquivada=a.ler(A.id);
+  assert.deepEqual([arquivada.estado,arquivada.decisao],['dispensado',{tipo:'manter_remoto',em:a.relogio.agora,saida:'arquivar_com_copia',prova:'consulta_pedido_ausente',estadoAnterior:'resultado_desconhecido',copiaBaixada:true,diasLimite:DIAS_ARQUIVAR_COM_COPIA}]);
+  guardado(arquivada,parada);
+  a.ganchos.semResposta.clear();
+  for(let n=0;n<3;n++){a.relogio.agora+=DIA;await a.diario.executar();}
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id]);
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ok',nome:'Ana',obs:''});
+  assert.equal(atrasoProximaPassagem(await a.itens(),a.relogio.agora),null);
+ }finally{a.diario.fechar();}
+});
+
+test('(f) PEND-11 e 12: o conflito antigo que veio de um descarte ganha uma única nova preparação ao abrir com o código novo, não uma por regra; se persistir, fica em revisão',async()=>{
+ // Como o cliente publicado (f0ef086) deixou: conflito achado na preparação, antes de qualquer envio, com a versão de regras anterior.
+ const conflitoDoClienteAnterior=i=>Object.assign(i,{estado:'bloqueado_conflito',fase:'preparacao',falhas:1,falhouEm:i.criadoEm+1,proximaTentativa:MAX,conflitoRegrasVersao:VERSAO_REGRAS_CONFIRMACAO-1,
+  erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}});
+ for(const persiste of [false,true]){
+  const a=ambienteMetas();
+  try{
+   const A=await a.alterar([M1,{status:'invalido'}]);
+   await a.diario.executar();
+   // A correção do usuário, feita em cima do valor recusado; depois a recusa foi descartada pela prévia.
+   const B=await a.alterar([M1,{status:'bom'}]);
+   await a.fila.aceitarRemoto(CONTA,A.id);
+   assert.equal(a.ler(A.id).decisao.tipo,'manter_remoto');
+   a.editar(B.id,conflitoDoClienteAnterior);
+   assert.equal(conflitoPreEnvio(a.ler(B.id)),true);
+   if(persiste)a.atual(M1).status='de outra pessoa';
+   const original=structuredClone(a.ler(B.id).original),leituras=a.chamadas.leituras;
+   // Abertura da fila pelo código novo: as duas regras valem para o mesmo item, e ele é rearmado uma vez só.
+   await a.fila.fechar();a.relogio.agora+=5000;
+   await a.itens();
+   let b=a.ler(B.id);
+   assert.deepEqual([b.estado,b.conflitoRegrasVersao,b.baseDescartadaReavaliada,b.proximaTentativa,b.payload??null],['pendente_local',VERSAO_REGRAS_CONFIRMACAO,true,a.relogio.agora,null],
+    'a preparação pedida pela versão das regras já lê a edição sobre a base do item descartado: o marcador do PEND-12 é gravado junto');
+   await a.diario.executar();
+   // Trinta dias de aberturas e passagens.
+   for(let dia=0;dia<30;dia++){a.relogio.agora+=DIA;await a.fila.fechar();await a.diario.executar();}
+   b=a.ler(B.id);
+   // Uma leitura para a única nova preparação; quando o pedido sai, mais a leitura de conferência depois do recibo.
+   assert.equal(a.chamadas.leituras,leituras+(persiste?1:2),persiste?'conflito real: preparado uma vez só em trinta dias':'conflito desfeito: preparado uma vez e conferido');
+   assert.deepEqual(b.original,original,'o original não é reescrito');
+   if(persiste){
+    assert.deepEqual([b.estado,b.erro.codigo,b.erro.fase,b.falhas,b.payload??null],['bloqueado_conflito','PT409','preparacao',2,null]);
+    assert.deepEqual([a.chamadas.envios,a.atual(M1).status],[[A.id],'de outra pessoa']);
+    assert.equal(atrasoProximaPassagem(await a.itens(),a.relogio.agora),null,'parado em revisão: nenhuma passagem agendada por ele');
+   }else{
+    assert.deepEqual([b.estado,a.chamadas.envios,a.atual(M1).status],['confirmado',[A.id,B.id],'bom']);
+    assert.deepEqual([b.payload[0].expected.status,b.payload[0].changes.status],['ok','bom'],'o pedido parte do valor do servidor, não do valor recusado');
+   }
+  }finally{a.diario.fechar();}
+ }
+});
+
+// (g) A fila fictícia de referência é a fila no formato que os aparelhos têm hoje
+// (commit f0ef086; rótulos e descrições em tests/fixtures/fila-ficticia-fase1.json).
+// O que muda nela ao abrir está em tests/fila-ficticia-fase1.test.js; aqui, o que as
+// frentes juntas fazem com ela depois de aberta.
+test('(g) fila fictícia no código integrado: a saída de cada item (PEND-12) e as pendências que ainda não têm saída pela fila',async()=>{
+ const f=await carregarFilaFicticia(),agora=f.relogio.agora;
+ const abertos=[];for(const conta of CONTAS)abertos.push(...await f.fila.listar(conta));
+ const aberta=f.fotografia(),saidas={},semSaida=[];
+ for(const i of abertos){
+  const rotulo=f.rotuloDe(i.id,i.conta);
+  const prova=async saida=>(await f.fila.provaSemGravacao(i.conta,i.id,{saida})).prova;
+  const par=[await prova('descarte'),await prova('arquivar_com_copia')];
+  assert.deepEqual(par,[provaParaDescartar(i,agora),provaParaArquivarComCopia(i,agora)],rotulo);
+  if(par[0]||par[1])saidas[rotulo]=par;else if(!terminal(i))semSaida.push(rotulo);
+  // Nenhuma saída para o que já foi gravado, para o que outra aba está processando e para o que já está encerrado.
+  if(i.recibo||i.leaseAte>agora||terminal(i))assert.deepEqual(par,[null,null],rotulo);
+ }
+ assert.deepEqual(f.fotografia(),aberta,'perguntar pela saída não grava nada');
+ const grupo=(par,rotulos)=>Object.fromEntries(rotulos.map(r=>[r,par]));
+ const ANTIGAS=['legado-rascunho','conflito-preparacao-meta','recusa-vinculo','corr-crm','dep-b','dep-c','dep-d','dep-evento'];
+ const EM_REVISAO=['legado-tentativa-recusada','conflito-envio-ficha','conflito-envio-meta','conflito-envio-nucleo','recusa-evento','recusa-permissao','recusa-indisponivel',
+   'recusa-nao-comprovada','recusa-nao-comprovada-consultada','versao-esgotada','repetida-500'];
+ // PEND-09: as recusas comprovadas que a abertura rearmou pelo reenvio por versão ficam com resultado
+ // desconhecido até a consulta do pedido da primeira passagem com rede, como recusa-crm (PEND-01).
+ const REENVIO_VERSAO=['recusa-varios','recusa-notificacao'];
+ const SEM_RESULTADO=['recusa-crm','tempo-limite',...REENVIO_VERSAO];
+ // Na fotografia nenhum item tem os DIAS_ARQUIVAR_COM_COPIA dias (15, decisão F1-B do dono): só há descarte.
+ assert.deepEqual(saidas,{
+  // Nunca saíram do aparelho: descarte sem rede.
+  // (dep-c é a que passou à frente pelo PEND-10; enquanto não for reservada, continua descartável.)
+  ...grupo(['nunca_enviado',null],[...ANTIGAS,'preparacao-sem-rede','pendente-ficha','pendente-meta-nova','pendente-remessa','pendente-config','meta-comentario','legado-rascunho-b']),
+  // Em revisão depois de sair do aparelho (recusa comprovada ou não, conflito no envio, tentativa do rascunho antigo): só com o null da consulta do pedido.
+  ...grupo(['consulta_pedido',null],EM_REVISAO),
+ });
+ // Passado o prazo, o arquivamento com cópia aparece: sem rede para quem nunca saiu, e só com o null da consulta para quem saiu.
+ // Resultado desconhecido não ganha descarte, só o arquivamento (recusa-crm chega aqui porque a abertura a rearmou: PEND-01).
+ const noPrazo=agora+DIAS_ARQUIVAR_COM_COPIA*DIA,arquivar=r=>provaParaArquivarComCopia(abertos.find(i=>f.rotuloDe(i.id,i.conta)===r),noPrazo);
+ for(const r of ANTIGAS)assert.equal(arquivar(r),'nunca_enviado',r);
+ for(const r of [...EM_REVISAO,...SEM_RESULTADO])assert.equal(arquivar(r),'consulta_pedido',r);
+ for(const r of SEM_RESULTADO)assert.equal(provaParaDescartar(abertos.find(i=>f.rotuloDe(i.id,i.conta)===r),noPrazo),null,r);
+ // Pendências que a fila ainda não deixa encerrar, por motivo (a tela da frente 9 precisa tratar cada um).
+ const motivo=r=>{const i=f.ler(r);return i.recibo?'gravado, aguardando leitura':i.leaseAte>agora?'em reserva':
+  levaArquivo(i)?'leva arquivo':'resultado desconhecido recente';};
+ const porMotivo={};for(const r of semSaida)(porMotivo[motivo(r)]||=[]).push(r);
+ for(const lista of Object.values(porMotivo))lista.sort();
+ assert.deepEqual(porMotivo,{
+  'gravado, aguardando leitura':['foto-v1','legado-tentativa-com-recibo','leitura-divergente','leitura-divergente-notificacao','recibo-lote-vazio'],
+  // PEND-12 (tela): o anexo de meta ainda não preparado guarda os bytes só neste aparelho; encerrado, a cópia
+  // de recuperação deixaria de reuni-los. Fica fora das saídas como os outros pedidos com arquivo.
+  'leva arquivo':['campo-parado-v7','campo-v3','comercial-v1','corr-anexo','foto-v2','meta-anexo','recusa-anexo'],
+  'resultado desconhecido recente':['desconhecido-rede','falha-429','pausa-versao','recusa-crm','recusa-notificacao','recusa-varios','reserva-abandonada','resposta-perdida','sessao-401','tempo-limite'],
+  'em reserva':['reserva-ativa'],
+ });
+ await f.fila.fechar();
+});
+
+test('(g) fila fictícia no código integrado: sete dias de passagens sem laço, sem reenvio e sem item sumir; descartada a raiz recusada, a cadeia anda na ordem',async()=>{
+ const f=await carregarFilaFicticia(),{fila,relogio}=f;
+ const R=item=>f.rotuloDe(item.id,item.conta),arquivo=f.dados.banco.intencoes;
+ const aberta=await fila.listar(CONTA),emLeitura=new Set(aberta.filter(i=>i.estado==='confirmado_aguardando_leitura').map(i=>i.id));
+ const semResultado=new Set(aberta.filter(i=>i.estado==='resultado_desconhecido'&&Array.isArray(i.payload)).map(R)),bloqueados=aberta.filter(i=>i.estado.startsWith('bloqueado'));
+ // Servidor fictício: responde a consulta do pedido como o servidor que gerou a fila, aceita o que chegar e
+ // nunca confere a leitura de quem já estava "gravado; conferindo".
+ // PEND-09: as recusas comprovadas que a abertura rearmou (reenvio por versão) são recusadas de novo, pela mesma regra.
+ const reenvioVersao=new Map(aberta.filter(i=>i.reenvioVersao).map(i=>[R(i),arquivo.find(x=>x.conta===i.conta&&x.id===i.id).erro]));
+ assert.deepEqual([...reenvioVersao.keys()].sort(),['recusa-notificacao','recusa-varios']);
+ const recibos=new Map(Object.entries(f.dados.recibosNoServidor)),chamadas=[];
+ const opcoes={
+  preparar:async item=>{chamadas.push(['preparar',R(item)]);return {operacoes:[{table:'t',key:{id:item.id},changes:{v:1}}],antes:{},depois:{}};},
+  consultarRecibo:async item=>{chamadas.push(['consultar',R(item)]);return structuredClone(recibos.get(item.pedido)??null);},
+  enviar:async item=>{chamadas.push(['enviar',R(item)]);const e=reenvioVersao.get(R(item));if(e)throw erroCom('recusado de novo',{code:e.codigo,status:e.status});
+   const recibo={aliases:{}};recibos.set(item.pedido,recibo);return recibo;},
+  reler:async item=>{if(emLeitura.has(item.id))throw divergiu();}};
+ const de=tipo=>chamadas.filter(c=>c[0]===tipo).map(c=>c[1]);
+ const abertaEm=relogio.agora;
+ const semana=await simular({fila,relogio,opcoes,duracao:7*DIA});
+ // Sem laço: em sete dias a fila passou algumas dezenas de vezes (as conferências de leitura), não a cada 3 s (201.600).
+ assert.ok(semana.passagens<150,`${semana.passagens} passagens em sete dias`);
+ // Sem reenvio: cada pedido saiu no máximo uma vez, e o que tinha saído sem resultado conhecido foi consultado antes.
+ // (falha-429 recebeu resposta do servidor, que não gravou: volta ao envio sem consulta, como antes desta fase.)
+ const enviados=de('enviar');
+ assert.equal(new Set(enviados).size,enviados.length,'nenhum pedido enviado duas vezes');
+ assert.ok(semResultado.size>=6);
+ for(const r of enviados.filter(r=>semResultado.has(r))){
+  const n=chamadas.findIndex(c=>c[0]==='enviar'&&c[1]===r);
+  assert.ok(chamadas.slice(0,n).some(c=>c[0]==='consultar'&&c[1]===r),`${r}: consulta do pedido antes do reenvio`);
+ }
+ assert.ok(de('consultar').includes('resposta-perdida')&&!enviados.includes('resposta-perdida'),'o que o servidor já tinha gravado não é reenviado');
+ assert.deepEqual([...enviados].sort(),['comercial-v1','conflito-preparacao-meta','corr-crm','dep-c','dep-d','desconhecido-rede','falha-429','foto-v2','meta-anexo','meta-comentario','pausa-versao',
+  'pendente-config','pendente-ficha','pendente-meta-nova','pendente-remessa','preparacao-sem-rede','recusa-crm','recusa-notificacao','recusa-varios',
+  'reserva-abandonada','reserva-ativa','sessao-401','tempo-limite']);
+ // PEND-09: cada recusa rearmada saiu uma vez neste build, depois da consulta; recusada de novo, volta à revisão e
+ // não sai mais na semana (o mesmo build nunca reenvia). O marcador guarda o build e a contagem.
+ for(const r of reenvioVersao.keys())assert.deepEqual([f.ler(r).estado,f.ler(r).proximaTentativa,f.ler(r).reenvioVersao],['bloqueado_validacao',MAX,{versao:VERSAO_CLIENTE,reenvios:1,em:abertaEm}],r);
+ // Quem estava em revisão ao abrir continua exatamente como estava: nada preparado, consultado ou enviado por conta própria.
+ for(const b of bloqueados){
+  assert.deepEqual(f.ler(b.id),b,R(b));
+  assert.ok(!chamadas.some(c=>c[1]===R(b)),R(b));
+ }
+ // PEND-10 na cadeia recusa-varios <- dep-b <- dep-c <- dep-d: dep-c passa à frente de dep-b, dep-d vai atrás de dep-c, dep-b espera a raiz.
+ assert.ok(enviados.indexOf('dep-c')<enviados.indexOf('dep-d'));
+ assert.deepEqual([f.ler('dep-c').estado,f.ler('dep-c').ultrapassados,f.ler('dep-d').estado,f.ler('dep-d').ultrapassados],['confirmado',[f.id('dep-b')],'confirmado',undefined]);
+ let itens=await fila.listar(CONTA);
+ assert.deepEqual([f.ler('dep-b').estado,f.ler('dep-b').payload??null,motivoEspera(f.ler('dep-b'),itens,relogio.agora)?.itemId],['pendente_local',null,f.id('recusa-varios')]);
+ // Os outros dependentes de recusa (mesmo registro, anexo, identidade que a raiz criaria, rascunho antigo) continuam esperando.
+ assert.deepEqual(['corr-anexo','dep-evento','legado-rascunho'].map(r=>[f.ler(r).estado,f.rotuloDe(motivoEspera(f.ler(r),itens,relogio.agora)?.itemId)]),
+  [['pendente_local','recusa-anexo'],['pendente_local','recusa-evento'],['pendente_local','legado-tentativa-recusada']]);
+ // PEND-12: a raiz recusada é descartada pela saída nova (o servidor fictício responde null: nada foi gravado).
+ const raiz=f.ler('recusa-varios'),{prova,visto}=await fila.provaSemGravacao(CONTA,raiz.id,{saida:'descarte'});
+ assert.equal(prova,'consulta_pedido');
+ const ausencia=await f.consultarRecibo(raiz);
+ assert.equal(ausencia,null);
+ await fila.encerrarSemGravacao(CONTA,raiz.id,{saida:'descarte',ausencia,visto});
+ assert.deepEqual([f.ler('recusa-varios').estado,f.ler('recusa-varios').decisao.prova,f.ler('recusa-varios').original],['dispensado','consulta_pedido_ausente',raiz.original]);
+ const antes=chamadas.length;
+ await simular({fila,relogio,opcoes,duracao:HORA});
+ assert.deepEqual(chamadas.slice(antes).filter(c=>c[0]!=='consultar'),[['preparar','dep-b'],['enviar','dep-b']],'só dep-b anda, uma vez');
+ assert.equal(f.ler('dep-b').estado,'confirmado');
+ assert.ok(!chamadas.slice(antes).some(c=>c[0]==='enviar'&&c[1]==='recusa-varios'),'o pedido descartado nunca é reenviado');
+ assert.equal(de('enviar').filter(r=>r==='recusa-varios').length,1,'só o reenvio por versão, antes do descarte');
+ // Nada sumiu: os mesmos itens do arquivo, em todas as contas, e o que já estava encerrado continua igual.
+ const fim=f.fotografia().intencoes;
+ assert.deepEqual(fim.map(i=>i.conta+'|'+i.id),arquivo.map(i=>i.conta+'|'+i.id));
+ for(const [n,i] of fim.entries()){
+  assert.deepEqual([i.original,i.checksum,i.pedido,i.ordem],[arquivo[n].original,arquivo[n].checksum,arquivo[n].pedido,arquivo[n].ordem],i.id);
+  if(terminal(arquivo[n]))assert.deepEqual(i,arquivo[n],i.id);
+ }
+ await fila.fechar();
+});
+
+// (h) A mesma fila aberta por builds diferentes (VERSAO_CLIENTE). Servidor fictício que recusa sempre.
+test('(h) PEND-09 com PEND-01 e PEND-07: cada item sai no máximo uma vez por build, por um caminho só',async()=>{
+ const mem=criarIndexedDBMemoria(),relogio={agora:1_000_000},nome='fila-h-'+Math.random().toString(36).slice(2);
+ const ler=id=>mem.ler(nome,CONTA,id),editar=(id,fn)=>mem.editar(nome,CONTA,id,fn);
+ let fila=abrirFilaIntencoes({indexedDB:mem.indexedDB,nome,agora:()=>relogio.agora,aleatorio:()=>1,versaoCliente:'B0'});
+ const abrir=async build=>{await fila.fechar();fila=abrirFilaIntencoes({indexedDB:mem.indexedDB,nome,agora:()=>relogio.agora,aleatorio:()=>1,versaoCliente:build});await fila.listar(CONTA);};
+ const crm=await enfileirarMeta(fila,{metaId:uuid(81)}),versao=await enfileirarMeta(fila,{metaId:uuid(82)});
+ const enviado={estado:'bloqueado_validacao',fase:'envio',preparado:{antes:{},depois:{}},tentativas:1,tentativasTotais:1,falhas:1,enviadoEm:900_000,proximaTentativa:MAX};
+ // Ficha recusada pelo espelho do status do CRM (PEND-01) e pedido que esgotou a pausa por versão (PEND-07), ambos gravados pelo código de antes.
+ editar(crm.id,i=>Object.assign(i,enviado,{original:{...i.original,modulo:'processos'},payload:[{table:'integracao_moradores',key:{colecao:'processos',registro_id:uuid(81)},
+  expected:{dados:{requerente:{statusCRM:'Cliente novo'}}},changes:{dados:{requerente:{statusCRM:'Cliente Ativo'}}}}],
+  erro:{status:400,codigo:'23514',categoria:'validacao',regra:'integracao_crm_cards_status_check',rejeicaoConfirmada:true,fase:'envio'}}));
+ editar(versao.id,i=>Object.assign(i,enviado,{payload:[{table:'integracao_metas',key:{id:uuid(82)},changes:{titulo:'x'}}],
+  erro:{status:400,codigo:'42703',categoria:'validacao',rejeicaoConfirmada:true,fase:'envio',versaoCliente:'B0',versaoEsgotada:true}}));
+ const envios=[];
+ const opcoes={...sessao,preparar:semRede,reler:async()=>{},consultarRecibo:async()=>null,
+  enviar:async i=>{envios.push([i.id===crm.id?'crm':'versao',build]);throw i.id===crm.id?erroCom('Registro inválido',{code:'P0001',status:400}):erroCom('column does not exist',{code:'42703',status:400});}};
+ let build;
+ for(build of ['B1','B1','B2','B2','B3']){
+  await abrir(build);
+  for(let n=0;n<5;n++){try{if(!await processarIntencao(fila,opcoes))break;}catch{}}
+  relogio.agora+=4*DIA;
+ }
+ const porBuild=envios.reduce((m,[q,b])=>({...m,[q+'@'+b]:(m[q+'@'+b]||0)+1}),{});
+ // A ficha sai pelo PEND-01 no B1 (recusada por outra regra, o rearme dele fica gasto) e pelo PEND-09 no B2 e no B3.
+ // O pedido de versão só sai pelo PEND-07: no B1 a retomada e uma tentativa da pausa (que esgota os 3 dias e
+ // volta à revisão com o build), depois uma retomada por build. Nunca pelo PEND-09.
+ assert.deepEqual(porBuild,{'crm@B1':1,'crm@B2':1,'crm@B3':1,'versao@B1':2,'versao@B2':1,'versao@B3':1});
+ assert.deepEqual([ler(crm.id).statusCrmRegrasVersao,ler(crm.id).reenvioVersao.reenvios,ler(crm.id).reenvioVersao.versao],[VERSAO_REGRAS_STATUS_CRM,2,'B3']);
+ assert.equal(ler(versao.id).reenvioVersao,undefined,'o pedido de versão nunca é rearmado pelo PEND-09');
+ await fila.fechar();
+});
+
+// Fase 1, onda 2 integrada: itens (i) a (l) do cabeçalho. Passagens até nada mais sair.
+const executarAteParar=async(a,max=4)=>{for(let n=0;n<max;n++){const antes=a.chamadas.envios.length;await a.diario.executar();if(a.chamadas.envios.length===antes)break;}};
+const compostoDe=async(a,item)=>{const todos=await a.itens();let d=todos.find(i=>i.id===item.id);while(d?.substituidaPor)d=todos.find(i=>i.id===d.substituidaPor);return d;};
+
+test('(i) PEND-09 e 10: quem cita a identidade criada pela recusada continua esperando, passa a esperar o pedido composto e sai depois dele',async()=>{
+ const a=ambienteMetas(),M3=uuid(3);
+ try{
+  const A=await a.criar({id:M3,status:'invalido',nome:'Cris',obs:''});
+  await a.diario.executar();
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).erro.rejeicaoConfirmada,!!a.ler(A.id).recibo],['bloqueado_validacao',true,false]);
+  // X edita outro registro e cita a meta que A criaria: dependência direta da recusa, nunca liberada pelo PEND-10.
+  const X=await a.alterar([M2,{obs:'ver meta',metaId:M3}]);
+  assert.deepEqual(a.ler(X.id).dependencias,[A.id]);
+  await a.diario.executar();
+  assert.deepEqual([a.ler(X.id).estado,a.chamadas.envios],['pendente_local',[A.id]]);
+  assert.equal(motivoEspera(a.ler(X.id),await a.itens(),a.relogio.agora)?.itemId,A.id);
+  // A correção do registro criado é composta com a recusa (criação seguida de edição) e X passa a esperar o pedido novo.
+  const D=await a.alterar([M3,{status:'ok'}]);
+  await executarAteParar(a);
+  const N=await compostoDe(a,D);
+  assert.deepEqual([N.original.compoe,N.original.criadas,a.ler(A.id).substituidaPor,a.ler(D.id).substituidaPor],[[A.id,D.id],[M3],N.id,N.id]);
+  assert.ok(N.ordem>a.ler(X.id).ordem,'o pedido novo vai para o fim da fila');
+  assert.deepEqual(a.chamadas.consultas,[A.id],'uma consulta, do pedido recusado');
+  assert.deepEqual(a.chamadas.envios,[A.id,N.id,X.id],'o pedido novo sai antes de quem cita a identidade, mesmo estando atrás na fila; a recusada não volta');
+  assert.deepEqual([a.ler(N.id).estado,a.ler(X.id).estado],['confirmado','confirmado']);
+  assert.deepEqual(porId(a.servidor.metas),porId([{id:M1,status:'ok',nome:'Ana',obs:''},{id:M2,status:'ok',nome:'Bia',obs:'ver meta',metaId:M3},{id:M3,status:'ok',nome:'Cris',obs:''}]));
+ }finally{a.diario.fechar();}
+});
+
+test('(i) PEND-09 e 10: a gravação de vários registros atrás da recusa segura a composição; o liberado continua liberado e, descartada a recusa, tudo sai na ordem com a correção',async()=>{
+ const a=ambienteMetas();
+ try{
+  const {A,B,C}=await cadeiaMetas(a);
+  await a.diario.executar();
+  assert.deepEqual([a.ler(C.id).estado,a.ler(C.id).ultrapassados,a.ler(B.id).estado],['confirmado',[B.id],'pendente_local']);
+  // Correção do status de M1 feita na tela: B (M1 e M2) está entre ela e a recusa e não entra numa composição.
+  const D=await a.alterar([M1,{status:'ativo'}]);
+  const consultas=a.chamadas.consultas.length;
+  await a.diario.executar();
+  assert.deepEqual([a.ler(A.id).estado,a.ler(D.id).estado,a.ler(D.id).substituidaPor,a.chamadas.consultas.length],['bloqueado_validacao','pendente_local',undefined,consultas],'nem composição nem consulta');
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id]);
+  const itens=await a.itens();
+  assert.deepEqual([motivoEspera(a.ler(B.id),itens,a.relogio.agora)?.itemId,motivoEspera(a.ler(D.id),itens,a.relogio.agora)?.itemId],[A.id,A.id],'quem divide registro com a recusa espera por ela');
+  // Descartada a recusa (null da consulta), B e D saem na ordem, cada um uma vez, sobre a base do pedido descartado.
+  await a.diario.descartar(A.id);
+  await executarAteParar(a);
+  assert.deepEqual(a.chamadas.envios,[A.id,C.id,B.id,D.id]);
+  assert.deepEqual([B,C,D].map(i=>a.ler(i.id).estado),['confirmado','confirmado','confirmado']);
+  assert.deepEqual(a.servidor.metas,[{id:M1,status:'ativo',nome:'Ana Maria',obs:''},{id:M2,status:'ok',nome:'Bia Souza',obs:'ligar'}]);
+ }finally{a.diario.fechar();}
+});
+
+// Decisão da integração: o pedido composto (PEND-09) não leva `original.substitui`
+// (leva `compoe`) e nasce sem o marcador `conciliacaoAutomatica`. Não herda as
+// tentativas de junção da recusada: ele traz uma edição nova do usuário e só outra
+// edição do usuário produz outra composição, então não há laço. Com isso, o PT409
+// que ele receber no envio é juntado sozinho pelo PEND-11, como qualquer pedido.
+test('(j) PEND-09 e 11: o pedido composto que recebe PT409 no envio é juntado sozinho, sem perder a correção do usuário nem a mudança da outra pessoa',async()=>{
+ const a=ambienteMetas();
+ try{
+  const A=await a.alterar([M1,{status:'invalido'}]);
+  await a.diario.executar();
+  assert.equal(a.ler(A.id).estado,'bloqueado_validacao');
+  const D=await a.alterar([M1,{status:'ativo',obs:'corrigido'}]);
+  // Outra pessoa muda o nome de M1 no instante em que o pedido composto chega ao servidor.
+  let outra=0;
+  a.ganchos.aoEnviar=pedido=>{if(pedido!==A.id&&!outra++)a.atual(M1).nome='Ana Paula';};
+  await a.diario.executar();
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.original.substitui,N.erro.codigo],[[A.id,D.id],undefined,'PT409']);
+  assert.equal(N.estado,'substituido','a junção, no fim da mesma passagem, substituiu o pedido composto');
+  const N2=a.ler(N.substituidaPor);
+  assert.deepEqual([N2.original.substitui,N2.conciliacaoAutomatica.tentativas,N2.conciliacaoAutomatica.de],[N.id,1,N.id]);
+  await executarAteParar(a);
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ativo',nome:'Ana Paula',obs:'corrigido'},'a correção do usuário e a mudança da outra pessoa ficam as duas');
+  assert.deepEqual([a.ler(N2.id).estado,a.chamadas.envios,a.chamadas.consultas],['confirmado',[A.id,N.id,N2.id],[A.id,N.id]]);
+  assert.deepEqual(ativos(await a.itens()),[]);
+ }finally{a.diario.fechar();}
+});
+
+test('(j) PEND-09 e 11: a recusa PT409 que gastou as três junções, corrigida pela tela, vira pedido composto com contagem nova; mesmo campo nos dois lados continua em revisão',async()=>{
+ const a=ambienteMetas();
+ try{
+  // A recebe PT409 (outra pessoa mudou o nome) e a consulta do pedido fica sem resposta nas três tentativas de junção.
+  const A=await a.alterar([M1,{status:'pausada'}]);
+  a.ganchos.aoEnviar=pedido=>{if(pedido===A.id)a.atual(M1).nome='Ana Paula';};
+  a.ganchos.semConsulta.add(A.id);
+  await a.diario.executar();
+  for(const espera of [MIN,5*MIN]){a.relogio.agora+=espera;await a.diario.executar();}
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).erro.codigo,a.ler(A.id).conciliacaoAutomatica.tentativas],['bloqueado_conflito','PT409',3]);
+  a.ganchos.semConsulta.delete(A.id);a.ganchos.aoEnviar=null;
+  // O usuário corrige pela tela outro campo; a composição consulta A (null) e compõe.
+  const D=await a.alterar([M1,{obs:'revisado'}]);
+  let outra=0;
+  a.ganchos.aoEnviar=pedido=>{if(pedido!==A.id&&!outra++)a.atual(M1).nome='Ana Clara';};
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.original.substitui],[[A.id,D.id],undefined]);
+  assert.deepEqual([N.estado,a.ler(N.substituidaPor).estado,a.ler(N.substituidaPor).conciliacaoAutomatica.de],['substituido','confirmado',N.id]);
+  assert.deepEqual(a.atual(M1),{id:M1,status:'pausada',nome:'Ana Clara',obs:'revisado'});
+  // Mesmo campo mudado pelos dois lados: a junção não escolhe, o pedido composto fica em revisão.
+  const E=await a.alterar([M1,{status:'invalido'}]);
+  await a.diario.executar();
+  const F=await a.alterar([M1,{status:'encerrada'}]);
+  let terceira=0;
+  a.ganchos.aoEnviar=pedido=>{if(pedido!==E.id&&!terceira++)a.atual(M1).status='suspensa';};
+  await executarAteParar(a);
+  const P=a.ler(a.ler(F.id).substituidaPor);
+  assert.deepEqual([P.original.compoe,P.estado,P.erro.codigo,P.substituidaPor],[[E.id,F.id],'bloqueado_conflito','PT409',undefined]);
+  assert.equal(a.atual(M1).status,'suspensa','nada foi gravado por cima');
+  for(const espera of [MIN,5*MIN,HORA]){a.relogio.agora+=espera;await a.diario.executar();}
+  assert.deepEqual([a.ler(P.id).estado,a.ler(P.id).conciliacaoAutomatica.tentativas,a.chamadas.envios.filter(p=>p===P.id).length],['bloqueado_conflito',3,1],'três tentativas, nenhum reenvio, e para');
+ }finally{a.diario.fechar();}
+});
+
+// Abre a mesma fila guardada por outro build (VERSAO_CLIENTE do aparelho), como a
+// primeira abertura do aplicativo depois de uma publicação.
+async function trocarBuild(a,build){
+ a.diario.fechar();await new Promise(r=>setTimeout(r,0));
+ const fila=abrirFilaIntencoes({indexedDB:a.mem.indexedDB,nome:a.nome,agora:()=>a.relogio.agora,aleatorio:()=>1,versaoCliente:build});
+ a.fila=fila;a.itens=()=>fila.listar(CONTA);a.diario=a.abrirDiario(fila);await a.diario.atualizar();
+}
+
+test('(k) PEND-09, reenvio por build e composição: com a correção guardada atrás da recusa, o build novo compõe e não reenvia o valor recusado',async()=>{
+ const a=ambienteMetas();
+ try{
+  const A=await a.alterar([M1,{status:'invalido'}]);
+  await a.diario.executar();
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).reenvioVersao],['bloqueado_validacao',{versao:VERSAO_CLIENTE}]);
+  // A correção foi salva, mas nenhuma passagem com internet rodou antes da publicação seguinte.
+  const D=await a.alterar([M1,{status:'ativo'}]);
+  await trocarBuild(a,'build-novo-1');
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).reenvioVersao],['bloqueado_validacao',{versao:VERSAO_CLIENTE}],'a composição tem preferência: a abertura não rearma A');
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.estado,a.ler(A.id).estado],[[A.id,D.id],'confirmado','substituido']);
+  for(const build of ['build-novo-1','build-novo-2']){await trocarBuild(a,build);await executarAteParar(a);}
+  assert.deepEqual([a.chamadas.envios,a.chamadas.consultas],[[A.id,N.id],[A.id]],'o valor recusado saiu uma vez só; nenhum build o reenvia');
+  assert.equal(a.atual(M1).status,'ativo');
+ }finally{a.diario.fechar();}
+});
+
+test('(k) PEND-09, reenvio por build e composição: sem composição possível, um reenvio por build, com a consulta antes; reabrir no mesmo build não reenvia',async()=>{
+ const a=ambienteMetas();
+ try{
+  const A=await a.alterar([M1,{status:'invalido'}]);
+  await a.diario.executar();
+  // A correção é um item de vários registros já guardado no aparelho (não se divide): não compõe e espera a recusa.
+  const D=await a.alterarInteira([M1,{status:'ativo'}],[M2,{obs:'x'}]);
+  const envios=()=>a.chamadas.envios.filter(p=>p===A.id).length;
+  const porBuild=[];
+  for(const build of ['B1','B1','B2','B2','B3']){
+   await trocarBuild(a,build);
+   if(build==='B1'&&porBuild.length===0)assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).reenvioVersao.reenvios,a.ler(A.id).reenvioVersao.versao],['resultado_desconhecido',1,'B1']);
+   const antes=envios();
+   await executarAteParar(a);
+   porBuild.push([build,envios()-antes]);
+   assert.deepEqual([a.ler(A.id).estado,a.ler(D.id).estado],['bloqueado_validacao','pendente_local']);
+  }
+  assert.deepEqual(porBuild,[['B1',1],['B1',0],['B2',1],['B2',0],['B3',1]]);
+  assert.deepEqual([a.ler(A.id).reenvioVersao.reenvios,a.ler(A.id).reenvioVersao.versao,a.ler(A.id).pedido],[3,'B3',A.id],'mesmo pedido, contado no item');
+  // Antes de cada reenvio, uma consulta do pedido; a junção (PEND-11) e a composição nunca o tocam.
+  assert.deepEqual(a.chamadas.consultas,[A.id,A.id,A.id]);
+  assert.equal(a.ler(A.id).conciliacaoAutomatica,undefined);
+  assert.equal(a.chamadas.envios.filter(p=>p!==A.id).length,0,'D nunca sai enquanto A não for resolvida');
+ }finally{a.diario.fechar();}
+});
+
+test('(k) PEND-09, reenvio por build e versões de arquivo: a versão recusada que outra mais nova já substituiu não é rearmada no build novo; só a nova sai',async()=>{
+ const {createHash}=await import('node:crypto'),{arquivosDaIntencao,chaveCopiaCampo}=await import('../src/arquivos-intencoes.js');
+ const fid=CONTA+'|'+chaveCopiaCampo;
+ const meta=valor=>{const bytes=new TextEncoder().encode(valor);return {chave:chaveCopiaCampo,path:CONTA+'/'+createHash('sha256').update(bytes).digest('hex'),hash:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length};};
+ const E0=meta('base'),mem=criarIndexedDBMemoria(),relogio={agora:1_000_000},nome='fila-k-arquivo-'+Math.random().toString(36).slice(2);
+ const abrir=build=>abrirFilaIntencoes({indexedDB:mem.indexedDB,nome,agora:()=>relogio.agora,aleatorio:()=>1,versaoCliente:build});
+ const versao=(fila,n)=>fila.enfileirar({conta:CONTA,id:'versao-'+n,unidade:'arquivo:'+fid,recursos:['arquivo:'+fid],modulo:'arquivos',operacoes:[],preparar:true,base:{},
+  intencao:{edicoes:[],arquivos:{[fid]:{key:chaveCopiaCampo,value:'v'+n,version:'ver'+n,expected:E0}}}});
+ // Servidor com compare-and-set do ponteiro; recusa (400 P0001) a versão 1 enquanto `recusaV1`.
+ const s={dados:E0,envios:[],recusaV1:true,durante:null};
+ const opcoes=fila=>({conta:CONTA,dono:'worker',sessaoAtual:()=>true,travas:null,consultarRecibo:async()=>null,reler:async()=>{},
+  preparar:async item=>{const [id,a]=Object.entries(arquivosDaIntencao(item,await fila.listar(CONTA)))[0];
+   return {operacoes:[{table:'integracao_arquivos',key:{colecao:'arquivos',registro_id:id},expected:{dados:a.expected},changes:{dados:meta(a.value)}}],sent:{[id]:a}};},
+  enviar:async item=>{
+   s.envios.push(item.id);
+   if(s.durante){const d=s.durante;s.durante=null;await d();}
+   if(item.id==='versao-1'&&s.recusaV1)throw erroCom('Arquivo recusado pela regra do banco',{code:'P0001',status:400});
+   const op=item.payload[0];if(JSON.stringify(op.expected?.dados??null)!==JSON.stringify(s.dados))throw erroCom('conflito',{code:'PT409',status:409});
+   s.dados=op.changes.dados;return {aliases:{}};
+  }});
+ // Build B0: v1 sai; durante o envio o usuário salva v2; v1 é recusada e o aplicativo fecha antes da reserva seguinte.
+ const f0=abrir('B0');
+ await versao(f0,1);s.durante=()=>versao(f0,2);
+ await processarIntencao(f0,opcoes(f0)).catch(()=>{});
+ assert.deepEqual([mem.ler(nome,CONTA,'versao-1').estado,mem.ler(nome,CONTA,'versao-2').estado],['bloqueado_validacao','pendente_local']);
+ await f0.fechar();s.envios.length=0;s.recusaV1=false;
+ // Build B1 (com o servidor corrigido): a abertura supera v1 antes de qualquer rearme.
+ const f1=abrir('B1');await f1.listar(CONTA);
+ assert.deepEqual([mem.ler(nome,CONTA,'versao-1').estado,mem.ler(nome,CONTA,'versao-1').decisao?.tipo,mem.ler(nome,CONTA,'versao-1').reenvioVersao?.reenvios??0],['substituido','versao_de_arquivo_superada',0]);
+ for(let n=0;n<6;n++){let r;try{r=await processarIntencao(f1,opcoes(f1));}catch{r=true;}if(!r)break;}
+ assert.deepEqual([s.envios,s.dados,mem.ler(nome,CONTA,'versao-2').estado],[['versao-2'],meta('v2'),'confirmado'],'os bytes substituídos (v1) nunca voltam ao servidor');
+ await f1.fechar();
+});
+
+test('(l) PEND-12 e 09: descartado o pedido composto que o servidor recusou de novo, a edição seguinte parte do servidor e sai sozinha; os originais continuam exportáveis',async()=>{
+ const a=ambienteMetas();
+ try{
+  const A=await a.alterar([M1,{status:'invalido'}]);
+  await a.diario.executar();
+  // A correção também é recusada: o pedido composto volta à revisão, uma pendência só.
+  const D=await a.alterar([M1,{status:'invalido-2',obs:'tentei'}]);
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.estado,N.original.compoe,ativos(await a.itens()).map(i=>i.id)],['bloqueado_validacao',[A.id,D.id],[N.id]]);
+  assert.match(textoDescartarRecusa(N),/junta 2 gravações deste registro.*todas serão descartadas/,'a confirmação diz que descarta as duas');
+  await a.diario.descartar(N.id);
+  assert.deepEqual([a.ler(N.id).estado,a.ler(N.id).decisao.prova,a.ler(A.id).estado,a.ler(D.id).estado],['dispensado','consulta_pedido_ausente','substituido','substituido']);
+  assert.deepEqual((await a.tela()).find(m=>m.id===M1),{id:M1,status:'ok',nome:'Ana',obs:''},'nenhum dos valores descartados volta à tela');
+  const E=await a.alterar([M1,{status:'ativo'}]);
+  await executarAteParar(a);
+  assert.deepEqual([a.ler(E.id).estado,a.ler(E.id).substituidaPor,a.atual(M1)],['confirmado',undefined,{id:M1,status:'ativo',nome:'Ana',obs:''}]);
+  assert.deepEqual([a.chamadas.envios,a.chamadas.consultas],[[A.id,N.id,E.id],[A.id,N.id]],'nada recusado foi reenviado');
+  const exportados=(await a.diario.exportar()).intencoes;
+  for(const item of [A,D,N])assert.deepEqual(exportados.find(i=>i.id===item.id).original,a.ler(item.id).original);
+ }finally{a.diario.fechar();}
+});
+
+test('(l) PEND-12 e 09: descartada a recusa com uma edição guardada atrás, a nova edição não compõe (não há recusa no caminho) e as duas saem na ordem, sem conflito',async()=>{
+ const a=ambienteMetas();
+ try{
+  const A=await a.alterar([M1,{status:'invalido'}]);
+  await a.diario.executar();
+  const B=await a.alterar([M1,{nome:'Ana B'}]);
+  await a.diario.descartar(A.id);
+  const C=await a.alterar([M1,{status:'ativo'}]);
+  await executarAteParar(a);
+  assert.deepEqual([B,C].map(i=>[a.ler(i.id).estado,a.ler(i.id).substituidaPor]),[['confirmado',undefined],['confirmado',undefined]]);
+  assert.deepEqual([a.chamadas.envios,a.atual(M1)],[[A.id,B.id,C.id],{id:M1,status:'ativo',nome:'Ana B',obs:''}],'a base de B tinha o valor descartado; nenhum conflito');
+ }finally{a.diario.fechar();}
+});
+
+// ───────────────────────── Fase 1, onda 3 ─────────────────────────
+test('(m) PEND-10 completo e PEND-09: a gravação de vários registros feita agora vira um pedido por registro; a recusa de M1 não segura M2 e a correção pela tela compõe com a parte recusada',async()=>{
+ const a=ambienteMetas();
+ try{
+  const B=await a.alterar([M1,{status:'invalido',nome:'Ana Maria'}],[M2,{nome:'Bia Souza'}]);
+  const itens=await a.itens(),parte=id=>itens.find(i=>i.original.unidade===JSON.stringify(['metas',id]));
+  const [p1,p2]=[parte(M1),parte(M2)];
+  assert.equal(itens.length,2,'um pedido por registro');
+  assert.equal(B.id,p1.id,'a gravação responde pelo pedido do primeiro registro');
+  assert.deepEqual([p1.original.divisao,p2.original.divisao],[{gravacao:p1.id,parte:1,partes:2},{gravacao:p1.id,parte:2,partes:2}]);
+  assert.deepEqual([p1.dependencias,p2.dependencias],[[],[]],'registros diferentes não esperam um pelo outro');
+  await a.diario.executar();
+  assert.deepEqual([a.ler(p1.id).estado,a.ler(p1.id).erro.rejeicaoConfirmada,a.ler(p2.id).estado],['bloqueado_validacao',true,'confirmado']);
+  assert.deepEqual(a.atual(M2),{id:M2,status:'ok',nome:'Bia Souza',obs:''},'M2 gravou mesmo com M1 recusada');
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ok',nome:'Ana',obs:''},'nada de M1 gravou');
+  // "Corrigir e reenviar": a correção de M1 compõe com a parte recusada, que é de um registro só.
+  const D=await a.alterar([M1,{status:'ativo'}]);
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.estado,a.ler(p1.id).estado],[[p1.id,D.id],'confirmado','substituido']);
+  assert.deepEqual(a.atual(M1),{id:M1,status:'ativo',nome:'Ana Maria',obs:''},'o nome da gravação original vai junto com a correção');
+  assert.deepEqual([a.chamadas.envios,a.chamadas.consultas],[[p1.id,p2.id,N.id],[p1.id]],'cada pedido sai uma vez; a parte recusada só é arquivada depois do null da consulta');
+ }finally{a.diario.fechar();}
+});
+
+// ───────────────────── Fase 1, onda 3 integrada (frentes 8 e 9) ─────────────────────
+// Itens (n) a (p) do cabeçalho. Servidor fictício com várias tabelas (como em
+// pend10-um-pedido-por-registro.test.js): recusa o status "invalido" com a regra do
+// banco (23514), responde "coluna ausente" (42703, pausa por versão) para os registros
+// em `ganchos.versaoAntiga` e guarda o recibo por pedido. `salvar` é a tela (mutate):
+// base materializada, linha de auditoria nova, devolve a linha e o item da gravação.
+const AV=uuid(6),AV2=uuid(9),P1=uuid(11),NUC=uuid(12),REM=uuid(13);
+function ambienteGeral(inicial={}){
+ const f=novaFila(),servidor={metas:[],notificacoes:[],processos:[],nucleos:[],auditoria:[],...structuredClone(inicial)};
+ const chamadas={envios:[],consultas:[],leituras:0},recibos=new Map(),ganchos={versaoAntiga:new Set()};
+ const linhas=(db,c)=>Array.isArray(db?.[c])?db[c]:[];
+ const abrirDiario=fila=>criarDiarioCompartilhado({conta:CONTA,fila,ativo:()=>true,atualizou:()=>{},concluirArquivos:async()=>{},
+  carregar:async()=>{chamadas.leituras++;return {db:structuredClone(servidor),bindings:[],base:{}};},
+  preparar:async(state,depois)=>({sent:{},identicos:{},operacoes:Object.keys(servidor).flatMap(c=>[
+   ...linhas(depois,c).filter(r=>JSON.stringify(linhas(state.db,c).find(x=>x.id===r.id))!==JSON.stringify(r)).map(r=>({table:c,key:{id:r.id},changes:r})),
+   ...linhas(state.db,c).filter(x=>!linhas(depois,c).some(r=>r.id===x.id)).map(x=>({table:c,key:{id:x.id},remove:true}))])}),
+  enviar:async(payload,pedido)=>{
+   chamadas.envios.push(pedido);
+   if(payload.some(op=>ganchos.versaoAntiga.has(op.key.id)))throw erroCom('column "prioridade" does not exist',{status:400,code:'42703'});
+   if(payload.some(op=>String(op.changes?.status).startsWith('invalido')))throw erroCom(`new row violates check constraint "${ganchos.restricao||'status_check'}"`,{status:400,code:'23514'});
+   for(const op of payload){servidor[op.table]=linhas(servidor,op.table).filter(r=>r.id!==op.key.id);if(!op.remove)servidor[op.table].push(structuredClone(op.changes));}
+   const recibo={aliases:{}};recibos.set(pedido,recibo);return recibo;
+  },
+  consultarRecibo:async item=>{chamadas.consultas.push(item.pedido);return recibos.get(item.pedido)??null;},
+  confirmar:async()=>{}});
+ const a={...f,servidor,chamadas,ganchos,abrirDiario,itens:()=>f.fila.listar(CONTA)};
+ a.diario=abrirDiario(f.fila);
+ let n=0;
+ a.salvar=async mudar=>{
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(servidor),depois=structuredClone(antes),auditoria='aud-'+(++n);
+  mudar(depois);depois.auditoria=[{id:auditoria,acao:'Ação'},...linhas(depois,'auditoria')];
+  return {auditoria,item:await a.diario.adicionar(antes,depois)};
+ };
+ a.atual=(c,id)=>linhas(servidor,c).find(r=>r.id===id);
+ return a;
+}
+const registroDe=(db,c,id)=>db[c].find(r=>r.id===id);
+const parteDe=(itens,c,id)=>itens.find(i=>i.original.intencao.edicoes.some(x=>x.colecao===c&&x.id===id));
+const metasIniciais=()=>[{id:M1,status:'ok',nome:'Ana'},{id:M2,status:'ok',nome:'Bia'}];
+// A tela real (PendenciasSincronizacao.jsx), renderizada no servidor como em pend12-tela.test.js.
+async function renderizadorTela(){
+ const {build}=await import('esbuild'),{mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const {createRequire}=await import('node:module'),{fileURLToPath}=await import('node:url');
+ const dir=await mkdtemp(join(tmpdir(),'integracao-onda3-tela-')),arquivo=join(dir,'ui.cjs');
+ await build({stdin:{contents:`import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';
+   import Pendencias from './src/PendenciasSincronizacao.jsx';
+   export const render=(sync,agora,abrirRegistro)=>renderToStaticMarkup(<Pendencias sync={sync} agora={agora} abrirRegistro={abrirRegistro}/>);`,
+   resolveDir:fileURLToPath(new URL('../',import.meta.url)),sourcefile:'ui.jsx',loader:'jsx'},jsx:'automatic',bundle:true,platform:'node',format:'cjs',outfile:arquivo,logLevel:'silent'});
+ return {render:createRequire(import.meta.url)(arquivo).render,limpar:()=>rm(dir,{recursive:true,force:true})};
+}
+const nadaFaz=async()=>true;
+const syncTela=(pendencias,todas)=>({pendencias,todasIntencoes:()=>todas,abrirPendencia:nadaFaz,flush:nadaFaz,descartarPendencia:nadaFaz,arquivarPendencia:nadaFaz,dispensarAvisoLegado:nadaFaz,descartarEmLote:async()=>({descartadas:[],mantidas:[]}),reopen:nadaFaz,fecharPrevia:()=>{}});
+const grupoDeAcoes=(html,titulo)=>html.match(new RegExp(`role="group" aria-label="Ações: ${titulo}[^"]*">(.*?)</div>`))?.[1]||'';
+// (o) Recarga automática com edição aberta: o verificador real de versão, com uma
+// versão publicada nova, nunca recarrega; a fila só libera o ponto seguro quando
+// tudo está encerrado. Chamado em cada passo dos itens (n) e (p) e no item (o).
+const PUBLICADA=identificadorBuild({VERCEL_GIT_COMMIT_SHA:'0123456789abcdef'},new Date('2026-12-01T10:00:00Z'));
+async function semRecargaComEdicao(itens,rotulo=''){
+ const memoria=new Map();let recargas=0;
+ const verificador=criarVerificadorAtualizacao({versaoLocal:VERSAO_CLIENTE,lerVersao:async()=>PUBLICADA,pendencias:()=>ativos(itens).length,editando:()=>true,
+  recarregar:async()=>{recargas++;return true;},memoria:{getItem:k=>memoria.get(k)??null,setItem:(k,v)=>memoria.set(k,v),removeItem:k=>memoria.delete(k)},
+  online:()=>true,visivel:()=>true,onAviso:()=>{}});
+ const passos=[await verificador.passo(),await verificador.passo()];
+ assert.deepEqual([passos,recargas],[['nada','avisar'],0],rotulo+': com edição aberta só avisa');
+ assert.equal(decidirAtualizacao({versaoLocal:VERSAO_CLIENTE,versaoPublicada:PUBLICADA,pendencias:ativos(itens).length,editando:true}),'avisar',rotulo);
+ assert.equal(filaPermiteAtualizar(itens,false),ativos(itens).length===0,rotulo+': ponto seguro só com a fila encerrada');
+}
+
+test('(n) PEND-10 completo, 12 e 09: o aviso separado espera o cadastro recusado, aparece na tela sob ele sem "Enviar agora" e sai uma vez, depois do pedido composto da correção',async()=>{
+ const a=ambienteGeral({metas:metasIniciais()}),{render,limpar}=await renderizadorTela();
+ try{
+  await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';registroDe(db,'metas',M2).nome='Bia 2';db.notificacoes.push({id:AV,texto:'Metas alteradas'});});
+  const iniciais=await a.itens(),[pM,pN,pAv]=[parteDe(iniciais,'metas',M1),parteDe(iniciais,'metas',M2),parteDe(iniciais,'notificacoes',AV)];
+  assert.equal(iniciais.length,3,'um pedido por cadastro e o aviso à parte');
+  await semRecargaComEdicao(iniciais,'gravação dividida');
+  await a.diario.executar();
+  assert.deepEqual([pM,pN,pAv].map(i=>a.ler(i.id).estado),['bloqueado_validacao','confirmado','pendente_local']);
+  assert.equal(a.atual('metas',M2).nome,'Bia 2','a recusa de M1 não segurou M2');
+  let itens=await a.itens();
+  await semRecargaComEdicao(itens,'recusa com aviso esperando');
+  // Tela (frente 9) sobre a fila dividida (frente 8): o aviso é listado como dependente
+  // do cadastro recusado; pode ser descartado, mas não "enviado agora".
+  const pendentes=ativos(itens),aviso=a.ler(pAv.id);
+  assert.equal(motivoEspera(aviso,itens,a.relogio.agora)?.itemId,pM.id);
+  assert.deepEqual(acoesPendencia(aviso,{itens,agora:a.relogio.agora,raiz:a.ler(pM.id)}).map(x=>x.tipo),['descartar','baixar']);
+  const html=render(syncTela(pendentes,itens),a.relogio.agora,()=>{});
+  const doAviso=grupoDeAcoes(html,'notificacoes'),daRecusa=grupoDeAcoes(html,'metas “Ana”');
+  assert.match(doAviso,/>Descartar esta alteração</);assert.match(doAviso,/>Baixar cópia</);
+  assert.doesNotMatch(doAviso,/Enviar agora|Revisar/,'o aviso depende de fato do cadastro');
+  assert.match(daRecusa,/>Corrigir e reenviar</,'a parte recusada é de um registro só: corrige pela tela');
+  assert.match(html,/aguardando metas “Ana”/);
+  // "Corrigir e reenviar": a correção compõe com a parte recusada; o aviso passa a esperar o pedido novo e sai depois dele.
+  const {item:D}=await a.salvar(db=>{registroDe(db,'metas',M1).status='ativo';});
+  await semRecargaComEdicao(await a.itens(),'correção guardada');
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.estado,a.ler(pM.id).estado,a.ler(pAv.id).estado],[[pM.id,D.id],'confirmado','substituido','confirmado']);
+  assert.deepEqual(a.chamadas.envios,[pM.id,pN.id,N.id,pAv.id],'cada pedido uma vez; o aviso depois do cadastro gravado');
+  assert.deepEqual(a.chamadas.consultas,[pM.id],'a parte recusada só é arquivada depois do null da consulta');
+  assert.deepEqual([a.atual('metas',M1).status,a.servidor.notificacoes.map(x=>x.id)],['ativo',[AV]]);
+  itens=await a.itens();
+  assert.deepEqual(ativos(itens),[]);
+  await semRecargaComEdicao(itens,'fila encerrada');
+ }finally{a.diario.fechar();await limpar();}
+});
+
+test('(n) PEND-10 completo, 12 e 09: a correção que desfaz a parte recusada encerra a composição sem envio, o aviso dela junto, e o formulário ouve "nada a enviar"',async()=>{
+ const a=ambienteGeral({metas:metasIniciais()});
+ try{
+  const g1=await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';db.notificacoes.push({id:AV,texto:'Meta alterada'});});
+  const iniciais=await a.itens(),[pM,pAv]=[parteDe(iniciais,'metas',M1),parteDe(iniciais,'notificacoes',AV)];
+  assert.deepEqual([pAv.original.divisao.origens,pAv.dependencias],[[pM.id],[pM.id]]);
+  await a.diario.executar();
+  assert.deepEqual([a.ler(pM.id).estado,a.ler(pAv.id).estado],['bloqueado_validacao','pendente_local']);
+  // O formulário volta o status ao que o servidor tem: nada muda contra a base da recusa.
+  const confirmacoes=criarConfirmacoesMutacoes({timeout:45000,setTimer:()=>1,clearTimer:()=>{}});
+  const antes=a.diario.materializar(a.servidor);
+  const g2=await a.salvar(db=>{registroDe(db,'metas',M1).status='ok';});
+  const espera=confirmacoes.aguardar(g2.auditoria,antes,a.diario.materializar(a.servidor));
+  await executarAteParar(a);
+  const itens=await a.itens(),D=a.ler(g2.item.id);
+  assert.deepEqual([D.estado,D.decisao.tipo,a.ler(pM.id).estado,a.ler(pM.id).substituidaPor],['dispensado','composicao_sem_mudanca','substituido',D.id]);
+  // Frente 8: o aviso cuja origem foi encerrada sem gravar é encerrado sem envio, com o original guardado.
+  const fechado=a.ler(pAv.id);
+  assert.deepEqual([fechado.estado,fechado.decisao.tipo,fechado.decisao.origem,fechado.decisao.estadoAnterior],['dispensado','aviso_sem_cadastro_gravado',D.id,'pendente_local']);
+  assert.deepEqual(fechado.original,pAv.original);
+  // Frente 9: as duas gravações do formulário (a recusada e a que a desfez) terminam sem envio.
+  assert.deepEqual(auditoriasSemEnvio(itens).sort(),[g1.auditoria,g2.auditoria].sort());
+  assert.deepEqual(auditoriasSemEnvio(itens).filter(id=>confirmacoes.concluirSemEnvio(id)),[g2.auditoria]);
+  assert.deepEqual(await espera,{confirmado:true,semAlteracoes:true,semEnvio:true,id:g2.auditoria});
+  assert.deepEqual([a.chamadas.envios,a.servidor.notificacoes],[[pM.id],[]],'só a primeira tentativa saiu; o aviso nunca');
+  assert.deepEqual(ativos(itens),[]);
+  await semRecargaComEdicao(itens,'composição sem mudança');
+  const exportados=(await a.diario.exportar()).intencoes;
+  for(const i of [pM,pAv])assert.deepEqual(exportados.find(x=>x.id===i.id).original,a.ler(i.id).original,'o original continua exportável');
+ }finally{a.diario.fechar();}
+});
+
+test('(n) PEND-10 completo, 12 e 09: a correção que desfaz só uma parte da gravação dividida não diz "nada a enviar" enquanto a outra parte grava',async()=>{
+ const a=ambienteGeral({metas:metasIniciais()});
+ try{
+  await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';});
+  await a.diario.executar();
+  // O formulário volta M1 ao valor do servidor e, na mesma gravação, muda o nome de M2.
+  const confirmacoes=criarConfirmacoesMutacoes({timeout:45000,setTimer:()=>1,clearTimer:()=>{}});
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(a.servidor);
+  const g=await a.salvar(db=>{registroDe(db,'metas',M1).status='ok';registroDe(db,'metas',M2).nome='Bia Souza';});
+  confirmacoes.aguardar(g.auditoria,antes,a.diario.materializar(a.servidor));
+  await executarAteParar(a);
+  const itens=await a.itens(),[pM1,pM2]=[g.item,parteDe(itens.filter(i=>i.original.divisao?.gravacao===g.item.original.divisao.gravacao),'metas',M2)];
+  assert.deepEqual([a.ler(pM1.id).decisao.tipo,a.ler(pM2.id).estado,a.atual('metas',M2).nome],['composicao_sem_mudanca','confirmado','Bia Souza']);
+  // A outra parte da mesma gravação foi gravada: o formulário não ouve que nada foi enviado.
+  assert.ok(!auditoriasSemEnvio(itens).includes(g.auditoria));
+  // Com a outra parte encerrada sem gravar (descartada), aí sim a gravação inteira não enviou nada.
+  const semGravar=itens.map(i=>i.id===pM2.id?{...i,estado:'dispensado',recibo:undefined,decisao:{tipo:'manter_remoto'}}:i);
+  assert.ok(auditoriasSemEnvio(semGravar).includes(g.auditoria));
+ }finally{a.diario.fechar();}
+});
+
+test('(n) PEND-10 completo e 12: grupo atômico (ficha e núcleo) recusado não grava nada; recusas iguais das partes descartadas em lote encerram o aviso, e a edição seguinte sai sobre o servidor',async()=>{
+ const a=ambienteGeral({metas:metasIniciais(),processos:[{id:P1,nucleoId:'',status:'ok'}],nucleos:[{id:NUC,remessaId:null}]});
+ try{
+  // G4: a ficha que põe o núcleo na remessa do cliente vai num pedido só; o aviso, à parte.
+  await a.salvar(db=>{const p=registroDe(db,'processos',P1);p.nucleoId=NUC;p.status='invalido';registroDe(db,'nucleos',NUC).remessaId=REM;db.notificacoes.push({id:AV2,texto:'Ficha na remessa'});});
+  let itens=await a.itens();
+  const grupo=parteDe(itens,'processos',P1),avisoGrupo=parteDe(itens,'notificacoes',AV2);
+  assert.equal(grupo.id,parteDe(itens,'nucleos',NUC).id,'ficha e núcleo no mesmo pedido');
+  assert.deepEqual([itens.length,avisoGrupo.original.divisao.origens],[2,[grupo.id]]);
+  // Lista com duas metas recusadas pela mesma regra (restrição conhecida) e um aviso.
+  a.ganchos.restricao='processos_kanban_prioridade_check';
+  await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';registroDe(db,'metas',M2).status='invalido-2';db.notificacoes.push({id:AV,texto:'Metas'});});
+  itens=await a.itens();
+  const [pM1,pM2,pAv]=[parteDe(itens,'metas',M1),parteDe(itens,'metas',M2),parteDe(itens,'notificacoes',AV)];
+  await executarAteParar(a);
+  assert.deepEqual([grupo,pM1,pM2,avisoGrupo,pAv].map(i=>a.ler(i.id).estado),['bloqueado_validacao','bloqueado_validacao','bloqueado_validacao','pendente_local','pendente_local']);
+  assert.deepEqual([a.atual('nucleos',NUC).remessaId,a.atual('processos',P1).nucleoId],[null,''],'nada do grupo gravou');
+  itens=await a.itens();
+  await semRecargaComEdicao(itens,'recusas das partes');
+  // Tela: o grupo atômico não é de um registro só, então não há "Corrigir e reenviar"; as duas metas formam um lote.
+  assert.equal(correcaoPelaTela(a.ler(grupo.id),a.relogio.agora),null);
+  const lotes=gruposRecusasIguais(ativos(itens),{agora:a.relogio.agora,itens});
+  assert.deepEqual(lotes.map(g=>[g.modulo,g.codigo,[...g.ids].sort()]),[['metas','23514',[pM1.id,pM2.id].sort()]]);
+  // descartarEmLote do hook (saidas-lista-pendencias.js): a cópia antes, depois cada descarte com a sua prova.
+  const copias=[];
+  const r=await criarSaidasLista({diario:()=>a.diario,baixarCopia:async()=>{copias.push(ativos(await a.itens()).length);return true;}}).descartarEmLote(lotes[0].ids);
+  assert.deepEqual([copias,r.descartadas.sort(),r.mantidas],[[ativos(itens).length],[pM1.id,pM2.id].sort(),[]],'uma cópia, antes de qualquer descarte');
+  await a.diario.executar();
+  assert.deepEqual([pM1,pM2,pAv].map(i=>[a.ler(i.id).estado,a.ler(i.id).decisao?.tipo]),[['dispensado','manter_remoto'],['dispensado','manter_remoto'],['dispensado','aviso_sem_cadastro_gravado']]);
+  assert.equal(a.ler(avisoGrupo.id).estado,'pendente_local','o aviso do grupo ainda espera o grupo');
+  // Descarte seguido de nova edição: parte do valor do servidor, grava, sem conflito nem composição.
+  const {item:E}=await a.salvar(db=>{registroDe(db,'metas',M1).status='ativo';});
+  await executarAteParar(a);
+  assert.deepEqual([a.ler(E.id).estado,a.ler(E.id).substituidaPor,a.atual('metas',M1)],['confirmado',undefined,{id:M1,status:'ativo',nome:'Ana'}]);
+  // O grupo é descartado pela tela: o aviso dele é encerrado junto; nada foi reenviado.
+  await a.diario.descartar(grupo.id);
+  await a.diario.executar();
+  assert.deepEqual([a.ler(grupo.id).estado,a.ler(avisoGrupo.id).estado,a.ler(avisoGrupo.id).decisao.tipo],['dispensado','dispensado','aviso_sem_cadastro_gravado']);
+  assert.deepEqual(a.chamadas.envios.filter(p=>[grupo.id,pM1.id,pM2.id].includes(p)).sort(),[grupo.id,pM1.id,pM2.id].sort(),'cada recusa saiu uma vez');
+  assert.deepEqual(a.servidor.notificacoes,[]);
+  itens=await a.itens();
+  assert.deepEqual(ativos(itens),[]);
+  await semRecargaComEdicao(itens,'depois dos descartes');
+ }finally{a.diario.fechar();}
+});
+
+// (o) As interações das ondas 2 e 3 pelo diário real, com o verificador de versão
+// consultado em cada passo enquanto há edição aberta: nenhuma recarrega sozinha.
+test('(o) composição, junção, reenvio por build, descarte e divisão: nenhum passo provoca recarga automática com edição aberta',async()=>{
+ const a=ambienteMetas();
+ const passo=async rotulo=>semRecargaComEdicao(await a.itens(),rotulo);
+ try{
+  // Composição com liberação de dependentes ((i)).
+  const {A,B,C}=await cadeiaMetas(a);await passo('cadeia');
+  await a.diario.executar();await passo('liberado passou à frente');
+  const D=await a.alterar([M1,{status:'ativo'}]);await passo('correção guardada');
+  await a.diario.descartar(A.id);await passo('descarte da raiz');
+  await executarAteParar(a);await passo('cadeia andou');
+  assert.deepEqual([A,B,C,D].map(i=>a.ler(i.id).estado),['dispensado','confirmado','confirmado','confirmado']);
+  // Junção automática depois de PT409 ((j)).
+  const J=await a.alterar([M2,{obs:'juntar'}]);
+  let outra=0;a.ganchos.aoEnviar=pedido=>{if(pedido===J.id&&!outra++)a.atual(M2).nome='Bia Lima';};
+  await a.diario.executar();await passo('PT409 tentando sozinho');
+  await executarAteParar(a);await passo('junção feita');
+  a.ganchos.aoEnviar=null;
+  assert.deepEqual([a.atual(M2).nome,a.atual(M2).obs],['Bia Lima','juntar']);
+  // Recusa, reenvio por build e composição ((k)), e divisão ((m)).
+  const R=await a.alterar([M1,{status:'invalido'}],[M2,{nome:'Bia R'}]);
+  await a.diario.executar();await passo('parte recusada');
+  for(const build of ['build-o-1','build-o-1','build-o-2']){await trocarBuild(a,build);await passo('aberto em '+build);await executarAteParar(a);await passo('passagem em '+build);}
+  assert.equal(a.ler(R.id).estado,'bloqueado_validacao');
+  const F=await a.alterar([M1,{status:'pausada'}]);await passo('correção da parte');
+  await executarAteParar(a);await passo('composta');
+  assert.equal(a.ler(a.ler(F.id).substituidaPor).estado,'confirmado');
+  assert.deepEqual(ativos(await a.itens()),[]);
+ }finally{a.diario.fechar();}
+ // Nenhum módulo da fila, do diário ou das frentes da Fase 1 chega à recarga.
+ for(const arquivo of ['fila-intencoes','diario-compartilhado','composicao-intencoes','divisao-intencoes','saidas-pendencias','acoes-pendencias','liberacao-dependentes','correcao-pendencia']){
+  const fonte=await readFile(new URL(`../src/${arquivo}.js`,import.meta.url),'utf8');
+  assert.doesNotMatch(fonte,/location\.reload|atualizacao-aplicativo|atualizarSuporteComSeguranca/,arquivo);
+ }
+});
+
+// (p) Gravação dividida com uma parte recusada (reenvio por build, PEND-09) e outra
+// pausada por versão (PEND-07): cada parte por um caminho só, no máximo uma vez por
+// build; o aviso espera as duas e sai uma vez quando as duas gravam.
+test('(p) PEND-10 completo com reenvio por build e pausa por versão: cada parte sai no máximo uma vez por build, por um caminho só; o aviso espera as duas',async()=>{
+ const a=ambienteGeral({metas:metasIniciais()});
+ try{
+  a.ganchos.versaoAntiga.add(M2);
+  await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';registroDe(db,'metas',M2).nome='Bia 2';db.notificacoes.push({id:AV,texto:'Metas'});});
+  const iniciais=await a.itens(),[pM,pN,pAv]=[parteDe(iniciais,'metas',M1),parteDe(iniciais,'metas',M2),parteDe(iniciais,'notificacoes',AV)];
+  await executarAteParar(a);
+  const estado=i=>[a.ler(i.id).estado,a.ler(i.id).erro?.categoria];
+  assert.deepEqual([estado(pM),estado(pN),estado(pAv)],[['bloqueado_validacao','validacao'],['resultado_desconhecido','versao'],['pendente_local',undefined]]);
+  assert.ok(pausaDeVersao(a.ler(pN.id)),'a parte com coluna ausente fica em pausa por versão');
+  await semRecargaComEdicao(await a.itens(),'recusa e pausa');
+  const porBuild=[];
+  for(const build of ['P1','P1','P2']){
+   if(build==='P2')a.ganchos.versaoAntiga.clear(); // o SQL chegou ao banco
+   const antes=a.chamadas.envios.length;
+   await trocarBuild(a,build);
+   await executarAteParar(a);
+   await semRecargaComEdicao(await a.itens(),'build '+build);
+   const novos=a.chamadas.envios.slice(antes);
+   porBuild.push([build,[pM,pN,pAv].map(i=>novos.filter(p=>p===i.id).length)]);
+  }
+  // P1: a recusa sai pelo reenvio por build e a pausada pela retomada da pausa, uma vez cada; reaberto no mesmo build, nada.
+  // P2: de novo uma vez cada; a pausada grava; a recusa continua recusada; o aviso continua esperando.
+  assert.deepEqual(porBuild,[['P1',[1,1,0]],['P1',[0,0,0]],['P2',[1,1,0]]]);
+  assert.deepEqual([a.ler(pM.id).reenvioVersao.reenvios,a.ler(pN.id).reenvioVersao],[2,undefined],'a pausada nunca é rearmada pelo reenvio por build');
+  assert.deepEqual([estado(pM)[0],estado(pN)[0],estado(pAv)[0]],['bloqueado_validacao','confirmado','pendente_local']);
+  assert.equal(motivoEspera(a.ler(pAv.id),await a.itens(),a.relogio.agora)?.itemId,pM.id);
+  // Corrigida pela tela, a recusa compõe; o aviso sai uma vez, por último.
+  const {item:D}=await a.salvar(db=>{registroDe(db,'metas',M1).status='ativo';});
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.estado,a.ler(pAv.id).estado,a.chamadas.envios.at(-1),a.chamadas.envios.filter(p=>p===pAv.id).length],['confirmado','confirmado',pAv.id,1]);
+  assert.deepEqual([a.atual('metas',M1).status,a.atual('metas',M2).nome,a.servidor.notificacoes.length],['ativo','Bia 2',1]);
+  assert.deepEqual(ativos(await a.itens()),[]);
+ }finally{a.diario.fechar();}
 });
