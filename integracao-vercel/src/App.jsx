@@ -47,6 +47,7 @@ import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,atualizarCondicoes,validarCondicoesVenda,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {validarRegistro} from './validadores.js';
+import {participantesComCriador} from './calendario-evento.js';
 import {documentoHtml} from './documento-formato.js';
 import {flexionarGenero} from './genero.js';
 // VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
@@ -5681,6 +5682,8 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   const novo = !inicial;
   const perm = permissoes(usuario);
   const podeEditar = novo || perm.diretor || inicial.criadoPor === usuario.id;
+  // PEND-19: quem cria participa (o servidor o acrescenta na criação); só quem salva o próprio evento.
+  const criadorSalva = novo || inicial.criadoPor === usuario.id;
   const [f, setF] = useState(() => novo
     ? { titulo: "", descricao: "", dia: diaPadrao || new Date().toISOString().slice(0, 10), inicio: horaPadrao || "09:00", fim: horaPadrao ? `${String(Math.min(23, Number(horaPadrao.slice(0, 2)) + 1)).padStart(2, "0")}:${horaPadrao.slice(3)}` : "10:00", agendaId: (db.agendas || [])[0]?.id || "", participantes: [usuario.id], publico: true, cor: "#0F5F5B", entidade: null, recorrencia: "nenhuma", recorrenciaAte: "", ...pedidoAgente }
     : { titulo: inicial.titulo, descricao: inicial.descricao || "", dia: soData(inicial.inicio), inicio: hhmm(inicial.inicio), fim: hhmm(inicial.fim), agendaId: inicial.agendaId || "", participantes: [...inicial.participantes], publico: inicial.publico, cor: inicial.cor, entidade: inicial.entidade, recorrencia: inicial.recorrencia || "nenhuma", recorrenciaAte: inicial.recorrenciaAte || "" });
@@ -5702,7 +5705,7 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   for (const p of regrasEvento) erros.push(p.mensagem.replace(/\.$/, ""));
   const reativacaoSobreposta = !novo && inicial.status === "cancelado" && validarRegrasEvento({ ...inicial, status: "ativo" }, { eventos: db.eventos || [] });
   const salvar = () => {
-    const dados = { titulo: f.titulo.trim(), descricao: f.descricao.trim(), inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, agendaId: f.agendaId, participantes: f.participantes, publico: f.publico, cor: f.cor, entidade: f.entidade, recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte };
+    const dados = { titulo: f.titulo.trim(), descricao: f.descricao.trim(), inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, agendaId: f.agendaId, participantes: criadorSalva ? participantesComCriador(f.participantes, usuario.id) : f.participantes, publico: f.publico, cor: f.cor, entidade: f.entidade, recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte };
     if (novo) {
       const ev = { id: uid("ev"), ...dados, status: "ativo", criadoPor: usuario.id, respostas: {} };
       mutar((d) => {
@@ -5763,7 +5766,7 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
       <div className="flex flex-wrap gap-2">
         {(db.usuarios || []).filter((u) => u.ativo).map((u) => (
           <label key={u.id} className={`tag ${f.participantes.includes(u.id) ? "tag-neutra" : ""}`} style={{ border: "1px solid var(--line)", padding: "5px 10px", cursor: podeEditar ? "pointer" : "default" }}>
-            <input type="checkbox" checked={f.participantes.includes(u.id)} disabled={!podeEditar} onChange={() => set("participantes", f.participantes.includes(u.id) ? f.participantes.filter((x) => x !== u.id) : [...f.participantes, u.id])} style={{ accentColor: "#0F5F5B" }} />{u.nome}
+            <input type="checkbox" checked={f.participantes.includes(u.id) || (criadorSalva && u.id === usuario.id)} disabled={!podeEditar || (criadorSalva && u.id === usuario.id)} title={criadorSalva && u.id === usuario.id ? "Quem cria o evento sempre participa" : undefined} onChange={() => set("participantes", f.participantes.includes(u.id) ? f.participantes.filter((x) => x !== u.id) : [...f.participantes, u.id])} style={{ accentColor: "#0F5F5B" }} />{u.nome}
             {!novo && inicial.respostas?.[u.id] && <span className="ajuda" style={{ margin: 0 }}>{inicial.respostas[u.id]}</span>}
           </label>
         ))}
