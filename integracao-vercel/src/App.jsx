@@ -5691,7 +5691,8 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   if (f.fim <= f.inicio) erros.push("O fim precisa ser depois do início");
   if (f.recorrencia !== "nenhuma" && !f.recorrenciaAte) erros.push("Informe a data final da recorrência");
   // PEND-13: limites de repetição que o banco confere na criação (registro de validadores).
-  if (novo) for (const p of validarRegistro("eventos", { inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, status: "ativo", recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte })) erros.push(p.mensagem.replace(/\.$/, ""));
+  // PEND-19: também no evento ainda não criado no servidor que repete (só a criação leva a repetição).
+  if (novo || f.recorrencia !== "nenhuma") for (const p of validarRegistro("eventos", { inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, status: "ativo", recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte })) erros.push(p.mensagem.replace(/\.$/, ""));
   const agenda = (db.agendas || []).find((a) => a.id === f.agendaId);
   const conflito = f.agendaId && (db.eventos || []).some((e) => e.id !== inicial?.id && e.agendaId === f.agendaId && e.status !== "cancelado" && soData(e.inicio) === f.dia && hhmm(e.inicio) < f.fim && hhmm(e.fim) > f.inicio);
   // Regras que o banco recusaria (reserva sobreposta 23P01, reserva não pública, participante sem perfil ativo).
@@ -5746,7 +5747,7 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
         <div><label className="rot" htmlFor="eva">Agenda</label><select id="eva" className="inp" value={f.agendaId} disabled={!podeEditar} onChange={(e) => set("agendaId", e.target.value)}><option value="">Sem agenda</option>{(db.agendas || []).map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}</select></div>
         <div><label className="rot" htmlFor="evi">Início</label><input id="evi" type="time" className="inp" value={f.inicio} disabled={!podeEditar} onChange={(e) => set("inicio", e.target.value)} /></div>
         <div><label className="rot" htmlFor="evf">Fim</label><input id="evf" type="time" className="inp" value={f.fim} disabled={!podeEditar} onChange={(e) => set("fim", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="evr">Repetir</label><select id="evr" className="inp" value={f.recorrencia} disabled={!podeEditar} onChange={(e) => set("recorrencia", e.target.value)}>{[["nenhuma", "Não repete"], ["semanal", "Toda semana"], ["quinzenal", "A cada 15 dias"], ["mensal", "Todo mês"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
+        <div><label className="rot" htmlFor="evr">Repetir</label><select id="evr" className="inp" value={f.recorrencia} disabled={!podeEditar} onChange={(e) => set("recorrencia", e.target.value)}>{[["nenhuma", "Não repete"], ["semanal", "Toda semana"], ["mensal", "Todo mês"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}{f.recorrencia === "quinzenal" && <option value="quinzenal" disabled>A cada 15 dias (não aceito)</option>}</select></div>
         <div><label className="rot" htmlFor="evra">Repetir até</label><input id="evra" type="date" className="inp" value={f.recorrenciaAte} disabled={!podeEditar || f.recorrencia === "nenhuma"} onChange={(e) => set("recorrenciaAte", e.target.value)} /></div>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="evde">Descrição</label><textarea id="evde" className="inp" rows={2} value={f.descricao} disabled={!podeEditar} onChange={(e) => set("descricao", e.target.value)} /></div>
         <div style={{ gridColumn: "1 / -1" }}>

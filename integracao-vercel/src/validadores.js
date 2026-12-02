@@ -76,7 +76,11 @@ function statusClienteCRM(depois,antes){
 // fica entre o dia do início e dois anos depois (dia de Brasília), e a série tem
 // no máximo 366 ocorrências.
 export const LIMITE_OCORRENCIAS_SERIE=366;
-const PASSO_RECORRENCIA={diaria:{dias:1},semanal:{dias:7},quinzenal:{dias:14},mensal:{meses:1}};
+// PEND-19: as repetições que o banco aceita (erp_eventos_recorrencia_check e a mesma
+// lista em mutate, que recusa as outras com "Recorrência inválida"). "A cada 15 dias"
+// (quinzenal) não está entre elas e saiu da tela.
+export const RECORRENCIAS_EVENTO=Object.freeze(['nenhuma','diaria','semanal','mensal']);
+const PASSO_RECORRENCIA={diaria:{dias:1},semanal:{dias:7},mensal:{meses:1}};
 const diaUTC=dia=>{const [a,m,d]=dia.split('-').map(Number);return {a,m,d};};
 const formatar=(a,m,d)=>`${String(a).padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 const ultimoDia=(a,m)=>new Date(Date.UTC(a,m,0)).getUTCDate();
@@ -87,6 +91,10 @@ function somar(dia,{dias=0,meses=0}){
  const x=new Date(Date.UTC(a,m-1,d+dias));return formatar(x.getUTCFullYear(),x.getUTCMonth()+1,x.getUTCDate());
 }
 const dataBR=dia=>dia.split('-').reverse().join('/');
+function recorrenciaAceita(depois,antes){
+ if(depois?.status==='cancelado'||depois?.recorrencia===undefined||!mudou(depois,antes,'recorrencia')||RECORRENCIAS_EVENTO.includes(depois.recorrencia))return null;
+ return problema('recorrencia','erp_eventos_recorrencia_check','Repetir: o servidor não aceita esta repetição (por exemplo, "A cada 15 dias"). Escolha Não repete, Toda semana ou Todo mês.');
+}
 function recorrenciaEvento(depois,antes){
  if(antes!=null||depois?.status==='cancelado')return null;
  const inicio=diaCivilEvento(depois?.inicio),ate=texto(depois?.recorrenciaAte).slice(0,10);
@@ -120,10 +128,10 @@ export function validarLeadCRM({nome,telefone,municipio}={},{edicao=false,munici
 export const VALIDADORES=Object.freeze({
  processos:Object.freeze([codigoCliente,documentoCliente,statusClienteCRM]),
  metas:Object.freeze([statusMeta]),
- eventos:Object.freeze([recorrenciaEvento]),
+ eventos:Object.freeze([recorrenciaAceita,recorrenciaEvento]),
 });
 // Regras conhecidas: o diagnóstico só relata chaves desta lista.
-export const REGRAS_VALIDADORES=Object.freeze(new Set(['metas_status_check','fin_receb_clientes_cpf_cnpj_tamanho_check','codigo_cliente_formato','integracao_crm_cards_status_check','evento_recorrencia_periodo','evento_recorrencia_limite','crm_lead_nome','crm_lead_telefone','crm_lead_municipio']));
+export const REGRAS_VALIDADORES=Object.freeze(new Set(['metas_status_check','fin_receb_clientes_cpf_cnpj_tamanho_check','codigo_cliente_formato','integracao_crm_cards_status_check','evento_recorrencia_periodo','evento_recorrencia_limite','erp_eventos_recorrencia_check','crm_lead_nome','crm_lead_telefone','crm_lead_municipio']));
 
 // Problemas de um registro gravado (depois) sobre o anterior (antes; ausente quando é novo).
 export function validarRegistro(colecao,depois,antes){

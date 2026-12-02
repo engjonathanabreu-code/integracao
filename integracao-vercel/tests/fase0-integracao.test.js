@@ -59,7 +59,7 @@ import {correcaoPelaTela} from '../src/correcao-pendencia.js';
 import {acoesPendencia,gruposRecusasIguais,auditoriasSemEnvio} from '../src/acoes-pendencias.js';
 import {criarConfirmacoesMutacoes} from '../src/confirmacao-mutacoes.js';
 import {criarSaidasLista} from '../src/saidas-lista-pendencias.js';
-import {STATUS_META,FORMATO_CODIGO_CLIENTE,LIMITE_OCORRENCIAS_SERIE,REGRAS_VALIDADORES,validarRegistro} from '../src/validadores.js';
+import {STATUS_META,FORMATO_CODIGO_CLIENTE,LIMITE_OCORRENCIAS_SERIE,RECORRENCIAS_EVENTO,REGRAS_VALIDADORES,validarRegistro} from '../src/validadores.js';
 import {STATUS_CRM} from '../src/crm-regras.js';
 import {regraDaFalha,REGRAS_VALIDACAO,detalhesValidacaoLocal} from '../src/diagnostico-validacao.js';
 import {diagnosticoOperacao} from '../src/diagnostico-sincronizacao.js';
@@ -1340,12 +1340,15 @@ const CASOS_IDENTIDADE=[
   servidor:erroCom('A recorrência deve terminar em até dois anos',{code:'P0001',status:400})},
  {colecao:'eventos',depois:{id:'e1',inicio:EVENTO_INICIO,recorrencia:'diaria',recorrenciaAte:'2027-12-31'},antes:null,
   servidor:erroCom('Limite de 366 ocorrências por série',{code:'P0001',status:400})},
+ {colecao:'eventos',depois:{id:'e1',inicio:EVENTO_INICIO,recorrencia:'quinzenal',recorrenciaAte:'2027-01-01'},antes:null,
+  servidor:erroCom('Recorrência inválida',{code:'P0001',status:400})},
 ];
 
 test('(q) PEND-13 e 14: as listas do validador são as do banco (catálogo e migrations), e a tela não oferece o que o validador recusa',()=>{
  const fontes=fontesContrato();
- for(const [tabela,coluna,lista] of [['metas','status',STATUS_META],['integracao_crm_cards','status',STATUS_CRM]])
-  for(const fonte of ['banco','migrations']){
+ // erp_eventos é do banco do ERP: a CHECK está só no catálogo, não nas migrations deste repositório.
+ for(const [tabela,coluna,lista,origens=['banco','migrations']] of [['metas','status',STATUS_META],['integracao_crm_cards','status',STATUS_CRM],['erp_eventos','recorrencia',RECORRENCIAS_EVENTO,['banco']]])
+  for(const fonte of origens){
    const regras=regrasDaColuna(fontes[fonte],tabela,coluna);
    assert.ok(regras.length,`${fonte}: CHECK de ${tabela}.${coluna}`);
    // Igual, não só contida: o validador nem deixa passar o que o banco recusa nem bloqueia o que ele aceita.
@@ -1366,9 +1369,10 @@ test('(q) PEND-13 e 14: as listas do validador são as do banco (catálogo e mig
  const mutate=lerRaiz('tests/fixtures/chat-mutate-producao.sql');
  assert.match(mutate,new RegExp(`n>=${LIMITE_OCORRENCIAS_SERIE}\\b`));
  assert.match(mutate,/\+interval '2 years'/);
- // Recorrência oferecida: tudo o que o banco aceita, menos "quinzenal" (divergência conhecida do PEND-14, dono PEND-19).
+ // Recorrência oferecida: só o que o banco aceita (PEND-19 tirou "quinzenal", divergência que o PEND-14 apontava).
  const recorrencia=regrasDaColuna(fontes.banco,'erp_eventos','recorrencia')[0].regra;
- assert.deepEqual(listaAposTrecho(app,'id="evr"').map(([v])=>v).filter(v=>!valorAceito(recorrencia,v)),['quinzenal']);
+ assert.deepEqual(listaAposTrecho(app,'id="evr"').map(([v])=>v).filter(v=>!valorAceito(recorrencia,v)),[]);
+ for(const [v] of listaAposTrecho(app,'id="evr"'))assert.deepEqual(validarRegistro('eventos',{id:'e1',inicio:EVENTO_INICIO,recorrencia:v}),[],v);
 });
 
 test('(r) PEND-13 e 15: a recusa do servidor (texto de hoje, chave do DETAIL depois) chega com a regra e o campo do validador',()=>{
