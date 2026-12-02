@@ -104,6 +104,8 @@ export const REGRAS_VALIDACAO=Object.freeze({
  // índice por município do BD-C3). Cadastro novo é renumerado sozinho uma vez
  // (codigo-cliente-reserva.js); nos outros casos a pessoa troca o código.
  codigo_cliente_repetido:{campo:'codigo',orientacao:'Este código já pertence a outro cliente. Abra a ficha, troque o código por um que ainda não exista e salve de novo.'},
+ // PEND-19: CHECK de erp_eventos e "Recorrência inválida" de mutate (a tela oferecia "A cada 15 dias").
+ erp_eventos_recorrencia_check:{campo:'recorrencia',orientacao:'O servidor não aceita esta repetição (por exemplo, "A cada 15 dias"). Escolha Não repete, Toda semana ou Todo mês.'},
 });
 // PEND-15: the server's stable key, read from DETAIL ({"regra":"…","campo":"…"}).
 // Only the key is kept; DETAIL is never stored or shown. A key this client does
@@ -138,6 +140,9 @@ const P0001=[
  // erp_collab_private.mutate (tests/fixtures/chat-mutate-producao.sql), via integracao_gravar.
  [/^A recorrência deve terminar em até dois anos/,'evento_recorrencia_periodo'],
  [/^Limite de 366 ocorrências por série/,'evento_recorrencia_limite'],
+ [/^Recorrência inválida/,'erp_eventos_recorrencia_check'],
+ // PEND-19: a série de reserva com uma ocorrência sobre outra reserva (mutate confere antes de inserir).
+ [/^O ativo já está reservado em uma das datas selecionadas/,'integracao_reserva_sem_sobreposicao'],
 ];
 // 23514 levantada por gatilho, sem nome de CHECK (integracao_projetos_privado.proteger_codigo).
 const SEM_RESTRICAO_23514=[
@@ -183,7 +188,7 @@ export const orientacaoRegra=regra=>typeof regra==='string'&&Object.hasOwn(REGRA
 const tabelaPorRegra=Object.freeze({
  crm_lead_cpf_formato:'integracao_crm_cards',crm_negociacao_valida:'integracao_crm_cards',
  integracao_crm_cards_check:'integracao_crm_cards',integracao_crm_cards_status_check:'integracao_crm_cards',
- integracao_reserva_sem_sobreposicao:'erp_eventos',
+ integracao_reserva_sem_sobreposicao:'erp_eventos',erp_eventos_recorrencia_check:'erp_eventos',
  ...Object.fromEntries(Object.keys(REGRAS_VALIDACAO).flatMap(regra=>{
   const tabela=/^(fin_receb_clientes|integracao_moradores|integracao_arquivos|integracao_auditoria|processos_kanban_historico|processos_kanban_observacoes|processos_kanban|profiles)_/.exec(regra)?.[1];
   return tabela?[[regra,tabela]]:[];

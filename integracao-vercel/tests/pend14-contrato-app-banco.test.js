@@ -53,10 +53,8 @@ const CONTRATOS = () => [
 
 // Divergências já conhecidas e com dono. Cada uma some daqui quando a frente que a trata for integrada
 // (ou o SQL for aplicado e o catálogo regenerado); o teste falha se uma delas deixar de acontecer.
-const DIVERGENCIAS_CONHECIDAS = [
-  {tabela: 'erp_eventos', coluna: 'recorrencia', valor: 'quinzenal', pendencia: 'PEND-19',
-    motivo: '"A cada 15 dias" é oferecido no evento, mas erp_eventos_recorrencia_check só aceita nenhuma, diaria, semanal e mensal.'},
-];
+// PEND-19 tirou "A cada 15 dias" (quinzenal) do evento: erp_eventos_recorrencia_check não o aceita.
+const DIVERGENCIAS_CONHECIDAS = [];
 const conhecida = d => DIVERGENCIAS_CONHECIDAS.some(k => k.tabela === d.tabela && k.coluna === d.coluna && k.valor === d.valor);
 
 // Listas do aplicativo sem CHECK correspondente no banco (conferido no catálogo em 02/12/2026). Se um dia a
