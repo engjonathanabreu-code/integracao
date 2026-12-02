@@ -13,13 +13,14 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const asse
  assert.deepEqual(await modal.locator('#evr option').evaluateAll(o=>o.map(x=>x.value)),['nenhuma','semanal','mensal']);
  const eu=modal.getByRole('checkbox',{name:'Equipe Teste'});assert.equal(await eu.isChecked(),true);assert.equal(await eu.isDisabled(),true);
  await modal.getByRole('button',{name:'Fechar',exact:true}).last().click();await modal.waitFor({state:'detached'});
- // Outra pessoa reserva a sala às 16h; este aparelho ainda não leu essa reserva.
- await page.evaluate(({AGENDA,OUTRA})=>window.baseFixture.erp_eventos.push({id:OUTRA,titulo:'Reserva de outra pessoa',descricao:'',agenda_id:AGENDA,inicio:'2026-12-02T16:00:00-03:00',fim:'2026-12-02T17:00:00-03:00',status:'ativo',publico:true,cor:'#2563b8',participantes:[],created_by:window.baseFixture.profiles[0].id,recorrencia:'nenhuma'}),{AGENDA,OUTRA});
  const abrir=async()=>{await page.locator('.bloco-evento').filter({hasText:'Reserva da sala'}).first().click();modal=page.getByRole('dialog');await modal.waitFor();return modal;};
  const horario=async(m,inicio,fim)=>{await m.getByLabel('Fim',{exact:true}).fill(fim);await m.getByLabel('Início',{exact:true}).fill(inicio);};
  const inicioServidor=()=>page.evaluate(id=>window.baseFixture.erp_eventos.find(e=>e.id===id).inicio,MINHA);
  await abrir();await horario(modal,'16:00','17:00');
  const salvar=modal.getByRole('button',{name:'Salvar',exact:true});assert.equal(await salvar.isDisabled(),false,'com os dados do aparelho o horário parece livre');
+ // Outra pessoa reserva a sala às 16h agora: este aparelho ainda não leu essa reserva. (Entra só depois de o
+ // botão estar liberado, para uma releitura do aparelho antes disso não esconder o caso.)
+ await page.evaluate(({AGENDA,OUTRA})=>window.baseFixture.erp_eventos.push({id:OUTRA,titulo:'Reserva de outra pessoa',descricao:'',agenda_id:AGENDA,inicio:'2026-12-02T16:00:00-03:00',fim:'2026-12-02T17:00:00-03:00',status:'ativo',publico:true,cor:'#2563b8',participantes:[],created_by:window.baseFixture.profiles[0].id,recorrencia:'nenhuma'}),{AGENDA,OUTRA});
  const gravacoes=await page.locator('#diagnostico').textContent();
  await salvar.click();
  await modal.getByText('Sala de reuniões já está reservada neste horário por outro evento (conferido agora no servidor). Escolha outro horário ou outra agenda.').waitFor();
