@@ -47,7 +47,7 @@ import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,atualizarCondicoes,validarCondicoesVenda,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {validarRegistro} from './validadores.js';
-import {participantesComCriador} from './calendario-evento.js';
+import {participantesComCriador, reservaPrecisaConferir, conferirReserva} from './calendario-evento.js';
 import {documentoHtml} from './documento-formato.js';
 import {flexionarGenero} from './genero.js';
 // VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
@@ -5678,6 +5678,14 @@ function itensDoCalendario(db, usuario, filtros = {}) {
   return itens;
 }
 
+// PEND-19: edição de reserva conferida no servidor antes de entrar na fila (o banco recusa sobreposição com 23P01).
+// Sem conexão ou sem sessão: null, sem esperar; a edição segue "a confirmar" e o banco continua barrando.
+function conferirReservaAoSalvar(db, evento) {
+  if (AMBIENTE.DEMO || !temSessao() || navigator.onLine === false) return null;
+  return conferirReserva(evento, { lerTabela: lerTabelaCompartilhada, locais: db.eventos || [] });
+}
+const AVISO_RESERVA_A_CONFIRMAR = "Reserva salva neste aparelho, a confirmar: sem conexão com o servidor, não deu para conferir se o horário está livre. Se outra reserva já ocupar o horário, o envio volta recusado e você escolhe outro.";
+
 function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setToast, onFechar, pedidoAgente }) {
   const novo = !inicial;
   const perm = permissoes(usuario);
@@ -5687,8 +5695,13 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   const [f, setF] = useState(() => novo
     ? { titulo: "", descricao: "", dia: diaPadrao || new Date().toISOString().slice(0, 10), inicio: horaPadrao || "09:00", fim: horaPadrao ? `${String(Math.min(23, Number(horaPadrao.slice(0, 2)) + 1)).padStart(2, "0")}:${horaPadrao.slice(3)}` : "10:00", agendaId: (db.agendas || [])[0]?.id || "", participantes: [usuario.id], publico: true, cor: "#0F5F5B", entidade: null, recorrencia: "nenhuma", recorrenciaAte: "", ...pedidoAgente }
     : { titulo: inicial.titulo, descricao: inicial.descricao || "", dia: soData(inicial.inicio), inicio: hhmm(inicial.inicio), fim: hhmm(inicial.fim), agendaId: inicial.agendaId || "", participantes: [...inicial.participantes], publico: inicial.publico, cor: inicial.cor, entidade: inicial.entidade, recorrencia: inicial.recorrencia || "nenhuma", recorrenciaAte: inicial.recorrenciaAte || "" });
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  // PEND-19: conferência da reserva no servidor ({situacao:"conferindo"} ou {situacao:"ocupada", mensagem}).
+  const [reserva, setReserva] = useState(null);
+  const aberto = useRef(true);
+  useEffect(() => { aberto.current = true; return () => { aberto.current = false; }; }, []);
+  const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setReserva(null); };
   const erros = [];
+  if (reserva?.situacao === "ocupada") erros.push(reserva.mensagem);
   if(pedidoAgente?.pendencias?.length && !f.participantes.some(id=>id!==usuario.id))erros.push('Escolha o participante solicitado antes de criar a reunião');
   if (f.titulo.trim().length < 3) erros.push("Dê um título ao evento");
   if (f.fim <= f.inicio) erros.push("O fim precisa ser depois do início");
@@ -5704,6 +5717,17 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   const regrasEvento = podeEditar && f.fim > f.inicio ? validarRegrasEvento(candidato, { eventos: db.eventos || [], perfisAtivos: participantesMudaram ? (db.usuarios || []).filter((u) => u.ativo && u.erpRef).map((u) => u.id) : undefined }) : [];
   for (const p of regrasEvento) erros.push(p.mensagem.replace(/\.$/, ""));
   const reativacaoSobreposta = !novo && inicial.status === "cancelado" && validarRegrasEvento({ ...inicial, status: "ativo" }, { eventos: db.eventos || [] });
+  // Reserva editada ou reativada: confere no servidor antes de gravar; ocupada, a tela avisa e nada entra na fila.
+  const comReservaConferida = (evento, gravar) => {
+    const conferir = reservaPrecisaConferir(inicial, evento) ? conferirReservaAoSalvar(db, evento) : undefined;
+    if (!conferir) { gravar(conferir === null); return; }
+    setReserva({ situacao: "conferindo" });
+    conferir.then((r) => {
+      if (!aberto.current) return;
+      if (r.situacao === "ocupada") { setReserva({ situacao: "ocupada", mensagem: `${(db.agendas || []).find((a) => a.id === evento.agendaId)?.nome || "Esta agenda"} já está reservada neste horário por outro evento (conferido agora no servidor). Escolha outro horário ou outra agenda` }); return; }
+      setReserva(null); gravar(r.situacao === "a_confirmar");
+    });
+  };
   const salvar = () => {
     const dados = { titulo: f.titulo.trim(), descricao: f.descricao.trim(), inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, agendaId: f.agendaId, participantes: criadorSalva ? participantesComCriador(f.participantes, usuario.id) : f.participantes, publico: f.publico, cor: f.cor, entidade: f.entidade, recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte };
     if (novo) {
@@ -5715,11 +5739,12 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
         return d;
       }, "Evento criado", { detalhe: `${ev.titulo}, ${dataBR(f.dia)} ${f.inicio} às ${f.fim}${agenda ? `, ${agenda.nome}` : ""}` });
       setToast("Evento criado neste aparelho; aguardando confirmação do salvamento.");
-    } else {
+      onFechar();
+    } else comReservaConferida({ ...inicial, ...dados }, (aConfirmar) => {
       mutar((d) => { Object.assign(d.eventos.find((e) => e.id === inicial.id), dados); return d; }, "Evento alterado", { detalhe: `${dados.titulo}, ${dataBR(f.dia)}` });
-      setToast("Alterações do evento aguardando confirmação do salvamento.");
-    }
-    onFechar();
+      setToast(aConfirmar ? AVISO_RESERVA_A_CONFIRMAR : "Alterações do evento aguardando confirmação do salvamento.");
+      onFechar();
+    });
   };
   const executadoAgente=useRef(false);
   useEffect(()=>{if(pedidoAgente?.automatico&&!executadoAgente.current&&!erros.length&&!conflito){executadoAgente.current=true;salvar();}},[]); // Pedido completo usa o salvamento oficial uma única vez.
@@ -5729,19 +5754,21 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   };
   const cancelar = () => {
     if (reativacaoSobreposta?.length) { setToast(reativacaoSobreposta[0].mensagem); return; }
-    mutar((d) => { const e = d.eventos.find((x) => x.id === inicial.id); e.status = e.status === "cancelado" ? "ativo" : "cancelado"; return d; }, inicial.status === "cancelado" ? "Evento reativado" : "Evento cancelado", { detalhe: inicial.titulo });
-    setToast(inicial.status === "cancelado" ? "Evento reativado." : "Evento cancelado."); onFechar();
+    comReservaConferida({ ...inicial, status: inicial.status === "cancelado" ? "ativo" : "cancelado" }, (aConfirmar) => {
+      mutar((d) => { const e = d.eventos.find((x) => x.id === inicial.id); e.status = e.status === "cancelado" ? "ativo" : "cancelado"; return d; }, inicial.status === "cancelado" ? "Evento reativado" : "Evento cancelado", { detalhe: inicial.titulo });
+      setToast(aConfirmar ? AVISO_RESERVA_A_CONFIRMAR : inicial.status === "cancelado" ? "Evento reativado." : "Evento cancelado."); onFechar();
+    });
   };
   const convidado = !novo && (inicial.participantes || []).includes(usuario.id);
   return (
     <Modal titulo={novo ? "Novo evento" : inicial.titulo} largura={580} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Fechar</button>{podeEditar && <button className="btn btn-primario" disabled={erros.length > 0} onClick={salvar}>{novo ? "Criar evento" : "Salvar"}</button>}</>}>
+      rodape={<><button className="btn" onClick={onFechar}>Fechar</button>{podeEditar && <button className="btn btn-primario" disabled={erros.length > 0 || reserva?.situacao === "conferindo"} onClick={salvar}>{reserva?.situacao === "conferindo" ? "Conferindo horário…" : novo ? "Criar evento" : "Salvar"}</button>}</>}>
       {pedidoAgente&&<Aviso tipo="info">{pedidoAgente.pendencias?.join(" ")} {pedidoAgente.nota} Revise os campos preenchidos para criar o evento.</Aviso>}
       {!novo && (
         <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 12 }}>
           {inicial.status === "cancelado" && <Tag tipo="bloq">Cancelado</Tag>}
           {convidado && <span className="flex gap-1"><button className={`btn btn-sm${inicial.respostas?.[usuario.id] === "aceito" ? " btn-primario" : ""}`} onClick={() => responder("aceito")}>Vou participar</button><button className={`btn btn-sm${inicial.respostas?.[usuario.id] === "recusado" ? " btn-perigo" : ""}`} onClick={() => responder("recusado")}>Não vou</button></span>}
-          {podeEditar && <button className="btn btn-sm btn-perigo" style={{ marginLeft: "auto" }} onClick={cancelar}>{inicial.status === "cancelado" ? "Reativar" : "Cancelar evento"}</button>}
+          {podeEditar && <button className="btn btn-sm btn-perigo" style={{ marginLeft: "auto" }} disabled={reserva?.situacao === "conferindo"} onClick={cancelar}>{inicial.status === "cancelado" ? "Reativar" : "Cancelar evento"}</button>}
         </div>
       )}
       <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>

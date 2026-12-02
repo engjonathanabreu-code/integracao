@@ -7,7 +7,7 @@ import {listaAposTrecho} from '../scripts/contrato-app-banco.mjs';
 import {transformSync} from 'esbuild';
 import React from 'react';
 import {validarRegrasEvento} from '../src/diagnostico-validacao.js';
-import {participantesComCriador} from '../src/calendario-evento.js';
+import {participantesComCriador,reservaPrecisaConferir,consultarReservasNoServidor,conflitosReserva,conferirReserva} from '../src/calendario-evento.js';
 import {permissoes} from '../src/permissoes.js';
 import {fixture,blank,id} from './fixture.js';
 import {projetar,copy,prepararEdicao} from '../src/dados-compartilhados.js';
@@ -58,15 +58,20 @@ test('PEND-19: a recusa do servidor para a repetição (texto de hoje, CHECK ou 
 // estado de React simulado por ordem de chamada.
 const codigoModal=transformSync(declaracoes('App.jsx','ModalEvento'),{loader:'jsx'}).code;
 function abrirModal(props,extra={}){
- const estados=[];let ordem=0;const toasts=[];
+ const estados=[],limpezas=[];let ordem=0;const toasts=[];
+ const gancho=inicial=>{const k=ordem++;if(!(k in estados))estados[k]=inicial();return k;};
  const deps={React,permissoes,validarRegrasEvento,validarRegistro,participantesComCriador,rotuloNucleo:(_d,n)=>n.nome,
-  useState:init=>{const k=ordem++;if(!(k in estados))estados[k]=typeof init==='function'?init():init;return [estados[k],u=>{estados[k]=typeof u==='function'?u(estados[k]):u;}];},
-  useRef:()=>({current:false}),useEffect:()=>{},soData:v=>v.slice(0,10),hhmm:v=>v.slice(11,16),dataBR:v=>v,Modal:'section',Aviso:'aside',Tag:'span',AlertTriangle:'span',
-  uid:p=>`${p}_novo`,novaNotificacao:()=>{},...extra};
+  useState:init=>{const k=gancho(()=>typeof init==='function'?init():init);return [estados[k],u=>{estados[k]=typeof u==='function'?u(estados[k]):u;}];},
+  // useRef persiste entre renderizações; useEffect com [] roda uma vez e guarda a limpeza para desmontar.
+  useRef:init=>estados[gancho(()=>({current:init}))],
+  useEffect:fn=>{let nova=false;const k=gancho(()=>{nova=true;return true;});if(nova){const l=fn();if(typeof l==='function')limpezas.push(l);}},
+  soData:v=>v.slice(0,10),hhmm:v=>v.slice(11,16),dataBR:v=>v,Modal:'section',Aviso:'aside',Tag:'span',AlertTriangle:'span',
+  uid:p=>`${p}_novo`,novaNotificacao:()=>{},reservaPrecisaConferir,conferirReservaAoSalvar:()=>null,AVISO_RESERVA_A_CONFIRMAR:'Reserva salva neste aparelho, a confirmar',...extra};
  const Modal=new Function(...Object.keys(deps),codigoModal+';return ModalEvento;')(...Object.values(deps));
  const fechado={valor:false};
  const tela=()=>{ordem=0;return Modal({setToast:t=>toasts.push(t),onFechar:()=>{fechado.valor=true;},...props});};
- return {tela,toasts,fechado};
+ tela();
+ return {tela,toasts,fechado,desmontar:()=>limpezas.splice(0).forEach(l=>l())};
 }
 const achar=(no,teste)=>{if(!no||typeof no!=='object')return;if(Array.isArray(no))return no.map(n=>achar(n,teste)).find(Boolean);if(teste(no))return no;return achar(no.props?.children,teste)??achar(no.props?.rodape,teste);};
 const botao=(tela,rotulo)=>achar(tela,n=>n.type==='button'&&n.props.children===rotulo);
@@ -110,4 +115,114 @@ test('PEND-19: o criador que edita o próprio evento continua nele; quem edita o
  assert.equal(caixaDe(dela.tela(),eu.nome).props.disabled,false);
  botao(dela.tela(),'Salvar').props.onClick();
  assert.deepEqual(db.eventos.find(e=>e.id===id(42)).participantes,[db.usuarios.find(u=>u.nome==='Bia Projetos').id]);
+});
+
+const SALA=id(40),UM_UUID=id(90);
+const reservaServidor=(n,inicio,fim,extra={})=>({id:id(n),agenda_id:SALA,inicio,fim,status:'ativo',...extra});
+
+test('PEND-19: só a edição de reserva que muda agenda, início ou fim (ou reativa) é conferida no servidor',()=>{
+ const r={id:'r',agendaId:SALA,inicio:'2026-12-10T12:00:00Z',fim:'2026-12-10T13:00:00Z',status:'ativo'};
+ assert.equal(reservaPrecisaConferir(null,r),false,'criação: o servidor confere na própria criação');
+ assert.equal(reservaPrecisaConferir(r,{...r,titulo:'Outro'}),false);
+ // Mesmo instante escrito de outro jeito (servidor com fuso, tela sem) não é mudança.
+ assert.equal(reservaPrecisaConferir(r,{...r,inicio:'2026-12-10T12:00:00.000Z'}),false);
+ assert.equal(reservaPrecisaConferir(r,{...r,inicio:'2026-12-10T12:30:00Z'}),true);
+ assert.equal(reservaPrecisaConferir(r,{...r,fim:'2026-12-10T14:00:00Z'}),true);
+ assert.equal(reservaPrecisaConferir(r,{...r,agendaId:UM_UUID}),true);
+ assert.equal(reservaPrecisaConferir({...r,status:'cancelado'},r),true,'reativar');
+ assert.equal(reservaPrecisaConferir(r,{...r,status:'cancelado',inicio:'2026-12-10T15:00:00Z'}),false,'cancelar');
+ assert.equal(reservaPrecisaConferir({...r,agendaId:''},{...r,agendaId:'',inicio:'2026-12-10T15:00:00Z'}),false,'sem agenda');
+});
+
+test('PEND-19: a consulta pede ao servidor só as reservas ativas da agenda que cruzam o horário',async()=>{
+ const pedidos=[];
+ const lerTabela=async(...a)=>{pedidos.push(a);return [reservaServidor(50,'2026-12-10T12:30:00+00:00','2026-12-10T13:30:00+00:00')];};
+ const lidas=await consultarReservasNoServidor({agendaId:SALA,inicio:'2026-12-10T12:00:00Z',fim:'2026-12-10T13:00:00Z'},lerTabela);
+ assert.deepEqual(lidas,[{id:id(50),agendaId:SALA,inicio:'2026-12-10T12:30:00+00:00',fim:'2026-12-10T13:30:00+00:00',status:'ativo'}]);
+ assert.deepEqual(pedidos,[['erp_eventos','id,agenda_id,inicio,fim,status',`&agenda_id=eq.${SALA}&status=eq.ativo&inicio=lt.${encodeURIComponent('2026-12-10T13:00:00.000Z')}&fim=gt.${encodeURIComponent('2026-12-10T12:00:00.000Z')}`]]);
+ // Agenda que não é do servidor ou horário inválido: nada a perguntar.
+ assert.deepEqual(await consultarReservasNoServidor({agendaId:'ag1',inicio:'2026-12-10T12:00:00Z',fim:'2026-12-10T13:00:00Z'},lerTabela),[]);
+ assert.deepEqual(await consultarReservasNoServidor({agendaId:SALA,inicio:'x',fim:'2026-12-10T13:00:00Z'},lerTabela),[]);
+ assert.equal(pedidos.length,1);
+});
+
+test('PEND-19: conflito vem do servidor, mas o que o aparelho já mudou na fila vale sobre ele',()=>{
+ const minha={id:id(41),agendaId:SALA,inicio:'2026-12-10T12:00:00Z',fim:'2026-12-10T13:00:00Z',status:'ativo'};
+ const outra={id:id(50),agendaId:SALA,inicio:'2026-12-10T12:30:00Z',fim:'2026-12-10T13:30:00Z',status:'ativo'};
+ const [p]=conflitosReserva(minha,[outra]);
+ assert.deepEqual([p.regra,p.campo,p.conflitos],['integracao_reserva_sem_sobreposicao','inicio',[id(50)]]);
+ // Encostada ([fim) aberto), a própria reserva e a de outra agenda não contam.
+ assert.deepEqual(conflitosReserva(minha,[{...outra,inicio:'2026-12-10T13:00:00Z'},{...minha},{...outra,agendaId:UM_UUID}]),[]);
+ // Cancelada ou movida neste aparelho (ainda na fila, que a envia antes): não conta.
+ assert.deepEqual(conflitosReserva(minha,[outra],[{...outra,status:'cancelado'}]),[]);
+ assert.deepEqual(conflitosReserva(minha,[outra],[{...outra,inicio:'2026-12-10T15:00:00Z',fim:'2026-12-10T16:00:00Z'}]),[]);
+});
+
+test('PEND-19: livre, ocupada ou "a confirmar" (sem resposta, erro ou demora)',async()=>{
+ const minha={id:id(41),agendaId:SALA,inicio:'2026-12-10T12:00:00Z',fim:'2026-12-10T13:00:00Z',status:'ativo'};
+ assert.deepEqual(await conferirReserva(minha,{lerTabela:async()=>[]}),{situacao:'livre',problemas:[]});
+ const ocupada=await conferirReserva(minha,{lerTabela:async()=>[reservaServidor(50,'2026-12-10T12:30:00Z','2026-12-10T13:30:00Z')]});
+ assert.equal(ocupada.situacao,'ocupada');assert.deepEqual(ocupada.problemas[0].conflitos,[id(50)]);
+ assert.deepEqual(await conferirReserva(minha,{lerTabela:async()=>{throw Object.assign(new Error('Sessão expirada'),{code:'SESSAO_EXPIRADA'});}}),{situacao:'a_confirmar',problemas:[]});
+ assert.deepEqual(await conferirReserva(minha,{lerTabela:()=>new Promise(()=>{}),tempoLimite:20}),{situacao:'a_confirmar',problemas:[]});
+});
+
+test('PEND-19: no formulário, reserva ocupada no servidor vira aviso na tela e nada entra na fila; livre ou sem rede, grava',async()=>{
+ // Minha reserva na Sala às 12h UTC; outra pessoa reservou a Sala às 15h UTC e este aparelho ainda não sabe.
+ // Horas escritas como a tela as monta (dia e hora locais, sem fuso); o servidor guarda o instante.
+ const instante=local=>new Date(local).toISOString();
+ const {db}=estadoCalendario([{id:id(41),titulo:'Minha reserva',descricao:'',cor:'#123456',agenda_id:SALA,inicio:'2026-12-10T09:00:00',fim:'2026-12-10T10:00:00',status:'ativo',publico:true,participantes:[id(1)],created_by:id(1)}]);
+ const servidor=[reservaServidor(41,instante('2026-12-10T09:00:00'),instante('2026-12-10T10:00:00')),reservaServidor(50,instante('2026-12-10T12:00:00'),instante('2026-12-10T13:00:00'))];
+ const sobrepoe=(e,r)=>Date.parse(r.inicio)<Date.parse(e.fim)&&Date.parse(e.inicio)<Date.parse(r.fim);
+ const lerTabela=async(_t,_c,filtro)=>servidor.filter(r=>filtro.includes(r.agenda_id));
+ let gravacoes=0,online=true;
+ const mutar=fn=>{gravacoes++;fn(db);};
+ const conferirReservaAoSalvar=(base,evento)=>online?conferirReserva(evento,{lerTabela,locais:base.eventos}):null;
+ const eu=db.usuarios[0],inicial=db.eventos[0];
+ const m=abrirModal({db,usuario:eu,inicial,mutar},{conferirReservaAoSalvar});
+ const campo=idCampo=>achar(m.tela(),n=>n.props?.id===idCampo);
+ // Para o horário da outra reserva: a tela local não vê conflito, o botão está livre.
+ campo('evi').props.onChange({target:{value:'12:00'}});campo('evf').props.onChange({target:{value:'13:00'}});
+ assert.equal(botao(m.tela(),'Salvar').props.disabled,false);
+ botao(m.tela(),'Salvar').props.onClick();
+ const conferindo=achar(m.tela(),n=>n.type==='button'&&n.props.children==='Conferindo horário…');
+ assert.equal(conferindo.props.disabled,true);
+ await new Promise(r=>setTimeout(r,0));
+ assert.equal(gravacoes,0,'nada entra na fila');assert.equal(m.fechado.valor,false);
+ const aviso=achar(m.tela(),n=>n.props?.className==='msg-erro');
+ assert.match([].concat(aviso.props.children).join(''),/Sala já está reservada neste horário por outro evento \(conferido agora no servidor\)\. Escolha outro horário ou outra agenda\./);
+ assert.equal(botao(m.tela(),'Salvar').props.disabled,true);
+ assert.equal(db.eventos[0].inicio,'2026-12-10T09:00:00','a reserva do aparelho não mudou');
+ // Muda o horário: o aviso some; horário livre no servidor grava.
+ campo('evi').props.onChange({target:{value:'14:00'}});campo('evf').props.onChange({target:{value:'15:00'}});
+ assert.equal(achar(m.tela(),n=>n.props?.className==='msg-erro'),undefined);
+ botao(m.tela(),'Salvar').props.onClick();await new Promise(r=>setTimeout(r,0));
+ assert.equal(gravacoes,1);assert.equal(m.fechado.valor,true);assert.match(m.toasts.at(-1),/aguardando confirmação/);
+ assert.ok(!servidor.some(r=>r.id!==id(41)&&sobrepoe(db.eventos[0],r)));
+ // Sem rede: grava na hora, "a confirmar".
+ online=false;
+ const sem=abrirModal({db,usuario:eu,inicial:db.eventos[0],mutar},{conferirReservaAoSalvar});
+ achar(sem.tela(),n=>n.props?.id==='evi').props.onChange({target:{value:'12:00'}});achar(sem.tela(),n=>n.props?.id==='evf').props.onChange({target:{value:'13:00'}});
+ botao(sem.tela(),'Salvar').props.onClick();
+ assert.equal(gravacoes,2);assert.equal(sem.fechado.valor,true);assert.match(sem.toasts.at(-1),/a confirmar/);
+});
+
+test('PEND-19: reativar reserva cancelada também confere no servidor; formulário fechado antes da resposta não grava',async()=>{
+ const {db}=estadoCalendario([{id:id(41),titulo:'Reserva cancelada',descricao:'',cor:'#123456',agenda_id:SALA,inicio:'2026-12-10T12:00:00Z',fim:'2026-12-10T13:00:00Z',status:'cancelado',publico:true,participantes:[id(1)],created_by:id(1)}]);
+ let gravacoes=0,resposta;
+ const lerTabela=()=>new Promise(r=>{resposta=r;});
+ const conferirReservaAoSalvar=(base,evento)=>conferirReserva(evento,{lerTabela,locais:base.eventos});
+ const m=abrirModal({db,usuario:db.usuarios[0],inicial:db.eventos[0],mutar:fn=>{gravacoes++;fn(db);}},{conferirReservaAoSalvar});
+ botao(m.tela(),'Reativar').props.onClick();
+ resposta([reservaServidor(50,'2026-12-10T12:30:00Z','2026-12-10T13:30:00Z')]);await new Promise(r=>setTimeout(r,0));
+ assert.equal(gravacoes,0);assert.equal(db.eventos[0].status,'cancelado');
+ assert.match([].concat(achar(m.tela(),n=>n.props?.className==='msg-erro').props.children).join(''),/já está reservada neste horário/);
+ // Fechado antes da resposta: a resposta que chega depois não grava nada.
+ const fechou=abrirModal({db,usuario:db.usuarios[0],inicial:db.eventos[0],mutar:fn=>{gravacoes++;fn(db);}},{conferirReservaAoSalvar});
+ botao(fechou.tela(),'Reativar').props.onClick();fechou.desmontar();resposta([]);await new Promise(r=>setTimeout(r,0));
+ assert.equal(gravacoes,0);assert.equal(db.eventos[0].status,'cancelado');
+ // Sem conflito, reativa.
+ const livre=abrirModal({db,usuario:db.usuarios[0],inicial:db.eventos[0],mutar:fn=>{gravacoes++;fn(db);}},{conferirReservaAoSalvar});
+ botao(livre.tela(),'Reativar').props.onClick();resposta([]);await new Promise(r=>setTimeout(r,0));
+ assert.equal(gravacoes,1);assert.equal(db.eventos[0].status,'ativo');
 });
