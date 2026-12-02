@@ -31,7 +31,9 @@ for(const mobile of [false,true]){
  await page.screenshot({path:`pend16-aviso-ficha-sem-vinculo${mobile?'-celular':''}.png`,fullPage:false});
  // Tenta salvar uma alteração: a tela recusa, explica e nada entra na fila.
  const telefone=page.getByLabel('Telefone',{exact:true}).first();await telefone.fill('(48) 99999-0000');
- await page.getByRole('button',{name:'Salvar alterações',exact:true}).click();
+ // Os controles fixos da fixture (botão "Verificar arquivo isolado", painel de diagnóstico) cobrem a barra de
+ // ações no canto da tela: o Salvar é acionado pelo teclado, como faria quem navega com Tab.
+ await page.getByRole('button',{name:'Salvar alterações',exact:true}).focus();await page.keyboard.press('Enter');
  await page.getByRole('alert').filter({hasText:/não está ligada a um cliente do Financeiro, por isso a alteração não pode ser salva/}).first().waitFor();
  await page.waitForTimeout(800);
  const estado=await page.evaluate(()=>({gravacoes:window.gravacoesFicha,moradores:window.baseFixture.integracao_moradores.find(e=>e.registro_id==='00000000-0000-4000-8000-000000000150').dados.requerente.telefone}));
