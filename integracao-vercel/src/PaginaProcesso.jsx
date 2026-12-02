@@ -4,7 +4,7 @@ import { linhaDocumentalAtual } from './documentos-pessoas.js';
 import { resumoSugestoesIA, contagemSugestoesIA, anotarSugestoesIA } from './documentos-ia-registro.js';
 import { cpfDispensado } from './pessoa-menor.js';
 import { temSessao, lerTabela as lerTabelaCompartilhada } from './dados-compartilhados.js';
-import { camposAlteradosFicha, achatar } from './ficha-alteracoes.js';
+import { camposAlteradosFicha, achatar, rascunhoAposRecarga } from './ficha-alteracoes.js';
 import { ESPERA_SALVAMENTO_AUTOMATICO_MS, rascunhoAposSalvar, podeSalvarSozinho, textoCadastroSalvo, textoBarraCadastro } from './ficha-salvamento.js';
 import { resolverCodigoMorador, mensagemCodigoRepetido, erroCodigoMorador, consultarCodigoNoServidor, outrosComCodigo } from "./codigo-morador.js";
 import { resolverQualificacaoCadastro, qualificacaoParaGravar } from './qualificacoes-nucleo.js';
@@ -243,11 +243,11 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [observacaoPendente,setObservacaoPendente] = useState(false);
   const [rascunho, setRascunho] = useState(() => {if(!p)return null;const base=({ ...extrair(p), codigo: p.codigo });if(pedidoAgente?.ajustes&&(perm.cadastro||perm.social)){base.requerente={...base.requerente,...pedidoAgente.ajustes};}return base;});
   const baseFormulario=useRef(p?({ ...extrair(p), codigo: p.codigo }):null);
+  // A decisão usa o rascunho mais recente: uma escolha feita logo depois de a ficha chegar de novo
+  // (antes deste efeito rodar) não pode ser apagada pela versão do servidor.
   useEffect(()=>{
-    if (camposAlteradosFicha(rascunho, baseFormulario.current).length) return;
-    const proximo=p ? { ...extrair(p), codigo: p.codigo } : null;
-    baseFormulario.current=proximo;
-    setRascunho(proximo);
+    const base=baseFormulario.current, proximo=p ? { ...extrair(p), codigo: p.codigo } : null;
+    setRascunho((atual)=>{ const r=rascunhoAposRecarga(atual, base, proximo); if (r===proximo) baseFormulario.current=proximo; return r; });
   },[p]); // eslint-disable-line react-hooks/exhaustive-deps
   const [iaPaths, setIaPaths] = useState([]);
   const iaSugestoes = useRef({});
