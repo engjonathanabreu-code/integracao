@@ -25,6 +25,7 @@ import {diaCivilEvento} from './calendario-ocorrencias.js';
 import {COLUNAS_FINANCEIRAS} from './contrato-financeiro.js';
 import {MENSAGEM_FICHA_SEM_VINCULO} from './vinculo-ficha.js';
 import {SETOR_POR_TIPO_PERFIL} from './permissoes.js';
+import {ideiaPlanejamento} from './planejamento-metas.js';
 
 const texto=v=>String(v??'').trim();
 const digitos=v=>String(v??'').replace(/\D/g,'');
@@ -36,8 +37,13 @@ const problema=(campo,regra,mensagem)=>({campo,regra,mensagem});
 /* ---------------- metas ---------------- */
 // metas_status_check (20261130011417): os quatro status de meta.
 export const STATUS_META=Object.freeze(['Em andamento','Aguardando aprovação','Concluído','Cancelado']);
+// Ideia e plano do Planejamento (status "Ideia" etc.) ficam só em integracao_metas, fora de
+// public.metas e da CHECK. Ao virar meta, a linha de public.metas é criada naquela
+// gravação: o status é conferido mesmo sem mudar.
 function statusMeta(depois,antes){
- if(!mudou(depois,antes,'status')||depois.status===undefined||STATUS_META.includes(depois.status))return null;
+ if(ideiaPlanejamento(depois))return null;
+ const entraNaTabela=antes==null||ideiaPlanejamento(antes);
+ if((!entraNaTabela&&!mudou(depois,antes,'status'))||depois.status===undefined||STATUS_META.includes(depois.status))return null;
  return problema('status','metas_status_check','Status da meta: escolha Em andamento, Aguardando aprovação, Concluído ou Cancelado.');
 }
 

@@ -27,6 +27,19 @@ test('status de meta: os quatro valores passam; outro texto é recusado',()=>{
  assert.deepEqual(validarRegistro('metas',{id:'m',status:'Antigo',titulo:'Novo'},{id:'m',status:'Antigo',titulo:'Velho'}),[]);
 });
 
+test('status de meta: ideia e plano do Planejamento ficam fora da regra; ao virar meta, o status é conferido',()=>{
+ const ideia={id:'m',status:'Ideia',planejamento:{tipo:'ideia'}};
+ const plano={id:'m',status:'Ideia',planejamento:{tipo:'plano'}};
+ assert.deepEqual(validarRegistro('metas',ideia),[],'ideia nova');
+ assert.deepEqual(validarRegistro('metas',plano,ideia),[],'ideia vira plano');
+ assert.deepEqual(validarRegistro('metas',{...plano,titulo:'Outro'},plano),[]);
+ // Meta do ERP marcada como ideia continua em public.metas: a regra vale.
+ assert.deepEqual(validarRegistro('metas',{...ideia,erpId:'e1'}).map(p=>p.regra),['metas_status_check']);
+ // Virar meta com status de ideia: public.metas recusaria.
+ assert.deepEqual(validarRegistro('metas',{id:'m',status:'Ideia'},plano).map(p=>p.regra),['metas_status_check']);
+ assert.deepEqual(validarRegistro('metas',{id:'m',status:'Em andamento'},plano),[]);
+});
+
 test('CPF/CNPJ do cliente: vazio, 11 ou 14 dígitos passam; outro tamanho é recusado',()=>{
  const ficha=(requerente)=>({id:'c',codigo:'ABC01_001',requerente});
  for(const cpf of ['','  ','123.456.789-09','12345678909','12.345.678/0001-95'])assert.deepEqual(validarRegistro('processos',ficha({cpf})),[],cpf);
