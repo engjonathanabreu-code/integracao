@@ -582,7 +582,10 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
   - "Mover cliente para outro município" não passa pela fila (RPC `integracao_mover_cliente_municipio`), mas grava
     código, município e remessa na mesma linha: `erroMovimentoMunicipio` recusa com a mensagem do validador, e uma
     recusa 23514 do banco é mostrada pela regra conhecida, não pelo texto cru da CHECK.
-  - A constante vira `false` quando o SQL `20261202050000` for aplicado.
+  - Desde 02/12/2026 a constante é `false`: o SQL `20261202050000` foi aplicado e o banco só confere o documento
+    quando ele muda. A ficha continua avisando o documento antigo. Os testes do caminho com a regra ligada usam
+    `simularBancoConfereDocumentoEmTodaGravacao(true)`. Se o SQL for revertido antes de o Financeiro corrigir os
+    documentos, a constante volta para `true`.
 - **Regras locais e regras de recusa:**
   - `ficha_sem_vinculo`, `usuario_setor_diretoria_tipo` e `usuario_perfil_so_administrador` estão em
     `REGRAS_VALIDADORES`, mas não em `REGRAS_VALIDACAO`. O banco não manda essas chaves: SVINC vem da preparação, e

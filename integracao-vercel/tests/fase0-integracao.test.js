@@ -64,7 +64,7 @@ import {correcaoPelaTela} from '../src/correcao-pendencia.js';
 import {acoesPendencia,gruposRecusasIguais,auditoriasSemEnvio} from '../src/acoes-pendencias.js';
 import {criarConfirmacoesMutacoes} from '../src/confirmacao-mutacoes.js';
 import {criarSaidasLista} from '../src/saidas-lista-pendencias.js';
-import {STATUS_META,FORMATO_CODIGO_CLIENTE,LIMITE_OCORRENCIAS_SERIE,RECORRENCIAS_EVENTO,REGRAS_VALIDADORES,validarRegistro} from '../src/validadores.js';
+import {STATUS_META,FORMATO_CODIGO_CLIENTE,LIMITE_OCORRENCIAS_SERIE,RECORRENCIAS_EVENTO,REGRAS_VALIDADORES,validarRegistro,simularBancoConfereDocumentoEmTodaGravacao} from '../src/validadores.js';
 import {STATUS_CRM} from '../src/crm-regras.js';
 import {regraDaFalha,REGRAS_VALIDACAO,detalhesValidacaoLocal} from '../src/diagnostico-validacao.js';
 import {diagnosticoOperacao} from '../src/diagnostico-sincronizacao.js';
@@ -1479,6 +1479,8 @@ const estadoVinculo=(ficha,ligada)=>({db:{processos:[{id:ficha}]},
  bindings:ligada?[{collection:'processos',id:ficha,table:'fin_receb_clientes',row:{id:CLI}}]:[]});
 
 test('(t) PEND-16, 17, 19 e 20 com a fila: o validador novo recusa a gravação nova na tela; a pendência já gravada não muda e grava',async()=>{
+ // PEND-17 com a regra ligada (banco sem o SQL do gatilho, como antes de 02/12/2026).
+ simularBancoConfereDocumentoEmTodaGravacao(true);
  const a=ambienteGeral({
   processos:[{id:P1,codigo:'ABC01_001',remessaId:REM,requerente:{nome:'Ana',tipoPessoa:'fisica',cpf:'123',telefone:''}}],
   eventos:[{id:EV,titulo:'Reunião',inicio:EVENTO_INICIO,recorrencia:'nenhuma'}],
@@ -1511,7 +1513,7 @@ test('(t) PEND-16, 17, 19 e 20 com a fila: o validador novo recusa a gravação 
   assert.deepEqual(diagnosticoOperacao(a.ler(A.id)).validacao,['fin_receb_clientes_cpf_cnpj_tamanho_check'],'anotada para o diagnóstico, sem valores');
   assert.deepEqual([a.atual('processos',P1).requerente.nome,a.atual('processos',P1).requerente.telefone],['Ana Maria','11999990000']);
   assert.deepEqual(ativos(await a.itens()),[]);
- }finally{a.diario.fechar();}
+ }finally{a.diario.fechar();simularBancoConfereDocumentoEmTodaGravacao(false);}
 });
 
 test('(u) PEND-15, 18 e 19 com a Fase 1: recusa com regra nova, pelo texto ou pela chave, compõe com a correção pela tela e grava uma vez',async()=>{

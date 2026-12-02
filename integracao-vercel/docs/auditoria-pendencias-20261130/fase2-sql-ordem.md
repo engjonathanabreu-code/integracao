@@ -61,3 +61,17 @@ Nenhum destes SQL endurece regra, então nenhum depende da consulta de versões 
 
 Se um destes SQL for aplicado depois de outro que mexa na mesma função (não é o caso
 hoje), a guarda por md5 recusa e ele precisa partir da definição já aplicada.
+
+## Aplicação (02/12/2026)
+
+Com o ok do dono, os SQL desta lista foram aplicados em 02/12/2026 e registrados em
+`supabase/migrations/` com o cabeçalho "APLICADA em". Antes de aplicar, a guarda por md5 de
+cada um foi conferida de novo: as mudanças do CRM do mesmo dia (`20261202161224`) não
+mexeram em nenhuma função guardada.
+
+- O aplicativo da Fase 2 foi publicado com `BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO = true`
+  (mais restrito que o banco só para os 22 clientes). A versão seguinte troca para `false`.
+- PEND-20: o dono decidiu que o perfil tipo Topografia com setor "Projetos" é da
+  Topografia. O setor foi trocado para Topografia antes do SQL, e nenhum perfil mudou de
+  setor no Integração.
+

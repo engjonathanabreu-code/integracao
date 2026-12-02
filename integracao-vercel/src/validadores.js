@@ -64,10 +64,13 @@ function documentoCliente(depois,antes){
 // de fin_receb_clientes: mudar nome, código, município, remessa, situação ou condições
 // de venda de um deles é recusado (23514) por um documento que ninguém tocou. Exceção
 // única à regra "valor antigo não impede outra alteração": aqui o banco impede.
-// Vira false quando o SQL que só confere o documento quando ele muda
-// (supabase/operacoes/pendencias-20261130/20261202050000_cpf_cnpj_confere_so_quando_muda.sql)
-// estiver aplicado; aí o documento antigo só gera o aviso da ficha.
-export const BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO=true;
+// Desde 02/12/2026 é false: o SQL que só confere o documento quando ele muda
+// (supabase/migrations/20261202050000_cpf_cnpj_confere_so_quando_muda.sql) foi aplicado,
+// e o documento antigo só gera o aviso da ficha. Se ele for revertido sem o Financeiro ter
+// corrigido os documentos, volte para true.
+export let BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO=false;
+// Só para os testes que cobrem o banco sem aquele SQL (a regra ligada).
+export function simularBancoConfereDocumentoEmTodaGravacao(ligado){BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO=!!ligado;}
 // Campos do aplicativo gravados em colunas de fin_receb_clientes (mapa de processos em
 // src/dados-compartilhados.js), fora o próprio documento.
 const CAMPOS_LINHA_CLIENTE=Object.freeze(['codigo','municipioId','remessaId','situacao','requerente.nome','comercial.primeiroVencimento',...Object.keys(COLUNAS_FINANCEIRAS).map(k=>`comercial.${k}`)]);
