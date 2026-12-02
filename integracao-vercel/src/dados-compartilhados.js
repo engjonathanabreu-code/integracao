@@ -28,7 +28,7 @@ let session = null, refreshing = null, sessaoEpoch=0, sessaoAbort=new AbortContr
 let estadoAtual='ausente';
 const MARGEM_RENOVACAO_MS=120000;
 // Somente RPCs STABLE (sem escrita no banco), conferidas nas migrations, são repetidas como leitura.
-const RPC_LEITURA=new Set(['integracao_moradores_carga','integracao_consultar_pedido','integracao_atribuicoes_contrato_ler','integracao_contagens_clientes','integracao_eventos']);
+const RPC_LEITURA=new Set(['integracao_moradores_carga','integracao_consultar_pedido','integracao_atribuicoes_contrato_ler','integracao_contagens_clientes','integracao_eventos','integracao_crm_candidatos_conversao']);
 const expiracaoSessao=dados=>{
   // Relativa ao recebimento: tolera relógio do aparelho adiantado ou atrasado.
   const s=Number(dados?.expires_in);

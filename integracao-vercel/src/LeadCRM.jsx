@@ -8,6 +8,7 @@ import {useModulo,EstadoModulo} from './modulo-ui.jsx';
 import {invalidarIndiceClientes} from './dados-compartilhados.js';
 import {CAMPOS_NEGOCIACAO} from './crm-negociacao.js';
 import {editarConciliado} from './edicao-conciliada.js';
+import {normalizarCandidatos,pedidoConversao} from './crm-conversao.js';
 export function CadastrarLead({salvar,cancelar,ocupado,comerciais,usuario,erro,inicial}){
  const alerta=useRef(null);
  useEffect(()=>{if(erro&&alerta.current){alerta.current.focus();alerta.current.scrollIntoView({block:'nearest'});}},[erro]);
@@ -20,9 +21,12 @@ export function RemessaLead({card,municipio,setMunicipio,remessa,setRemessa}){
  const m=useModulo(async()=>{const [municipios,remessas]=await Promise.all([listarCRM('fin_receb_municipios','&order=nome.asc'),municipio?listarCRM('fin_receb_remessas',`&municipio_id=eq.${encodeURIComponent(municipio)}&ativo=eq.true&order=created_at.desc,id.desc`):Promise.resolve([])]);return {municipios,remessas};},[municipio],['clientes']);
  return <section className="crm-painel"><h3>Confirmar cadastro no município</h3><EstadoModulo modulo={m}/><CampoCRM nome="Município do contrato"><select className="inp" required disabled={!!card.lead_municipio_id} value={municipio} onChange={e=>{setMunicipio(e.target.value);setRemessa('');}}><option value="">Selecione</option>{m.dados?.municipios.map(x=><option key={x.id} value={x.id}>{x.nome} / {x.uf}</option>)}</select></CampoCRM><CampoCRM nome="Remessa do contrato"><select className="inp" required value={remessa} onChange={e=>setRemessa(e.target.value)}><option value="">Confirme a remessa</option>{m.dados?.remessas.map((x,i)=><option key={x.id} value={x.id}>{x.codigo} · {x.nome||'Sem título'}{i===0?' — mais recente':''}</option>)}</select></CampoCRM>{m.dados?.remessas[0]&&<button className="btn btn-sm" type="button" onClick={()=>setRemessa(m.dados.remessas[0].id)}>Usar remessa mais recente: {m.dados.remessas[0].codigo}</button>}{municipio&&m.dados&&!m.dados.remessas.length&&<p>Este município não possui remessa ativa. Solicite o cadastro de uma remessa à administração antes de confirmar.</p>}<p className="ajuda">Ao salvar, o lead vira cliente desta remessa. Os documentos poderão ser cadastrados depois em Abrir cadastro.</p></section>;
 }
-export const converterLead=async(card,dados,anterior,municipio,remessa)=>{
+// Clientes do município que parecem a pessoa do lead (servidor confere a permissão no cartão).
+export const buscarCandidatosConversao=async(card,municipio)=>normalizarCandidatos(await rpcCRM('integracao_crm_candidatos_conversao',{p_card:card.id,p_municipio:municipio}));
+// escolha.cliente: liga a venda ao cadastro existente; sem escolha: cria cadastro novo (confirmado).
+export const converterLead=async(card,dados,anterior,municipio,remessa,escolha={})=>{
  const campos=['status',...CAMPOS_NEGOCIACAO],selecionar=x=>Object.fromEntries(campos.map(k=>[k,x[k]??null]));
  return editarConciliado({anterior:selecionar(anterior),local:selecionar(dados),sempreGravar:true,
  ler:async()=>{const r=(await listarCRM('integracao_crm_cards',`&id=eq.${encodeURIComponent(card.id)}`))[0];return r?selecionar(r):null;},
- gravar:async(novo,base)=>{const resultado=await rpcCRM('integracao_crm_converter_lead',{p_card:card.id,p_municipio:municipio,p_remessa:remessa,p_dados:{...base,...novo},p_anterior:base});invalidarIndiceClientes();return resultado;}});
+ gravar:async(novo,base)=>{const {rpc,corpo}=pedidoConversao({card:card.id,municipio,remessa,dados:{...base,...novo},anterior:base,escolha});const resultado=await rpcCRM(rpc,corpo);invalidarIndiceClientes();return resultado;}});
 };
