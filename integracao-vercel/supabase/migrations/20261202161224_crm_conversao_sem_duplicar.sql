@@ -1,6 +1,7 @@
 -- CRM: conversão de lead sem cadastro duplicado (02/12/2026).
 --
--- PREPARADO, NÃO APLICADO. Reversão: crm_conversao_sem_duplicar-reversao.sql (mesma pasta).
+-- APLICADA em 02/12/2026 com autorização do dono (versão registrada 20261202161224).
+-- Reversão: supabase/operacoes/crm-duplicados-20261202/crm_conversao_sem_duplicar-reversao.sql.
 -- Teste: tests/crm-conversao-sem-duplicar-sql.test.js (PGlite, sobre o recorte vigente
 -- em tests/fixtures/crm-conversao-vigente.sql).
 --

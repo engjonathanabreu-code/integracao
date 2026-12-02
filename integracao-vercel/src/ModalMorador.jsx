@@ -2,6 +2,8 @@ import { INSTRUCAO_RESIDENCIA_SEIS_MESES, avaliarPrazoResidencia } from './prazo
 import { destinoDocumento } from './documentos-pessoas.js';
 import { conferirNovoMorador } from './novo-morador.js';
 import { erroCodigoMorador, proximoNumeroLivreMorador } from "./codigo-morador.js";
+import { reservarCodigoCliente, chamadaReservaCodigo } from "./codigo-cliente-reserva.js";
+import { requisicao, temSessao } from "./dados-compartilhados.js";
 import { regrasDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_DOCUMENTO_IA } from "./documentos-ia-envio.js";
 import { selecaoInicialSugestoes, sugestoesSelecionadas } from "./documentos-ia-plausibilidade.js";
@@ -62,6 +64,10 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
   const [selecaoIA, setSelecaoIA] = useState({});
   const [preenchidos, setPreenchidos] = useState(0);
   const [confirmarSaida, setConfirmarSaida] = useState(null);
+  // PEND-18: reserva do número no servidor ao concluir (um pedido de reserva por remessa nesta abertura).
+  const [reservando, setReservando] = useState(false);
+  const pedidosReserva = useRef({}), aberto = useRef(true);
+  useEffect(() => { aberto.current = true; return () => { aberto.current = false; }; }, []);
   const inputRef = useRef(null);
   // One client id and one operation id per opening: a repeated "Concluir"
   // (double click, slow render) never registers a second client.
@@ -173,7 +179,16 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
   const descartarTudo = () => { arquivosRef.current = {}; };
   const fechar = () => { const saida = confirmacaoSaidaNovoMorador({ passo, nome, telefone, cpf, documentosAnalisados: fila.filter((i) => i.estado === "ok").length }); if (saida) setConfirmarSaida(saida); else { descartarTudo(); onFechar(); } };
   // USO-C9: "Concluir e cadastrar outro" grava pelo mesmo caminho e já reabre o Novo morador.
-  const concluir = (proximo) => { if (concluido.current) return; concluido.current = true; try { descartarTudo(); onSalvar(rascunhoRef.current, { idOperacao: idOperacaoMorador.current, docs: fila.filter((i) => i.estado === "ok").length, campos: preenchidos, simulados: fila.filter((i) => i.simulado).length, proximo: proximo === true }); } catch (e) { concluido.current = false; throw e; } };
+  // PEND-18: com internet, o número vem de uma reserva no servidor (dois aparelhos na mesma remessa não
+  // recebem o mesmo). Sem internet, sem resposta em 8 s ou sem a função no banco, fica o número do aparelho.
+  const reservarNumero = async () => {
+    const np = rascunhoRef.current;
+    if (AMBIENTE.DEMO || !np?.remessaId || !temSessao() || navigator.onLine === false) return;
+    const pedido = pedidosReserva.current[np.remessaId] || (pedidosReserva.current[np.remessaId] = uid("res"));
+    const reserva = await reservarCodigoCliente({ pedido, remessaId: np.remessaId, montarCodigo: (n) => codigoCliente(db, np.remessaId, n), minimo: proximoNumeroCliente(db, np.remessaId) }, chamadaReservaCodigo(requisicao));
+    if (reserva && rascunhoRef.current === np) definirRascunho({ ...np, codigo: reserva.codigo, numeroCliente: reserva.numero });
+  };
+  const concluir = (proximo) => { if (concluido.current) return; concluido.current = true; const codigoPrevisto = rascunhoRef.current?.codigo; setReservando(true); reservarNumero().catch(() => {}).then(() => { if (!aberto.current) return; setReservando(false); try { descartarTudo(); onSalvar(rascunhoRef.current, { idOperacao: idOperacaoMorador.current, docs: fila.filter((i) => i.estado === "ok").length, campos: preenchidos, simulados: fila.filter((i) => i.simulado).length, codigoPrevisto, proximo: proximo === true }); } catch (e) { concluido.current = false; throw e; } }); };
 
   const pendentesFila = fila.filter((i) => i.estado === "fila").length;
   const cpfDivergente = divergencias.some((d) => d.cpf);
@@ -365,7 +380,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
         </div>
       )}
       <div className="ajuda" style={{ marginTop: 12 }}>
-        {cpfDivergente ? "Resolva a diferença de CPF para concluir." : divergencias.length > 0 ? "Preencha os campos escolhidos ou dispense as sugestões da IA para concluir." : pendentesFila > 0 ? "Analise os documentos da fila ou remova-os para concluir." : "Documentos que faltarem podem ser adicionados depois, na aba Documentos e IA da ficha."}
+        {reservando ? "Reservando o número do cliente no servidor…" : cpfDivergente ? "Resolva a diferença de CPF para concluir." : divergencias.length > 0 ? "Preencha os campos escolhidos ou dispense as sugestões da IA para concluir." : pendentesFila > 0 ? "Analise os documentos da fila ou remova-os para concluir." : "Documentos que faltarem podem ser adicionados depois, na aba Documentos e IA da ficha."}
       </div>
       {confirmarSaida && <ModalConfirmar {...confirmarSaida} onFechar={() => setConfirmarSaida(null)} onConfirmar={() => { setConfirmarSaida(null); descartarTudo(); onFechar(); }} />}
     </Modal>

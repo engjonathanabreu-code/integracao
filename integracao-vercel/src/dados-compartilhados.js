@@ -8,7 +8,7 @@ import {registrarContrato,limparContratos} from './permissoes-contrato.js';
 import {ideiaPlanejamento} from './planejamento-metas.js';
 import {buscarREST} from './transporte-rest.js';
 import {horarioNovoChecklist} from './contrato-checklist.js';
-import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from './permissoes.js';
+import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL,rotuloPerfilDoSetor} from './permissoes.js';
 import {expandirResumo} from './resumo-transporte.js';
 import {falhaTransitoria} from './sincronizacao-regras.js';
 import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNovos} from './leitura-incremental.js';
@@ -330,7 +330,12 @@ export function projetar(base, local) {
   }
   for(const c of ['auditoria','notificacoes','regrasIA','tiposDocumento','advogados','camposComercial'])if(Array.isArray(db[c]))db[c]=db[c].filter(r=>!r._compartilhado);
   const names = Object.fromEntries(base.profiles.map(p => [p.id,p.nome]));
-  const extra = new Map(extrasProjetados.map(r => [`${r.colecao}:${r.registro_id}`,r]));
+  // PEND-20: a linha erp_<id> é a que recebe as gravações; uma linha antiga religada a ela (id local) não a substitui.
+  // Decide pelo registro_id de origem (a linha erp_<id> também vira objeto novo quando o alias existe), não pela ordem.
+  // A chave é única por linha de origem: só a canônica (registro_id já igual à chave) substitui o que estiver no Map.
+  const extra = new Map();
+  extrasProjetados.forEach((r,i)=>{const k=`${r.colecao}:${r.registro_id}`,canonica=base.integracao_complementos[i].registro_id===r.registro_id;
+    if(!canonica&&extra.has(k))return;extra.set(k,r);});
   const bind = (collection, row, view, map, table, parent = null) => {
     const p=parent?(db[parent.collection]||[]).find(x=>x.id===parent.id):null;
     const siblings=parent ? (parent.childId?p?.[parent.field]?.find(x=>x.id===parent.childId)?.[parent.childField]:p?.[parent.field]) : db[collection];
@@ -367,15 +372,25 @@ export function projetar(base, local) {
     rows.forEach(x => { x._compartilhado = true; });
   };
   const direct = fields => Object.fromEntries(fields.split(',').map(x => [x,x]));
-  merge('usuarios', base.profiles.map(p => bind('usuarios',p,{id:userId(p.id),erpRef:p.id,nome:p.nome,email:p.email || '',tipoERP:p.tipo,setorERP:p.setor,setor:setorDoPerfilERP(p, sectors),funcao:p.tipo?.startsWith('Diretor') || p.tipo === 'Administrador' ? 'Diretor' : 'Analista',ativo:p.ativo !== false,origem:'ERP',online:false,agendaPessoal:[],calendarioOculto:[]},{nome:'nome',email:'email',ativo:'ativo'},'profiles')));
+  merge('usuarios', base.profiles.map(p => bind('usuarios',p,{id:userId(p.id),erpRef:p.id,nome:p.nome,email:p.email || '',tipoERP:p.tipo,setorERP:p.setor,setor:setorDoPerfilERP(p, sectors),funcao:p.tipo?.startsWith('Diretor') || p.tipo === 'Administrador' ? 'Diretor' : 'Analista',ativo:p.ativo !== false,origem:'ERP',online:false,agendaPessoal:[],calendarioOculto:[]},{nome:'nome',email:'email',ativo:'ativo',setor:{column:'setor',encode:rotuloPerfilDoSetor}},'profiles')));
   const uid = id => db.usuarios.find(x=>x.erpRef===id)?.id || userId(id);
   merge('municipios',base.fin_receb_municipios.map(m=>bind('municipios',m,{id:m.id,nome:m.nome,uf:m.uf,prefixo:m.prefixo,origem:['ERP'],criado:text(m.created_at).slice(0,10)},direct('nome,uf,prefixo'),'fin_receb_municipios')));
   merge('remessas',(base.fin_receb_remessas||[]).map(r=>bind('remessas',r,{id:r.id,municipioId:r.municipio_id,numero:Number(text(r.codigo).match(/\d+$/)?.[0])||1,titulo:r.nome||r.codigo,criada:text(r.created_at).slice(0,10),origem:['ERP'],externo:{financeiro:r.id}}, {titulo:'nome',municipioId:'municipio_id'},'fin_receb_remessas')));
   const pessoa=()=>({nome:'',statusCRM:'',statusFinanceiro:'',sexo:'',nacionalidade:'Brasileira',rg:'',rgOrgao:'',cpf:'',nascimento:'',mae:'',pai:'',estadoCivil:'',regimeBens:'',dataUniao:'',profissao:'',renda:'',telefone:'',email:''});
   const residentsByReference=new Map(base.integracao_complementos.filter(e=>e.colecao==='processos'&&e.referencia_id).map(e=>[e.referencia_id,e.registro_id]));
+  const residentRows=new Map(base.integracao_complementos.filter(e=>e.colecao==='processos').map(e=>[e.registro_id,e]));
   merge('processos',(base.fin_receb_clientes||[]).map(r=>{
-    const found=(db.processos||[]).find(p=>p.id===r.id || p.financeiroRef===r.id);
-    const old=found?._resumo?{id:found.id}:found||{id:residentsByReference.get(r.id)||r.id};
+    let found=(db.processos||[]).find(p=>p.id===r.id || p.financeiroRef===r.id);
+    // PEND-16: a referência gravada no servidor vale mais que a ligação da base local
+    // anterior. Depois de uma religação, não fica com o cliente a ficha cuja linha aponta
+    // para outro cliente, nem, quando outra ficha aponta para ele, a ficha automática
+    // (id = cliente, sem linha própria) ou a ficha com linha sem referência.
+    const ref=residentsByReference.get(r.id);
+    if(found&&found.id!==ref){
+      const linha=residentRows.get(found.id);
+      if(linha?linha.referencia_id!==r.id&&(ref||linha.referencia_id):ref&&found.id===r.id)found=ref?(db.processos||[]).find(p=>p.id===ref)||null:null;
+    }
+    const old=found?._resumo?{id:found.id}:found||{id:ref||r.id};
     return bind('processos',r,{id:old?.id||r.id,financeiroRef:r.id,municipioId:r.municipio_id,remessaId:r.remessa_id,codigo:r.codigo,nucleoId:old?.nucleoId||'',etapa:old?.etapa||0,situacao:r.ativo?'Ativo':'Inativo',motivoSituacao:old?.motivoSituacao||'',requerente:{...pessoa(),...old?.requerente,nome:r.nome,cpf:r.cpf_cnpj||''},conjuge:old?.conjuge||pessoa(),endereco:old?.endereco||{logradouro:'',numero:'',complemento:'',bairro:'',municipio:'',uf:'',cep:''},imovel:old?.imovel||{area:'',comprovantePosse:''},social:old?.social||{ocupantes:'',rendaFamiliar:'',possuiImovel:'',modalidade:''},extras:old?.extras||{},docs:old?.docs||[],checks:old?.checks||{},campos:old?.campos||{},campo:old?.campo||{respostas:{},fotos:[],data:'',por:'',geo:null},numeroCliente:numeroDoCodigoMorador(r.codigo),unidades:old?.unidades||[{id:`unidade_${r.id}`,area:'',memorial:'',loteQuadra:''}]}, {codigo:'codigo',municipioId:'municipio_id',remessaId:'remessa_id','requerente.nome':'nome','requerente.cpf':'cpf_cnpj',situacao:{column:'ativo',encode:v=>v==='Ativo'}},'fin_receb_clientes');
   }));
   // Municípios sintéticos (criados só a partir do nome no kanban, id "municipio_...") são substituídos pelo registro real
@@ -684,7 +699,8 @@ export function complementos(before,after,state,actor) {
       const old=array?(before[collection]||[]).find(x=>x.id===r.id):{id:collection,valor:before[collection]};
       if(eq(old,r)) continue;
       const b=state.bindings.find(b=>!b.parent && b.collection===collection && b.id===r.id);
-      const excluded=new Set([...ignored,...Object.keys(b?.map||{}),...(b?nestedFields[collection]||[]:[])]);
+      // PEND-20: de usuário ligado ao perfil, identidade e campos do perfil nunca vão para o complemento (a projeção não os lê dali).
+      const excluded=new Set([...ignored,...Object.keys(b?.map||{}),...(b?nestedFields[collection]||[]:[]),...(b?.table==='profiles'?['setor','setorERP','tipoERP','erpRef','id','origem']:[])]);
       const prior=state.base.integracao_complementos.find(x=>x.colecao===(array?collection:'config') && x.registro_id===r.id);
       const data={...(prior?.dados||{})};
       const initialOwn=!b&&!prior;

@@ -1,0 +1,524 @@
+{
+ "descricao": "CHECK simples (lista de valores ou formato) do schema public, lidas do catálogo do banco de produção. Referência do teste de contrato app × banco (PEND-14). Não edite à mão: regenere com scripts/gerar-catalogo-checks.mjs.",
+ "projeto": "ycdsyilyvaxslkwbkxyo",
+ "gerado_em": "2026-12-02",
+ "total": 86,
+ "restricoes": [
+  {
+   "tabela": "erp_agendas",
+   "restricao": "erp_agendas_cor_check",
+   "validada": true,
+   "definicao": "CHECK ((cor ~ '^#[0-9A-Fa-f]{6}$'::text))"
+  },
+  {
+   "tabela": "erp_conversas",
+   "restricao": "erp_conversas_tipo_check",
+   "validada": true,
+   "definicao": "CHECK ((tipo = ANY (ARRAY['direto'::text, 'grupo'::text])))"
+  },
+  {
+   "tabela": "erp_cores_prazos",
+   "restricao": "erp_cores_prazos_cor_check",
+   "validada": true,
+   "definicao": "CHECK ((cor ~ '^#[0-9a-fA-F]{6}$'::text))"
+  },
+  {
+   "tabela": "erp_evento_respostas",
+   "restricao": "erp_evento_respostas_resposta_check",
+   "validada": true,
+   "definicao": "CHECK ((resposta = ANY (ARRAY['aceito'::text, 'recusado'::text])))"
+  },
+  {
+   "tabela": "erp_eventos",
+   "restricao": "erp_eventos_cor_check",
+   "validada": true,
+   "definicao": "CHECK ((cor ~ '^#[0-9a-fA-F]{6}$'::text))"
+  },
+  {
+   "tabela": "erp_eventos",
+   "restricao": "erp_eventos_recorrencia_check",
+   "validada": true,
+   "definicao": "CHECK ((recorrencia = ANY (ARRAY['nenhuma'::text, 'diaria'::text, 'semanal'::text, 'mensal'::text])))"
+  },
+  {
+   "tabela": "erp_eventos",
+   "restricao": "erp_eventos_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['ativo'::text, 'concluido'::text, 'cancelado'::text])))"
+  },
+  {
+   "tabela": "erp_exclusoes_chat",
+   "restricao": "erp_exclusoes_chat_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['pendente'::text, 'aprovado'::text, 'rejeitado'::text])))"
+  },
+  {
+   "tabela": "etapas_plano",
+   "restricao": "etapas_plano_icone_check",
+   "validada": true,
+   "definicao": "CHECK (((icone IS NULL) OR (icone ~ '^(none|reurb:[a-z][a-z0-9-]{0,48}|ui:[a-z][a-z0-9-]{0,48})$'::text)))"
+  },
+  {
+   "tabela": "etapas_plano",
+   "restricao": "etapas_plano_prioridade_check",
+   "validada": true,
+   "definicao": "CHECK ((prioridade = ANY (ARRAY['Baixa'::text, 'Normal'::text, 'Alta'::text, 'Urgente'::text])))"
+  },
+  {
+   "tabela": "etapas_plano",
+   "restricao": "etapas_plano_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Pendente'::text, 'Aguardando'::text, 'Em andamento'::text, 'Em revisão'::text, 'Concluída'::text, 'Bloqueada'::text])))"
+  },
+  {
+   "tabela": "etapas_projeto",
+   "restricao": "etapas_projeto_icone_check",
+   "validada": true,
+   "definicao": "CHECK (((icone IS NULL) OR (icone ~ '^(none|reurb:[a-z][a-z0-9-]{0,48}|ui:[a-z][a-z0-9-]{0,48})$'::text)))"
+  },
+  {
+   "tabela": "etapas_projeto",
+   "restricao": "etapas_projeto_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Pendente'::text, 'Em andamento'::text, 'Concluída'::text, 'Bloqueada'::text])))"
+  },
+  {
+   "tabela": "fin_receb_parcelas",
+   "restricao": "fin_receb_parcelas_origem_baixa_check",
+   "validada": true,
+   "definicao": "CHECK ((origem_baixa = ANY (ARRAY['manual'::text, 'relatorio'::text, 'ailos'::text])))"
+  },
+  {
+   "tabela": "fin_receb_parcelas",
+   "restricao": "fin_receb_parcelas_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Pendente'::text, 'Pago'::text, 'Parcial'::text, 'Inadimplente'::text, 'Cancelado'::text])))"
+  },
+  {
+   "tabela": "fin_receb_parcelas",
+   "restricao": "fin_receb_parcelas_tipo_check",
+   "validada": true,
+   "definicao": "CHECK ((tipo = ANY (ARRAY['Parcela'::text, 'Entrada'::text])))"
+  },
+  {
+   "tabela": "financeiro_veiculos",
+   "restricao": "financeiro_veiculos_id_check",
+   "validada": true,
+   "definicao": "CHECK ((id = ANY (ARRAY['gol'::text, 'hb20'::text])))"
+  },
+  {
+   "tabela": "financeiro_veiculos_arquivos",
+   "restricao": "financeiro_veiculos_arquivos_etapa_check",
+   "validada": true,
+   "definicao": "CHECK ((etapa = ANY (ARRAY['retirada'::text, 'devolucao'::text, 'relato'::text])))"
+  },
+  {
+   "tabela": "financeiro_veiculos_relatos",
+   "restricao": "financeiro_veiculos_relatos_natureza_check",
+   "validada": true,
+   "definicao": "CHECK ((natureza = 'Alegação pendente de apuração'::text))"
+  },
+  {
+   "tabela": "financeiro_veiculos_usos",
+   "restricao": "financeiro_veiculos_usos_estado_check",
+   "validada": true,
+   "definicao": "CHECK ((estado = ANY (ARRAY['aberto'::text, 'devolvido'::text, 'cancelado'::text])))"
+  },
+  {
+   "tabela": "integracao_acessos",
+   "restricao": "integracao_acessos_evento_check",
+   "validada": true,
+   "definicao": "CHECK ((evento = ANY (ARRAY['login'::text, 'logout'::text])))"
+  },
+  {
+   "tabela": "integracao_acessos",
+   "restricao": "integracao_acessos_motivo_check",
+   "validada": true,
+   "definicao": "CHECK ((motivo = ANY (ARRAY['autenticacao'::text, 'manual'::text, 'inatividade'::text])))"
+  },
+  {
+   "tabela": "integracao_agente_estrategias",
+   "restricao": "integracao_agente_estrategias_agente_check",
+   "validada": true,
+   "definicao": "CHECK ((agente = ANY (ARRAY['tecnico'::text, 'comercial'::text])))"
+  },
+  {
+   "tabela": "integracao_agentes_pessoais_registros",
+   "restricao": "integracao_agentes_pessoais_registros_kind_check",
+   "validada": true,
+   "definicao": "CHECK ((kind = ANY (ARRAY['log'::text, 'file'::text, 'message'::text, 'avatar'::text])))"
+  },
+  {
+   "tabela": "integracao_arquivos",
+   "restricao": "integracao_arquivos_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'arquivos'::text))"
+  },
+  {
+   "tabela": "integracao_auditoria",
+   "restricao": "integracao_auditoria_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'auditoria'::text))"
+  },
+  {
+   "tabela": "integracao_calendario",
+   "restricao": "integracao_calendario_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = ANY (ARRAY['eventos'::text, 'agendas'::text])))"
+  },
+  {
+   "tabela": "integracao_calendario_fila",
+   "restricao": "integracao_calendario_fila_tipo_check",
+   "validada": true,
+   "definicao": "CHECK ((tipo = ANY (ARRAY['convite'::text, 'atualizacao'::text, 'cancelamento'::text])))"
+  },
+  {
+   "tabela": "integracao_chat",
+   "restricao": "integracao_chat_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = ANY (ARRAY['conversas'::text, 'mensagens'::text])))"
+  },
+  {
+   "tabela": "integracao_configuracoes",
+   "restricao": "integracao_configuracoes_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = ANY (ARRAY['config'::text, 'regrasIA'::text, 'tiposDocumento'::text, 'advogados'::text, 'camposComercial'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_ativacoes",
+   "restricao": "integracao_crm_ativacoes_origem_check",
+   "validada": true,
+   "definicao": "CHECK ((origem = ANY (ARRAY['registro'::text, 'historico'::text, 'estimado'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_cards",
+   "restricao": "crm_lead_cpf_formato",
+   "validada": true,
+   "definicao": "CHECK (((lead_cpf IS NULL) OR (lead_cpf ~ '^[0-9]{3}\\.[0-9]{3}\\.[0-9]{3}-[0-9]{2}$'::text) OR (lead_cpf ~ '^[0-9]{2}\\.[0-9]{3}\\.[0-9]{3}/[0-9]{4}-[0-9]{2}$'::text)))"
+  },
+  {
+   "tabela": "integracao_crm_cards",
+   "restricao": "integracao_crm_cards_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Cliente novo'::text, 'Negociação'::text, 'Contrato'::text, 'Cliente ativo'::text, 'Perdido'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_followups",
+   "restricao": "integracao_crm_followups_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['pendente'::text, 'feito'::text, 'unificado'::text, 'arquivado'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_institucionais",
+   "restricao": "integracao_crm_institucionais_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Em negociação'::text, 'Ganho'::text, 'Perdido'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_institucionais_followups",
+   "restricao": "integracao_crm_institucionais_followups_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['pendente'::text, 'feito'::text, 'cancelado'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_metas",
+   "restricao": "integracao_crm_metas_escopo_check",
+   "validada": true,
+   "definicao": "CHECK ((escopo = ANY (ARRAY['usuario'::text, 'setor'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_metas",
+   "restricao": "integracao_crm_metas_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['ativa'::text, 'cancelada'::text])))"
+  },
+  {
+   "tabela": "integracao_crm_metas",
+   "restricao": "integracao_crm_metas_unidade_check",
+   "validada": true,
+   "definicao": "CHECK ((unidade = ANY (ARRAY['quantidade'::text, 'valor'::text])))"
+  },
+  {
+   "tabela": "integracao_documental_arquivos",
+   "restricao": "integracao_documental_arquivos_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['recebido'::text, 'arquivado'::text, 'conforme'::text, 'correcao'::text, 'revisao'::text])))"
+  },
+  {
+   "tabela": "integracao_documentos_observacoes",
+   "restricao": "integracao_documentos_observacoes_ultima_acao_check",
+   "validada": true,
+   "definicao": "CHECK ((ultima_acao = ANY (ARRAY['criar'::text, 'editar'::text, 'excluir'::text, 'restaurar'::text])))"
+  },
+  {
+   "tabela": "integracao_financeiro_lembretes",
+   "restricao": "integracao_financeiro_lembretes_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['pendente'::text, 'enviando'::text, 'enviado'::text, 'erro'::text, 'incerto'::text, 'cancelado'::text])))"
+  },
+  {
+   "tabela": "integracao_ia_eventos",
+   "restricao": "integracao_ia_eventos_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'done'::text, 'review'::text])))"
+  },
+  {
+   "tabela": "integracao_marketing_grupos",
+   "restricao": "integracao_marketing_grupos_link_check",
+   "validada": true,
+   "definicao": "CHECK (((link IS NULL) OR (link ~ '^https://chat[.]whatsapp[.]com/[A-Za-z0-9/?=&_-]+$'::text)))"
+  },
+  {
+   "tabela": "integracao_marketing_grupos",
+   "restricao": "integracao_marketing_grupos_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Em preparação'::text, 'Ativo'::text, 'Pausado'::text])))"
+  },
+  {
+   "tabela": "integracao_marketing_rotina",
+   "restricao": "integracao_marketing_rotina_modulo_check",
+   "validada": true,
+   "definicao": "CHECK ((modulo = ANY (ARRAY['marketing'::text, 'financeiro'::text])))"
+  },
+  {
+   "tabela": "integracao_marketing_rotina",
+   "restricao": "integracao_marketing_rotina_prioridade_check",
+   "validada": true,
+   "definicao": "CHECK ((prioridade = ANY (ARRAY['Baixa'::text, 'Normal'::text, 'Alta'::text])))"
+  },
+  {
+   "tabela": "integracao_marketing_rotina",
+   "restricao": "integracao_marketing_rotina_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['A fazer'::text, 'Em andamento'::text, 'Concluído'::text])))"
+  },
+  {
+   "tabela": "integracao_metas",
+   "restricao": "integracao_metas_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = ANY (ARRAY['metas'::text, 'checklist'::text, 'arquivos'::text])))"
+  },
+  {
+   "tabela": "integracao_moradores",
+   "restricao": "integracao_moradores_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'processos'::text))"
+  },
+  {
+   "tabela": "integracao_municipios",
+   "restricao": "integracao_municipios_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'municipios'::text))"
+  },
+  {
+   "tabela": "integracao_notificacoes",
+   "restricao": "integracao_notificacoes_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'notificacoes'::text))"
+  },
+  {
+   "tabela": "integracao_nucleos",
+   "restricao": "integracao_nucleos_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'nucleos'::text))"
+  },
+  {
+   "tabela": "integracao_oficios",
+   "restricao": "integracao_oficios_resumo_status_check",
+   "validada": true,
+   "definicao": "CHECK ((resumo_status = ANY (ARRAY['ia'::text, 'revisado'::text, 'pendente'::text])))"
+  },
+  {
+   "tabela": "integracao_oficios",
+   "restricao": "integracao_oficios_sha256_check",
+   "validada": true,
+   "definicao": "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))"
+  },
+  {
+   "tabela": "integracao_oficios_versoes",
+   "restricao": "integracao_oficios_versoes_resumo_status_check",
+   "validada": true,
+   "definicao": "CHECK ((resumo_status = ANY (ARRAY['ia'::text, 'revisado'::text, 'pendente'::text])))"
+  },
+  {
+   "tabela": "integracao_oficios_versoes",
+   "restricao": "integracao_oficios_versoes_sha256_check",
+   "validada": true,
+   "definicao": "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))"
+  },
+  {
+   "tabela": "integracao_ordens_servico",
+   "restricao": "integracao_ordens_servico_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'ordensServico'::text))"
+  },
+  {
+   "tabela": "integracao_planos",
+   "restricao": "integracao_planos_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = ANY (ARRAY['planos'::text, 'etapas'::text, 'entregaveis'::text])))"
+  },
+  {
+   "tabela": "integracao_ponto_batidas",
+   "restricao": "integracao_ponto_batidas_origem_check",
+   "validada": true,
+   "definicao": "CHECK ((origem = ANY (ARRAY['servidor'::text, 'aparelho'::text, 'offline'::text])))"
+  },
+  {
+   "tabela": "integracao_ponto_batidas",
+   "restricao": "integracao_ponto_batidas_tipo_check",
+   "validada": true,
+   "definicao": "CHECK ((tipo = ANY (ARRAY['entrada'::text, 'saida'::text])))"
+  },
+  {
+   "tabela": "integracao_ponto_jornadas",
+   "restricao": "integracao_ponto_jornadas_vinculo_check",
+   "validada": true,
+   "definicao": "CHECK ((vinculo = ANY (ARRAY['CLT'::text, 'Contrato'::text])))"
+  },
+  {
+   "tabela": "integracao_ponto_solicitacoes",
+   "restricao": "integracao_ponto_solicitacoes_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['pendente'::text, 'aprovada'::text, 'recusada'::text, 'cancelada'::text])))"
+  },
+  {
+   "tabela": "integracao_remessas",
+   "restricao": "integracao_remessas_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'remessas'::text))"
+  },
+  {
+   "tabela": "integracao_rotina_colunas",
+   "restricao": "integracao_rotina_colunas_modulo_check",
+   "validada": true,
+   "definicao": "CHECK ((modulo = ANY (ARRAY['marketing'::text, 'financeiro'::text])))"
+  },
+  {
+   "tabela": "integracao_rotina_colunas",
+   "restricao": "integracao_rotina_colunas_tom_check",
+   "validada": true,
+   "definicao": "CHECK ((tom = ANY (ARRAY['verde'::text, 'azul'::text, 'areia'::text, 'lilas'::text, 'rosa'::text, 'cinza'::text])))"
+  },
+  {
+   "tabela": "integracao_semanal_exclusoes",
+   "restricao": "integracao_semanal_exclusoes_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['pendente'::text, 'aprovado'::text, 'recusado'::text])))"
+  },
+  {
+   "tabela": "integracao_sincronizacao_dispositivos",
+   "restricao": "integracao_sincronizacao_dispositivos_versao_check",
+   "validada": true,
+   "definicao": "CHECK ((versao ~ '^[a-zA-Z0-9._-]{1,64}$'::text))"
+  },
+  {
+   "tabela": "integracao_usuarios",
+   "restricao": "integracao_usuarios_colecao_check",
+   "validada": true,
+   "definicao": "CHECK ((colecao = 'usuarios'::text))"
+  },
+  {
+   "tabela": "matriculaia_usuarios",
+   "restricao": "matriculaia_usuarios_papel_check",
+   "validada": true,
+   "definicao": "CHECK ((papel = ANY (ARRAY['admin'::text, 'usuario'::text])))"
+  },
+  {
+   "tabela": "meta_historico",
+   "restricao": "meta_historico_entidade_tipo_check",
+   "validada": true,
+   "definicao": "CHECK ((entidade_tipo = ANY (ARRAY['ordem_servico'::text, 'projeto'::text, 'plano'::text, 'colaborador'::text, 'avulsa'::text])))"
+  },
+  {
+   "tabela": "metas",
+   "restricao": "metas_associacao_tipo_check",
+   "validada": true,
+   "definicao": "CHECK ((associacao_tipo = ANY (ARRAY['ordem_servico'::text, 'projeto'::text, 'plano'::text, 'avulsa'::text])))"
+  },
+  {
+   "tabela": "metas",
+   "restricao": "metas_icone_check",
+   "validada": true,
+   "definicao": "CHECK (((icone IS NULL) OR (icone ~ '^(none|reurb:[a-z][a-z0-9-]{0,48}|ui:[a-z][a-z0-9-]{0,48})$'::text)))"
+  },
+  {
+   "tabela": "metas",
+   "restricao": "metas_largura_card_check",
+   "validada": true,
+   "definicao": "CHECK (((largura_card IS NULL) OR (largura_card = ANY (ARRAY['half'::text, 'full'::text]))))"
+  },
+  {
+   "tabela": "metas",
+   "restricao": "metas_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Em andamento'::text, 'Aguardando aprovação'::text, 'Concluído'::text, 'Cancelado'::text])))"
+  },
+  {
+   "tabela": "pagamentos",
+   "restricao": "pagamentos_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Pendente'::text, 'Parcial'::text, 'Pago'::text])))"
+  },
+  {
+   "tabela": "planos_trabalho",
+   "restricao": "planos_trabalho_icone_check",
+   "validada": true,
+   "definicao": "CHECK (((icone IS NULL) OR (icone ~ '^(none|reurb:[a-z][a-z0-9-]{0,48}|ui:[a-z][a-z0-9-]{0,48})$'::text)))"
+  },
+  {
+   "tabela": "planos_trabalho",
+   "restricao": "planos_trabalho_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Planejamento'::text, 'Em andamento'::text, 'Concluído'::text, 'Cancelado'::text])))"
+  },
+  {
+   "tabela": "processos_kanban",
+   "restricao": "processos_kanban_etapa_atual_check",
+   "validada": true,
+   "definicao": "CHECK ((etapa_atual = ANY (ARRAY['Comercial'::text, 'Coleta Documental'::text, 'Análise Documental'::text, 'Topografia'::text, 'Projetos'::text, 'Protocolo'::text, 'Andamento'::text, 'Concluído'::text])))"
+  },
+  {
+   "tabela": "processos_kanban",
+   "restricao": "processos_kanban_etapa_prefeitura_check",
+   "validada": true,
+   "definicao": "CHECK (((etapa_prefeitura IS NULL) OR (etapa_prefeitura = ANY (ARRAY['Parecer Social'::text, 'Notificações'::text, 'Parecer setor Planejamento'::text, 'Parecer setor Meio Ambiente'::text, 'Parecer setor Defesa Civil'::text, 'Despacho de Saneamento'::text, 'CRF'::text]))))"
+  },
+  {
+   "tabela": "processos_kanban",
+   "restricao": "processos_kanban_prioridade_check",
+   "validada": true,
+   "definicao": "CHECK ((prioridade = ANY (ARRAY['Baixa'::text, 'Normal'::text, 'Alta'::text, 'Urgente'::text])))"
+  },
+  {
+   "tabela": "processos_kanban_historico",
+   "restricao": "processos_kanban_historico_fluxo_check",
+   "validada": true,
+   "definicao": "CHECK ((fluxo = ANY (ARRAY['interno'::text, 'prefeitura'::text])))"
+  },
+  {
+   "tabela": "profiles",
+   "restricao": "profiles_tipo_check",
+   "validada": true,
+   "definicao": "CHECK ((tipo = ANY (ARRAY['Administrador'::text, 'Comercial'::text, 'Financeiro'::text, 'Projetos'::text, 'Topografia'::text, 'Jurídico'::text, 'Marketing'::text, 'Pós-protocolo'::text, 'Atendimentos'::text, 'Diretor Técnico'::text, 'Diretor de Projetos'::text, 'Diretor de Projeto'::text])))"
+  },
+  {
+   "tabela": "projetos",
+   "restricao": "projetos_icone_check",
+   "validada": true,
+   "definicao": "CHECK (((icone IS NULL) OR (icone ~ '^(none|reurb:[a-z][a-z0-9-]{0,48}|ui:[a-z][a-z0-9-]{0,48})$'::text)))"
+  },
+  {
+   "tabela": "projetos",
+   "restricao": "projetos_status_check",
+   "validada": true,
+   "definicao": "CHECK ((status = ANY (ARRAY['Planejamento'::text, 'Em andamento'::text, 'Pausado'::text, 'Concluído'::text, 'Cancelado'::text])))"
+  },
+  {
+   "tabela": "projetos",
+   "restricao": "projetos_tipo_servico_check",
+   "validada": true,
+   "definicao": "CHECK ((tipo_servico = ANY (ARRAY['REURB PRIVADO'::text, 'REURB LICITADO'::text, 'ETSA'::text, 'ETSA + ORTOFOTO'::text, 'OUTROS'::text])))"
+  }
+ ]
+}

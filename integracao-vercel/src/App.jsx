@@ -16,6 +16,7 @@ import {metaArquivada,metasAtivas} from './metas-arquivo.js';
 import Mailing from './Mailing.jsx';
 import {useMailingCount} from './use-mailing-count.js';
 import { proximoNumeroMorador, codigoMoradorAoGravar } from "./codigo-morador.js";
+import { useRenumeracaoCodigoCliente } from "./renumeracao-codigo-cliente.js";
 import {escopoRegrasMunicipio,alterarRegrasMunicipio} from './regras-municipio.js';
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
@@ -46,6 +47,9 @@ import {dadosContrato,textoPagamentoCondicoes} from './contrato-dados.js';
 import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,atualizarCondicoes,validarCondicoesVenda,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
+import {validarRegistro} from './validadores.js';
+import {participantesComCriador, reservaPrecisaConferir, conferirReserva, conflitosSerie} from './calendario-evento.js';
+import {registrarEntrada} from './usuarios-perfil.js';
 import {documentoHtml} from './documento-formato.js';
 import {flexionarGenero} from './genero.js';
 // VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
@@ -1915,7 +1919,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
   const salvarMorador = (municipio) => (np, info = {}) => {
     // O código foi calculado quando o formulário abriu: refaz a conta agora e de novo dentro da gravação.
     const recodificar = (base) => { const r = codigoMoradorAoGravar(np, (base._baseArquivo || base).processos || [], (n) => codigoCliente(base, np.remessaId, n)); if (r.mudou) { np.codigo = r.codigo; np.numeroCliente = r.numeroCliente; } return r.mudou; };
-    const codigoPrevisto = np.codigo, renumerado = recodificar(db);
+    // PEND-18: o Novo cliente pode trazer o número reservado no servidor; o aviso compara com o código mostrado no formulário.
+    const codigoPrevisto = info.codigoPrevisto || np.codigo, renumerado = recodificar(db) || codigoPrevisto !== np.codigo;
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
     mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoDocs}` });
@@ -5676,19 +5681,40 @@ function itensDoCalendario(db, usuario, filtros = {}) {
   return itens;
 }
 
+// PEND-19: edição de reserva conferida no servidor antes de entrar na fila (o banco recusa sobreposição com 23P01).
+// Sem conexão ou sem sessão: null, sem esperar; a edição segue "a confirmar" e o banco continua barrando.
+function conferirReservaAoSalvar(db, evento) {
+  if (AMBIENTE.DEMO || !temSessao() || navigator.onLine === false) return null;
+  return conferirReserva(evento, { lerTabela: lerTabelaCompartilhada, locais: db.eventos || [] });
+}
+const AVISO_RESERVA_A_CONFIRMAR = "Reserva salva neste aparelho, a confirmar: sem conexão com o servidor, não deu para conferir se o horário está livre. Se outra reserva já ocupar o horário, o envio volta recusado e você escolhe outro.";
+
 function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setToast, onFechar, pedidoAgente }) {
   const novo = !inicial;
   const perm = permissoes(usuario);
   const podeEditar = novo || perm.diretor || inicial.criadoPor === usuario.id;
+  // PEND-19: quem cria participa (o servidor o acrescenta na criação); só quem salva o próprio evento.
+  const criadorSalva = novo || inicial.criadoPor === usuario.id;
   const [f, setF] = useState(() => novo
     ? { titulo: "", descricao: "", dia: diaPadrao || new Date().toISOString().slice(0, 10), inicio: horaPadrao || "09:00", fim: horaPadrao ? `${String(Math.min(23, Number(horaPadrao.slice(0, 2)) + 1)).padStart(2, "0")}:${horaPadrao.slice(3)}` : "10:00", agendaId: (db.agendas || [])[0]?.id || "", participantes: [usuario.id], publico: true, cor: "#0F5F5B", entidade: null, recorrencia: "nenhuma", recorrenciaAte: "", ...pedidoAgente }
     : { titulo: inicial.titulo, descricao: inicial.descricao || "", dia: soData(inicial.inicio), inicio: hhmm(inicial.inicio), fim: hhmm(inicial.fim), agendaId: inicial.agendaId || "", participantes: [...inicial.participantes], publico: inicial.publico, cor: inicial.cor, entidade: inicial.entidade, recorrencia: inicial.recorrencia || "nenhuma", recorrenciaAte: inicial.recorrenciaAte || "" });
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  // PEND-19: conferência da reserva no servidor ({situacao:"conferindo"} ou {situacao:"ocupada", mensagem}).
+  const [reserva, setReserva] = useState(null);
+  const aberto = useRef(true);
+  useEffect(() => { aberto.current = true; return () => { aberto.current = false; }; }, []);
+  // Só a última conferência vale: mudar o formulário (ou salvar de novo) durante a espera
+  // descarta a resposta da anterior, que não grava nem avisa sobre o horário novo.
+  const conferencia = useRef(0);
+  const set = (k, v) => { conferencia.current++; setF((x) => ({ ...x, [k]: v })); setReserva(null); };
   const erros = [];
+  if (reserva?.situacao === "ocupada") erros.push(reserva.mensagem);
   if(pedidoAgente?.pendencias?.length && !f.participantes.some(id=>id!==usuario.id))erros.push('Escolha o participante solicitado antes de criar a reunião');
   if (f.titulo.trim().length < 3) erros.push("Dê um título ao evento");
   if (f.fim <= f.inicio) erros.push("O fim precisa ser depois do início");
   if (f.recorrencia !== "nenhuma" && !f.recorrenciaAte) erros.push("Informe a data final da recorrência");
+  // PEND-13: limites de repetição que o banco confere na criação (registro de validadores).
+  // PEND-19: também no evento ainda não criado no servidor que repete (só a criação leva a repetição).
+  if (novo || f.recorrencia !== "nenhuma") for (const p of validarRegistro("eventos", { inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, status: "ativo", recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte })) erros.push(p.mensagem.replace(/\.$/, ""));
   const agenda = (db.agendas || []).find((a) => a.id === f.agendaId);
   const conflito = f.agendaId && (db.eventos || []).some((e) => e.id !== inicial?.id && e.agendaId === f.agendaId && e.status !== "cancelado" && soData(e.inicio) === f.dia && hhmm(e.inicio) < f.fim && hhmm(e.fim) > f.inicio);
   // Regras que o banco recusaria (reserva sobreposta 23P01, reserva não pública, participante sem perfil ativo).
@@ -5696,9 +5722,23 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   const participantesMudaram = novo || f.participantes.length !== (inicial.participantes || []).length || f.participantes.some((x) => !(inicial.participantes || []).includes(x));
   const regrasEvento = podeEditar && f.fim > f.inicio ? validarRegrasEvento(candidato, { eventos: db.eventos || [], perfisAtivos: participantesMudaram ? (db.usuarios || []).filter((u) => u.ativo && u.erpRef).map((u) => u.id) : undefined }) : [];
   for (const p of regrasEvento) erros.push(p.mensagem.replace(/\.$/, ""));
+  // PEND-19: ocorrência seguinte da série que bate em outra reserva (o servidor recusa a série inteira).
+  if (novo && podeEditar && f.fim > f.inicio) for (const p of conflitosSerie({ ...candidato, recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte }, db.eventos || []).slice(0, 1)) erros.push(p.mensagem.replace(/\.$/, ""));
   const reativacaoSobreposta = !novo && inicial.status === "cancelado" && validarRegrasEvento({ ...inicial, status: "ativo" }, { eventos: db.eventos || [] });
+  // Reserva editada ou reativada: confere no servidor antes de gravar; ocupada, a tela avisa e nada entra na fila.
+  const comReservaConferida = (evento, gravar) => {
+    const conferir = reservaPrecisaConferir(inicial, evento) ? conferirReservaAoSalvar(db, evento) : undefined;
+    if (!conferir) { gravar(conferir === null); return; }
+    const esta = ++conferencia.current;
+    setReserva({ situacao: "conferindo" });
+    conferir.then((r) => {
+      if (!aberto.current || esta !== conferencia.current) return;
+      if (r.situacao === "ocupada") { setReserva({ situacao: "ocupada", mensagem: `${(db.agendas || []).find((a) => a.id === evento.agendaId)?.nome || "Esta agenda"} já está reservada neste horário por outro evento (conferido agora no servidor). Escolha outro horário ou outra agenda` }); return; }
+      setReserva(null); gravar(r.situacao === "a_confirmar");
+    });
+  };
   const salvar = () => {
-    const dados = { titulo: f.titulo.trim(), descricao: f.descricao.trim(), inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, agendaId: f.agendaId, participantes: f.participantes, publico: f.publico, cor: f.cor, entidade: f.entidade, recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte };
+    const dados = { titulo: f.titulo.trim(), descricao: f.descricao.trim(), inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, agendaId: f.agendaId, participantes: criadorSalva ? participantesComCriador(f.participantes, usuario.id) : f.participantes, publico: f.publico, cor: f.cor, entidade: f.entidade, recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte };
     if (novo) {
       const ev = { id: uid("ev"), ...dados, status: "ativo", criadoPor: usuario.id, respostas: {} };
       mutar((d) => {
@@ -5708,11 +5748,12 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
         return d;
       }, "Evento criado", { detalhe: `${ev.titulo}, ${dataBR(f.dia)} ${f.inicio} às ${f.fim}${agenda ? `, ${agenda.nome}` : ""}` });
       setToast("Evento criado neste aparelho; aguardando confirmação do salvamento.");
-    } else {
+      onFechar();
+    } else comReservaConferida({ ...inicial, ...dados }, (aConfirmar) => {
       mutar((d) => { Object.assign(d.eventos.find((e) => e.id === inicial.id), dados); return d; }, "Evento alterado", { detalhe: `${dados.titulo}, ${dataBR(f.dia)}` });
-      setToast("Alterações do evento aguardando confirmação do salvamento.");
-    }
-    onFechar();
+      setToast(aConfirmar ? AVISO_RESERVA_A_CONFIRMAR : "Alterações do evento aguardando confirmação do salvamento.");
+      onFechar();
+    });
   };
   const executadoAgente=useRef(false);
   useEffect(()=>{if(pedidoAgente?.automatico&&!executadoAgente.current&&!erros.length&&!conflito){executadoAgente.current=true;salvar();}},[]); // Pedido completo usa o salvamento oficial uma única vez.
@@ -5722,19 +5763,21 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   };
   const cancelar = () => {
     if (reativacaoSobreposta?.length) { setToast(reativacaoSobreposta[0].mensagem); return; }
-    mutar((d) => { const e = d.eventos.find((x) => x.id === inicial.id); e.status = e.status === "cancelado" ? "ativo" : "cancelado"; return d; }, inicial.status === "cancelado" ? "Evento reativado" : "Evento cancelado", { detalhe: inicial.titulo });
-    setToast(inicial.status === "cancelado" ? "Evento reativado." : "Evento cancelado."); onFechar();
+    comReservaConferida({ ...inicial, status: inicial.status === "cancelado" ? "ativo" : "cancelado" }, (aConfirmar) => {
+      mutar((d) => { const e = d.eventos.find((x) => x.id === inicial.id); e.status = e.status === "cancelado" ? "ativo" : "cancelado"; return d; }, inicial.status === "cancelado" ? "Evento reativado" : "Evento cancelado", { detalhe: inicial.titulo });
+      setToast(aConfirmar ? AVISO_RESERVA_A_CONFIRMAR : inicial.status === "cancelado" ? "Evento reativado." : "Evento cancelado."); onFechar();
+    });
   };
   const convidado = !novo && (inicial.participantes || []).includes(usuario.id);
   return (
     <Modal titulo={novo ? "Novo evento" : inicial.titulo} largura={580} onFechar={onFechar}
-      rodape={<><button className="btn" onClick={onFechar}>Fechar</button>{podeEditar && <button className="btn btn-primario" disabled={erros.length > 0} onClick={salvar}>{novo ? "Criar evento" : "Salvar"}</button>}</>}>
+      rodape={<><button className="btn" onClick={onFechar}>Fechar</button>{podeEditar && <button className="btn btn-primario" disabled={erros.length > 0 || reserva?.situacao === "conferindo"} onClick={salvar}>{reserva?.situacao === "conferindo" ? "Conferindo horário…" : novo ? "Criar evento" : "Salvar"}</button>}</>}>
       {pedidoAgente&&<Aviso tipo="info">{pedidoAgente.pendencias?.join(" ")} {pedidoAgente.nota} Revise os campos preenchidos para criar o evento.</Aviso>}
       {!novo && (
         <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 12 }}>
           {inicial.status === "cancelado" && <Tag tipo="bloq">Cancelado</Tag>}
           {convidado && <span className="flex gap-1"><button className={`btn btn-sm${inicial.respostas?.[usuario.id] === "aceito" ? " btn-primario" : ""}`} onClick={() => responder("aceito")}>Vou participar</button><button className={`btn btn-sm${inicial.respostas?.[usuario.id] === "recusado" ? " btn-perigo" : ""}`} onClick={() => responder("recusado")}>Não vou</button></span>}
-          {podeEditar && <button className="btn btn-sm btn-perigo" style={{ marginLeft: "auto" }} onClick={cancelar}>{inicial.status === "cancelado" ? "Reativar" : "Cancelar evento"}</button>}
+          {podeEditar && <button className="btn btn-sm btn-perigo" style={{ marginLeft: "auto" }} disabled={reserva?.situacao === "conferindo"} onClick={cancelar}>{inicial.status === "cancelado" ? "Reativar" : "Cancelar evento"}</button>}
         </div>
       )}
       <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
@@ -5743,7 +5786,7 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
         <div><label className="rot" htmlFor="eva">Agenda</label><select id="eva" className="inp" value={f.agendaId} disabled={!podeEditar} onChange={(e) => set("agendaId", e.target.value)}><option value="">Sem agenda</option>{(db.agendas || []).map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}</select></div>
         <div><label className="rot" htmlFor="evi">Início</label><input id="evi" type="time" className="inp" value={f.inicio} disabled={!podeEditar} onChange={(e) => set("inicio", e.target.value)} /></div>
         <div><label className="rot" htmlFor="evf">Fim</label><input id="evf" type="time" className="inp" value={f.fim} disabled={!podeEditar} onChange={(e) => set("fim", e.target.value)} /></div>
-        <div><label className="rot" htmlFor="evr">Repetir</label><select id="evr" className="inp" value={f.recorrencia} disabled={!podeEditar} onChange={(e) => set("recorrencia", e.target.value)}>{[["nenhuma", "Não repete"], ["semanal", "Toda semana"], ["quinzenal", "A cada 15 dias"], ["mensal", "Todo mês"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
+        <div><label className="rot" htmlFor="evr">Repetir</label><select id="evr" className="inp" value={f.recorrencia} disabled={!podeEditar} onChange={(e) => set("recorrencia", e.target.value)}>{[["nenhuma", "Não repete"], ["semanal", "Toda semana"], ["mensal", "Todo mês"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}{f.recorrencia === "quinzenal" && <option value="quinzenal" disabled>A cada 15 dias (não aceito)</option>}</select></div>
         <div><label className="rot" htmlFor="evra">Repetir até</label><input id="evra" type="date" className="inp" value={f.recorrenciaAte} disabled={!podeEditar || f.recorrencia === "nenhuma"} onChange={(e) => set("recorrenciaAte", e.target.value)} /></div>
         <div style={{ gridColumn: "1 / -1" }}><label className="rot" htmlFor="evde">Descrição</label><textarea id="evde" className="inp" rows={2} value={f.descricao} disabled={!podeEditar} onChange={(e) => set("descricao", e.target.value)} /></div>
         <div style={{ gridColumn: "1 / -1" }}>
@@ -5759,7 +5802,7 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
       <div className="flex flex-wrap gap-2">
         {(db.usuarios || []).filter((u) => u.ativo).map((u) => (
           <label key={u.id} className={`tag ${f.participantes.includes(u.id) ? "tag-neutra" : ""}`} style={{ border: "1px solid var(--line)", padding: "5px 10px", cursor: podeEditar ? "pointer" : "default" }}>
-            <input type="checkbox" checked={f.participantes.includes(u.id)} disabled={!podeEditar} onChange={() => set("participantes", f.participantes.includes(u.id) ? f.participantes.filter((x) => x !== u.id) : [...f.participantes, u.id])} style={{ accentColor: "#0F5F5B" }} />{u.nome}
+            <input type="checkbox" checked={f.participantes.includes(u.id) || (criadorSalva && u.id === usuario.id)} disabled={!podeEditar || (criadorSalva && u.id === usuario.id)} title={criadorSalva && u.id === usuario.id ? "Quem cria o evento sempre participa" : undefined} onChange={() => set("participantes", f.participantes.includes(u.id) ? f.participantes.filter((x) => x !== u.id) : [...f.participantes, u.id])} style={{ accentColor: "#0F5F5B" }} />{u.nome}
             {!novo && inicial.respostas?.[u.id] && <span className="ajuda" style={{ margin: 0 }}>{inicial.respostas[u.id]}</span>}
           </label>
         ))}
@@ -6380,6 +6423,8 @@ export default function App() {
     return () => { vivo = false; };
   }, [usuarioId, !db]); // eslint-disable-line react-hooks/exhaustive-deps
   useAvisosMetasVencidas({ db, usuario, mutar, pronto: AMBIENTE.DEMO || (compartilhado.ready() && compartilhado.summaryReady && navigator.onLine !== false) });
+  // PEND-18: cadastro novo recusado por código repetido recebe, uma vez, um número reservado no servidor.
+  useRenumeracaoCodigoCliente({ ativo: !AMBIENTE.DEMO && !!usuario && compartilhado.ready(), db, pendencias: compartilhado.pendencias, mutar, avisar: setToast, montarCodigo: codigoCliente });
 
   mutar.confirmado = (fn,acao,extra={},opcoes) => {
     if (!AMBIENTE.DEMO && compartilhado.ready()) return compartilhado.mutateConfirmed(fn,acao ? entrada(acao,extra) : null,opcoes);
@@ -6424,9 +6469,10 @@ export default function App() {
     usuarioRef.current = u; setUsuarioId(u.id); setAviso(""); setRota({ pag: "home" }); rotaAtual.current = { pag: "home" }; setHistoricoNavegacao([]);
     // Quem entra pela conta do ERP e ainda não existe aqui é cadastrado na hora
     mutar((d) => {
-      const q = d.usuarios.find((x) => x.id === u.id || (u.erpRef && x.erpRef === u.erpRef) || (u.email && normalizar(x.email) === normalizar(u.email)));
-      if (q) { Object.assign(q, { nome: u.nome || q.nome, email: u.email || q.email, setor: u.setor || q.setor, setorERP: u.setorERP || q.setorERP, tipoERP: u.tipoERP ?? q.tipoERP, funcao: u.funcao || q.funcao, erpRef: u.erpRef || q.erpRef, ativo: true, online: true, ultimaAtividade: new Date().toISOString() }); usuarioRef.current = q; }
-      else d.usuarios = [...d.usuarios, { ...u, online: true, ultimaAtividade: new Date().toISOString() }];
+      // PEND-20: quem já está ligado ao perfil muda só a presença (usuarios-perfil.js).
+      d.usuarios = [...d.usuarios];
+      const q = registrarEntrada(d.usuarios, u, new Date().toISOString(), (a, b) => normalizar(a) === normalizar(b));
+      if (q) usuarioRef.current = q;
       return d;
     }, "Entrou no sistema");
   };

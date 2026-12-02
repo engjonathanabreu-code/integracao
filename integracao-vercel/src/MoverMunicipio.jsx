@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check } from 'lucide-react';
-import { MOTIVO_MINIMO_MUNICIPIO, ERRO_SEM_VINCULO_MUNICIPIO, destinosMunicipio, erroMovimentoMunicipio, moverClienteMunicipioApi, revisaoMunicipioPendente } from './mover-municipio.js';
+import { MOTIVO_MINIMO_MUNICIPIO, ERRO_SEM_VINCULO_MUNICIPIO, destinosMunicipio, erroDocumentoMunicipio, erroMovimentoMunicipio, mensagemFalhaMunicipio, moverClienteMunicipioApi, revisaoMunicipioPendente } from './mover-municipio.js';
 
 // EDI-C9: janela da Diretoria para mover um cliente para outro município.
 export function ModalMoverMunicipio({ db, p, usuario, rascunhoAberto, rotuloRemessa, demo, executarDemo, api = moverClienteMunicipioApi, aoConcluir, onFechar, ui }) {
@@ -21,7 +21,7 @@ export function ModalMoverMunicipio({ db, p, usuario, rascunhoAberto, rotuloReme
       const resultado = demo ? await executarDemo({ remessaId, motivo }) : await api({ cliente: p, remessaId, motivo });
       await aoConcluir(resultado, remessa);
     } catch (e) {
-      setErro(e?.message || 'Não foi possível mover o cliente. Nada foi alterado.');
+      setErro(mensagemFalhaMunicipio(e, p));
       setEnviando(false);
     }
   };
@@ -29,6 +29,7 @@ export function ModalMoverMunicipio({ db, p, usuario, rascunhoAberto, rotuloReme
     <Modal titulo={`Mover ${p.codigo} para outro município`} largura={540} onFechar={() => { if (!enviando) onFechar(); }}
       rodape={<><button className="btn" disabled={enviando} onClick={onFechar}>Voltar</button><button className="btn btn-perigo" disabled={!!invalido || enviando} onClick={mover}>{enviando ? 'Movendo...' : 'Mover cliente'}</button></>}>
       {invalido === ERRO_SEM_VINCULO_MUNICIPIO && <p role="alert" style={{ margin: '0 0 10px', color: 'var(--danger)' }}>{ERRO_SEM_VINCULO_MUNICIPIO}</p>}
+      {erroDocumentoMunicipio(p) && <p role="alert" style={{ margin: '0 0 10px', color: 'var(--danger)' }}>{erroDocumentoMunicipio(p)}</p>}
       {rascunhoAberto && <p role="alert" style={{ margin: '0 0 10px', color: 'var(--danger)' }}>Salve ou descarte as alterações da ficha antes de mover o cliente.</p>}
       <fieldset disabled={enviando || rascunhoAberto} style={{ border: 0, padding: 0, margin: 0 }}>
         <label className="rot" htmlFor="mun-destino">Município de destino</label>

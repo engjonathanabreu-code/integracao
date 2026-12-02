@@ -5,6 +5,8 @@
 import {podeArquivar} from './arquivamento.js';
 import {proximoNumeroLivreMorador} from './codigo-morador.js';
 import {requisicao} from './dados-compartilhados.js';
+import {problemaDocumentoGravadoNaLinha} from './validadores.js';
+import {regraDaFalha} from './diagnostico-validacao.js';
 
 export const MOTIVO_MINIMO_MUNICIPIO = 10;
 export const AREAS_REVISAO_MUNICIPIO = [['financeiro', 'Financeiro'], ['crm', 'CRM'], ['documental', 'Documental']];
@@ -33,10 +35,27 @@ export function destinosMunicipio(db, cliente) {
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
+// PEND-17: a função do banco muda código, município e remessa na linha de
+// fin_receb_clientes, e a CHECK do documento (NOT VALID, conferida em todo UPDATE)
+// recusa o movimento de um cliente antigo com CPF/CNPJ fora da regra. A tela recusa
+// antes, com a mesma mensagem da gravação pela fila.
+export const erroDocumentoMunicipio = cliente => problemaDocumentoGravadoNaLinha(cliente)?.mensagem || '';
+
+// Recusa do banco pela CHECK do documento (se a tela não a previu, por exemplo com a
+// ficha desatualizada): traduzida pela regra conhecida (diagnostico-validacao.js), com
+// a mensagem que aponta o campo e como corrigir no lugar do texto cru da CHECK.
+export function mensagemFalhaMunicipio(e, cliente) {
+  const regra = regraDaFalha(e);
+  if (regra?.regra === 'fin_receb_clientes_cpf_cnpj_tamanho_check') return `${problemaDocumentoGravadoNaLinha(cliente)?.mensagem || regra.orientacao} Nada foi alterado.`;
+  return e?.message || 'Não foi possível mover o cliente. Nada foi alterado.';
+}
+
 export function erroMovimentoMunicipio({ usuario, cliente, remessa, motivo, rascunhoAberto = false, exigirVinculo = false }) {
   if (!podeMoverMunicipio(usuario)) return 'Somente a Diretoria pode mover cliente para outro município.';
   if (!cliente || cliente._resumo) return 'Abra o município e carregue a ficha antes de mover o cliente.';
   if (exigirVinculo && !idFinanceiroMunicipio(cliente)) return ERRO_SEM_VINCULO_MUNICIPIO;
+  const documento = erroDocumentoMunicipio(cliente);
+  if (documento) return documento;
   if (rascunhoAberto) return 'Salve ou descarte as alterações da ficha antes de mover o cliente.';
   if (!remessa) return 'Escolha a remessa de destino.';
   if (remessa.municipioId === cliente.municipioId) return 'A remessa escolhida é do mesmo município. Para trocar de remessa no mesmo município, use o campo Remessa da ficha.';

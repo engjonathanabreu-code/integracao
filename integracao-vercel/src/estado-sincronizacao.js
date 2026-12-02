@@ -1,4 +1,4 @@
-import {restricaoDaFalha,orientacaoRestricao,regraDaFalha,orientacaoRegra} from './diagnostico-validacao.js';
+import {restricaoDaFalha,orientacaoRestricao,regraDaFalha,orientacaoRegra,pedidoJaUtilizado} from './diagnostico-validacao.js';
 import {gruposDasOperacoes,GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 import {tabelasModulos} from './persistencia-modulos.js';
 import {criarLiberacao} from './liberacao-dependentes.js';
@@ -20,7 +20,7 @@ const REGISTRO_INDISPONIVEL=/registro indispon[ií]vel/i;
 export const CODIGOS_VERSAO_SISTEMA=Object.freeze(['42703','42P01','PGRST202','PGRST204','PGRST205']);
 const FUNCAO_AUSENTE=/\bfunction\b.*\bdoes not exist/i;
 export function classificarFalha(e){
- const restricao=restricaoDaFalha(e),regra=regraDaFalha(e)?.regra;
+ const restricao=restricaoDaFalha(e),regra=regraDaFalha(e)?.regra,pedidoUtilizado=pedidoJaUtilizado(e);
  const vistos=new Set(),nomes=new Set(),mensagens=[];let status,codigo,rede=false;
  while(e&&!vistos.has(e)){
   vistos.add(e);status??=e.status;codigo??=codigoTexto(e);nomes.add(e.name);
@@ -30,11 +30,14 @@ export function classificarFalha(e){
  }
  status=Number(status);codigo=String(codigo||'TRANSPORTE').slice(0,60);
  const categoria=status===401||['SESSAO_EXPIRADA','SESSAO_AUSENTE','PGRST301','PGRST302','PGRST303'].includes(codigo)||mensagens.some(m=>/JWT expired/i.test(m))?'sessao'
+  // PEND-15: a write already made with this request id and another payload.
+  // Unknown result, never a refusal (fila-intencoes, registrarFalha).
+  :pedidoUtilizado?'pedido_utilizado'
   :status===403||codigo==='42501'?'permissao'
   :codigo.startsWith('PERSISTENCIA')||['QuotaExceededError','InvalidStateError'].some(n=>nomes.has(n))?'armazenamento'
   :codigo==='LEITURA_DIVERGENTE'?'leitura'
   :CODIGOS_VERSAO_SISTEMA.includes(codigo)||codigo==='42883'&&mensagens.some(m=>FUNCAO_AUSENTE.test(m))?'versao'
-  :codigo==='P0001'&&mensagens.some(m=>REGISTRO_INDISPONIVEL.test(m))?'registro_indisponivel'
+  :regra==='registro_indisponivel'||codigo==='P0001'&&mensagens.some(m=>REGISTRO_INDISPONIVEL.test(m))?'registro_indisponivel'
   // PEND-07: integrity violations (class 23) are decided by SQLSTATE before the
   // HTTP status. PostgREST answers 23503/23505 with 409, which is not an edit
   // conflict: there are no fields to choose between.
@@ -210,6 +213,8 @@ export const podeVerificarPreparacaoAoReconectar=(i,agora)=>
 // recognised like the unnamed 23514, by the frozen payload.
 export const VERSAO_REGRAS_STATUS_CRM=1;
 const REGRA_STATUS_CRM='integracao_crm_cards_status_check',CODIGOS_ESPELHO_STATUS_CRM=['23514','23502','P0001'];
+// PEND-15: the same mirror P0001 refusal, now with its DETAIL key.
+const REGRA_ESPELHO_SEM_PERMISSAO='status_crm_sem_permissao';
 // The tolerant trigger still answers P0001 to someone who has CRM access but
 // may not edit that card, so this refusal gives the attempt back only for a
 // while after the first rearm; the other two cannot happen once it is applied.
@@ -223,7 +228,7 @@ export function podeRearmarStatusCrm(i,agora){
  const e=i?.erro;
  return i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&e?.rejeicaoConfirmada===true&&
   Array.isArray(i.payload)&&i.payload.length>0&&
-  (e.codigo==='23514'&&e.regra===REGRA_STATUS_CRM||CODIGOS_ESPELHO_STATUS_CRM.includes(e.codigo)&&!e.regra&&!e.restricao&&i.original?.modulo==='processos'&&i.payload.some(mudaStatusCrm))&&
+  (e.codigo==='23514'&&e.regra===REGRA_STATUS_CRM||CODIGOS_ESPELHO_STATUS_CRM.includes(e.codigo)&&(!e.regra||e.codigo==='P0001'&&e.regra===REGRA_ESPELHO_SEM_PERMISSAO)&&!e.restricao&&i.original?.modulo==='processos'&&i.payload.some(mudaStatusCrm))&&
   !(Number.isSafeInteger(i.statusCrmRegrasVersao)&&i.statusCrmRegrasVersao>=VERSAO_REGRAS_STATUS_CRM);
 }
 export function marcarStatusCrmRearmado(i,agora){
@@ -266,7 +271,9 @@ export function marcarReenvioVersao(i,versaoAtual,agora){
 // request that writes a client record goes through the mirror.
 export function recusaEspelhoStatusCrm(e,i,agora){
  if(!Array.isArray(i?.payload)||!i.payload.some(op=>op?.table==='integracao_moradores'))return false;
- if(regraDaFalha(e)?.regra===REGRA_STATUS_CRM)return true;
+ const regra=regraDaFalha(e)?.regra;
+ if(regra===REGRA_STATUS_CRM)return true;
+ if(regra===REGRA_ESPELHO_SEM_PERMISSAO)return !Number.isFinite(i.statusCrmRearmadoEm)||agora-i.statusCrmRearmadoEm<JANELA_REARME_P0001_MS;
  const vistos=new Set();
  while(e&&!vistos.has(e)){
   vistos.add(e);const m=typeof e.message==='string'?e.message:'';
@@ -357,6 +364,8 @@ export function orientacaoPendencia(i){
  if(i.erro?.codigo==='CADASTRO_LOCAL_SEM_VINCULO')return 'Este registro foi criado só neste aparelho e ainda não tem identidade no banco compartilhado. Nada foi enviado; o original continua preservado para revisão.';
  if(i.erro?.codigo==='MUNICIPIO_NAO_ENCONTRADO')return 'O município escolhido não existe mais no cadastro atual. Nada foi enviado; revise o município desta alteração.';
  if(i.erro?.codigo==='INTENCAO_SEM_OPERACOES')return 'A preparação não produziu operações de gravação verificáveis. Não há confirmação do servidor para esta alteração; o original permanece preservado para revisão.';
+ // PEND-15: not a refusal; the server already holds a write made with this request id.
+ if(!i.recibo&&i.erro?.categoria==='pedido_utilizado')return 'O servidor já tem uma gravação feita com este mesmo pedido, mas com conteúdo diferente do que está neste aparelho (por exemplo, enviada antes por outra versão do aplicativo). Isto não é uma recusa: parte do que você alterou pode já estar gravada, e o pedido não é reenviado para não gravar duas vezes. Abra a prévia, compare com os valores atuais e refaça só o que faltar. O original continua preservado.';
  if(!i.recibo&&i.erro?.categoria==='registro_indisponivel')return 'O registro foi apagado ou não está disponível para esta conta. Recrie o registro ou descarte esta alteração; o original continua preservado.';
  if(!i.recibo&&orientacaoRegra(i.erro?.regra))return orientacaoRegra(i.erro.regra)+' O original continua preservado; corrija e confirme somente nesta alteração.';
  // PEND-07: by code, so entries stored as "conflito" by older clients get the same text.

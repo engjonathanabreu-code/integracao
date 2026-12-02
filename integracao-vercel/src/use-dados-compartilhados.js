@@ -37,6 +37,7 @@ import * as sessaoCompartilhada from './dados-compartilhados.js';
 import {pedidoDaAuditoria} from './composicao-intencoes.js';
 import {registrosDaConfirmacao} from './divisao-intencoes.js';
 import {criarSaidasLista} from './saidas-lista-pendencias.js';
+import {fichaSemVinculo,registrarVinculoFicha,fichasReligadas} from './vinculo-ficha.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
 import {lerHistoricoMetas,substituirEscopo} from './dados-compartilhados.js';
 import {juntarHistoricoMetas,metasDasEdicoes,historicoMetaNaBase,registrarHistoricoMetas} from './historico-metas.js';
@@ -240,7 +241,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(busy.current||opening.current||!diario.current||!server.current||!temSessao()||!temConexao())return;
     busy.current=true;const gen=generation.current,d=diario.current;
     leituraPassagem.current={base:null};
-    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
+    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();{const religadas=fichasReligadas(d.itens(),server.current);if(religadas.length){await d.rearmarVinculo(religadas);conferirGeracao(gen);}}await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
     catch(e){if(gen===generation.current){setError(e.message);setStatus(e.code?.startsWith('PERSISTENCIA')?'Não foi possível guardar as alterações. Baixe uma cópia antes de sair.':'Alterações pendentes — consulte a revisão.');rejeitarConfirmacoes(e.message,e.code||'CONFIRMACAO_FALHOU',e);}}
     finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;
       // PEND-06: next pass at the real due time of the entries that can advance on
@@ -530,7 +531,10 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const gen=generation.current;gravacoesLocais.current++;
       // "Guardadas neste aparelho" only after the IndexedDB write resolves.
       // PEND-10: the queue splits this recording per record; "Salvo" checks the records of its audit line.
-      let gravacao;try{const edicoes=extrairIntencao(antes,next),arquivos=selecionarArquivosDaEdicao(edicoes,capturarArquivos());registrosConfirmacao.current=registrosDaConfirmacao(edicoes,arquivos);gravacao=diario.current.adicionar(antes,next,arquivos);}catch(e){gravacoesLocais.current--;throw e;}
+      let gravacao;try{const edicoes=extrairIntencao(antes,next),arquivos=selecionarArquivosDaEdicao(edicoes,capturarArquivos());registrosConfirmacao.current=registrosDaConfirmacao(edicoes,arquivos);gravacao=diario.current.adicionar(antes,next,arquivos,{validar:true,contexto:{fichaSemVinculo:f=>fichaSemVinculo(server.current,f),registroServidor:(colecao,id)=>(server.current?.db?.[colecao]||[]).find(r=>r?.id===id)||null}});}catch(e){gravacoesLocais.current--;
+        // PEND-13: refused by a validator, nothing was stored: the screen goes back to what it was.
+        if(e?.code==='VALIDACAO_LOCAL'&&gen===generation.current){publish(antes);setStatus('Alteração não guardada');setError(e.message);}
+        throw e;}
       ultimaGravacaoLocal.current=Promise.resolve(gravacao).then(()=>true,()=>false);
       Promise.resolve(gravacao).then(()=>{gravacoesLocais.current--;if(gen===generation.current&&!gravacoesLocais.current)setStatus(s=>s==='Guardando alterações neste aparelho…'?'Alterações guardadas neste aparelho; aguardando confirmação.':s);},
           e=>{gravacoesLocais.current--;if(gen===generation.current){setError('Não foi possível guardar a alteração. Baixe uma cópia antes de sair.');setStatus('Alteração ainda não persistida');rejeitarConfirmacoes(e.message,'PERSISTENCIA_LOCAL',e);}});
@@ -720,6 +724,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const state=projetarRemoto(base,server.current.db);
       server.current=state;publish(diario.current?diario.current.materializar(state.db):state.db);await saveDraft();return true;
     };
+    registrarVinculoFicha(f=>fichaSemVinculo(server.current,f));
     registrarHistoricoMetas({completo:id=>!usarDiario||!server.current||historicoMetaNaBase(server.current.base,id),carregar:carregarHistoricoMeta});
     // C5: transient/session items become eligible again on these signals; the
     // queue (retomarTransitorias, A1) never touches items that need review.
@@ -767,7 +772,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     window.addEventListener('integracao:arquivo-pendente',filePending);
     window.addEventListener('integracao:sessao',sessao);
     window.addEventListener('integracao:conexao',online);window.addEventListener('online',online);window.addEventListener('offline',online);window.addEventListener('focus',foco);window.addEventListener('visibilitychange',foco);
-    return()=>{registrarAdiadas();registrarHistoricoMetas();definirAdiadas(null);clearTimeout(releituraTimer);observador?.disconnect();window.removeEventListener('focusout',retomarReleitura);generation.current++;diario.current?.fechar();rejeitarConfirmacoes('A tela de sincronização foi encerrada antes da confirmação.','TELA_ENCERRADA');vivo.current?.fechar();clearTimeout(avisoTimer.current);window.removeEventListener('offline',online);window.removeEventListener('visibilitychange',foco);window.removeEventListener('beforeunload',protegerSaida);clearInterval(tick);clearTimeout(timer.current);window.removeEventListener('integracao:arquivo-pendente',filePending);window.removeEventListener('integracao:sessao',sessao);window.removeEventListener('integracao:conexao',online);window.removeEventListener('online',online);window.removeEventListener('focus',foco);};
+    return()=>{registrarAdiadas();registrarHistoricoMetas();registrarVinculoFicha();definirAdiadas(null);clearTimeout(releituraTimer);observador?.disconnect();window.removeEventListener('focusout',retomarReleitura);generation.current++;diario.current?.fechar();rejeitarConfirmacoes('A tela de sincronização foi encerrada antes da confirmação.','TELA_ENCERRADA');vivo.current?.fechar();clearTimeout(avisoTimer.current);window.removeEventListener('offline',online);window.removeEventListener('visibilitychange',foco);window.removeEventListener('beforeunload',protegerSaida);clearInterval(tick);clearTimeout(timer.current);window.removeEventListener('integracao:arquivo-pendente',filePending);window.removeEventListener('integracao:sessao',sessao);window.removeEventListener('integracao:conexao',online);window.removeEventListener('online',online);window.removeEventListener('focus',foco);};
   },[]);
   const abrirPendencia=async id=>{const gen=generation.current;try{const previa=await diario.current.previa(id);conferirGeracao(gen);setPreviaPendencia(previa);}catch(e){if(gen===generation.current)setError(e.message);}};
   const resolverPendencia=async(escolhas,opcoes)=>{const gen=generation.current;try{await diario.current.resolver(previaPendencia.id,escolhas,opcoes);conferirGeracao(gen);setPreviaPendencia(null);await flush();}catch(e){if(gen===generation.current)setError(e.message);}};

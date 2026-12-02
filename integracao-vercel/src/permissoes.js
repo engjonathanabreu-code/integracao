@@ -72,9 +72,20 @@ export function permissoes(u) {
 
 // Setor de cada tipo de perfil do ERP no modo compartilhado; o servidor usa o mesmo mapa para conferir permissões.
 export const SETOR_POR_TIPO_PERFIL = { Administrador:'diretoria', 'Diretor Técnico':'diretoria', 'Diretor de Projetos':'diretoria', Financeiro:'financeiro', Comercial:'comercial', Atendimentos:'comercial', Topografia:'topografia', Projetos:'projeto', 'Pós-protocolo':'posprotocolo', 'Jurídico':'juridico' };
-// O cadastro canônico do ERP pode identificar Financeiro pelo tipo ou pelo setor.
+// PEND-20 (decisão D5): o setor do usuário é editado no Integração e gravado em
+// profiles.setor com estes rótulos, os mesmos que as funções do banco já comparam
+// (Financeiro, Projetos, Topografia, Pós-protocolo, Jurídico). Diretoria vem só do tipo.
+export const ROTULO_PERFIL_POR_SETOR = { diretoria:'Diretoria', comercial:'Comercial', topografia:'Topografia', projeto:'Projetos', posprotocolo:'Pós-protocolo', juridico:'Jurídico', financeiro:'Financeiro', consulta:'Consulta' };
+export const rotuloPerfilDoSetor = setor => ROTULO_PERFIL_POR_SETOR[setor] ?? null;
+const SETOR_DO_ROTULO = { comercial:'comercial', atendimentos:'comercial', topografia:'topografia', projeto:'projeto', projetos:'projeto', posprotocolo:'posprotocolo', juridico:'juridico', financeiro:'financeiro', consulta:'consulta' };
+// Rótulo de profiles.setor → setor do Integração; null quando não é um setor (Administrador, Marketing, vazio…).
+export const setorDoRotuloPerfil = rotulo => SETOR_DO_ROTULO[String(rotulo || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[\s_-]/g, '')] || null;
+// Diretoria pelo tipo; depois o setor gravado no perfil; sem setor reconhecido, o tipo
+// (Financeiro também pelo tipo). Mesma regra de public.integracao_setor_do_perfil (PEND-20).
 export function setorDoPerfilERP(perfil, mapa) {
   const original = mapa[perfil.tipo] || 'consulta';
   if (original === 'diretoria') return original;
-  return [perfil.tipo, perfil.setor].some(v => String(v || '').trim().toLowerCase() === 'financeiro') ? 'financeiro' : original;
+  const doPerfil = setorDoRotuloPerfil(perfil.setor);
+  if (doPerfil) return doPerfil;
+  return String(perfil.tipo || '').trim().toLowerCase() === 'financeiro' ? 'financeiro' : original;
 }

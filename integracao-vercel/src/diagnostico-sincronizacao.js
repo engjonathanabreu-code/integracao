@@ -2,6 +2,7 @@ import {terminal,reciboLiberaSeguintes,liberacaoDependentes} from './estado-sinc
 import {restricaoPermitida} from './diagnostico-validacao.js';
 import {escopoArquivosDaIntencao} from './arquivos-intencoes.js';
 import {legadoRecusadoSemErro} from './estado-sincronizacao.js';
+import {REGRAS_VALIDADORES} from './validadores.js';
 const estados=new Set(['persistencia_falhou','legado_revisao','pendente_local','resultado_desconhecido','confirmado_aguardando_leitura','bloqueado_conflito','bloqueado_validacao','falha_transitoria']);
 // PEND-07: 'notificacoes' is still reported as 'outros'. The server validator
 // accepts it since supabase/migrations/20261130232806_diagnostico_modulo_notificacoes.sql
@@ -106,5 +107,7 @@ export function diagnosticoOperacao(i,agora=Date.now(),itens=null,contexto=null)
   criadoEm:numero(i.criadoEm),atualizadoEm:numero(i.atualizadoEm),enviadoEm:numero(i.enviadoEm),confirmadoEm:numero(i.confirmadoEm),lidoEm:numero(i.lidoEm),
   tempoMs:numero(i.criadoEm)!==null?Math.max(0,(numero(i.lidoEm)||agora)-i.criadoEm):null,tentativas:numero(i.tentativas)||0,tentativasTotais:numero(i.tentativasTotais),
   dependencias:(i.escopoArquivos?.dependencias||i.dependencias||[]).map(identificador).filter(Boolean),
-  propagacao:i.lidoEm?'confirmada_neste_aparelho':'nao_verificada',outrosAparelhos:'nao_verificado',restricao:restricaoPermitida(i.erro?.restricao),espera:!terminal(i)&&contexto&&motivoEsperaLocal(contexto)?{motivo:motivoEsperaLocal(contexto)}:esperaOperacao(i,itens,agora)};
+  propagacao:i.lidoEm?'confirmada_neste_aparelho':'nao_verificada',outrosAparelhos:'nao_verificado',restricao:restricaoPermitida(i.erro?.restricao),
+  // PEND-13: rules of the validator registry that the preparation found (keys only).
+  validacao:[...new Set((Array.isArray(i.preparado?.validacaoLocal)?i.preparado.validacaoLocal:[]).map(v=>v?.regra).filter(r=>REGRAS_VALIDADORES.has(r)))],espera:!terminal(i)&&contexto&&motivoEsperaLocal(contexto)?{motivo:motivoEsperaLocal(contexto)}:esperaOperacao(i,itens,agora)};
 }

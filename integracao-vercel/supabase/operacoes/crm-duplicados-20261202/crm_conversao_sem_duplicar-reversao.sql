@@ -1,4 +1,4 @@
--- Reversão de 20261202120000_crm_conversao_sem_duplicar.sql (CRM, 02/12/2026).
+-- Reversão de supabase/migrations/20261202161224_crm_conversao_sem_duplicar.sql (CRM, 02/12/2026).
 --
 -- PREPARADO, NÃO APLICADO. Volta integracao_crm_privado.converter_lead à definição vigente
 -- em 02/12/2026 (conferida com pg_get_functiondef) e remove as funções novas.
