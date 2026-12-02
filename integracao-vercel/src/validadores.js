@@ -24,6 +24,7 @@ import {erroStatusFicha,STATUS_CRM} from './crm-regras.js';
 import {diaCivilEvento} from './calendario-ocorrencias.js';
 import {COLUNAS_FINANCEIRAS} from './contrato-financeiro.js';
 import {MENSAGEM_FICHA_SEM_VINCULO} from './vinculo-ficha.js';
+import {SETOR_POR_TIPO_PERFIL} from './permissoes.js';
 
 const texto=v=>String(v??'').trim();
 const digitos=v=>String(v??'').replace(/\D/g,'');
@@ -184,15 +185,41 @@ export function validarLeadCRM({nome,telefone,municipio}={},{edicao=false,munici
  return lista;
 }
 
+/* ---------------- usuários (Configurações > Usuários) ---------------- */
+// PEND-20 (decisão D5): o setor de quem entra pela conta do ERP é gravado em
+// profiles.setor, mas Diretoria vem só do tipo de acesso (Administrador, Diretor
+// Técnico, Diretor de Projetos), na tela e nas funções do banco. Setor que a
+// releitura do perfil não devolveria ficaria para sempre em "gravado, conferindo".
+function setorDiretoriaPeloTipo(depois,antes){
+ if(!depois?.erpRef||!texto(depois.tipoERP)||!mudou(depois,antes,'setor'))return null;
+ const diretor=SETOR_POR_TIPO_PERFIL[depois.tipoERP]==='diretoria';
+ if(diretor===(depois.setor==='diretoria'))return null;
+ return problema('setor','usuario_setor_diretoria_tipo',diretor
+  ?'Setor: esta pessoa tem acesso de Administrador ou Diretor, por isso fica sempre na Diretoria. Deixe o setor Diretoria; para mudar, o tipo de acesso dela precisa ser trocado antes pela administração do sistema.'
+  :'Setor: a Diretoria é só para quem tem acesso de Administrador ou Diretor. Escolha outro setor para esta pessoa; para colocá-la na Diretoria, o tipo de acesso dela precisa ser trocado antes pela administração do sistema.');
+}
+// Só o Administrador grava profiles (políticas profiles_admin_all e erp_admin_full_access,
+// conferidas em 02/12/2026): de outra conta, a gravação seria recusada pelo banco.
+// Depende de quem edita, por isso fica fora de VALIDADORES (a fila não conhece o editor);
+// o formulário de usuário chama esta função junto com validarRegistro.
+const CAMPOS_PERFIL_USUARIO=Object.freeze({setor:'Setor',nome:'Nome',email:'E-mail',ativo:'Situação'});
+export function validarEdicaoPerfil(depois,antes,editor){
+ if(!antes?.erpRef||!editor?.erpRef)return [];
+ const campo=Object.keys(CAMPOS_PERFIL_USUARIO).find(c=>mudou(depois,antes,c));
+ if(!campo||(texto(editor.tipoERP).toLowerCase()==='administrador'&&editor.ativo!==false))return [];
+ return [problema(campo,'usuario_perfil_so_administrador',`${CAMPOS_PERFIL_USUARIO[campo]}: só um Administrador pode mudar setor, nome, e-mail ou situação de quem entra pela conta do ERP. Desfaça essa mudança e peça a um Administrador para fazê-la.`)];
+}
+
 /* ---------------- registro ---------------- */
 // Por coleção do aplicativo (db.<coleção>), na ordem em que os problemas aparecem.
 export const VALIDADORES=Object.freeze({
  processos:Object.freeze([vinculoFicha,codigoCliente,documentoCliente,documentoGravadoForaDoTamanho,statusClienteCRM]),
  metas:Object.freeze([statusMeta]),
  eventos:Object.freeze([recorrenciaAceita,recorrenciaEvento]),
+ usuarios:Object.freeze([setorDiretoriaPeloTipo]),
 });
 // Regras conhecidas: o diagnóstico só relata chaves desta lista.
-export const REGRAS_VALIDADORES=Object.freeze(new Set(['metas_status_check','fin_receb_clientes_cpf_cnpj_tamanho_check','codigo_cliente_formato','integracao_crm_cards_status_check','evento_recorrencia_periodo','evento_recorrencia_limite','erp_eventos_recorrencia_check','crm_lead_nome','crm_lead_telefone','crm_lead_municipio','ficha_sem_vinculo']));
+export const REGRAS_VALIDADORES=Object.freeze(new Set(['metas_status_check','fin_receb_clientes_cpf_cnpj_tamanho_check','codigo_cliente_formato','integracao_crm_cards_status_check','evento_recorrencia_periodo','evento_recorrencia_limite','erp_eventos_recorrencia_check','crm_lead_nome','crm_lead_telefone','crm_lead_municipio','ficha_sem_vinculo','usuario_setor_diretoria_tipo','usuario_perfil_so_administrador']));
 
 // Problemas de um registro gravado (depois) sobre o anterior (antes; ausente quando é novo).
 // contexto: o que só a tela sabe (estado lido do servidor), opcional.

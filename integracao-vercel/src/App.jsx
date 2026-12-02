@@ -49,6 +49,7 @@ import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descrever
 import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {validarRegistro} from './validadores.js';
 import {participantesComCriador, reservaPrecisaConferir, conferirReserva, conflitosSerie} from './calendario-evento.js';
+import {registrarEntrada} from './usuarios-perfil.js';
 import {documentoHtml} from './documento-formato.js';
 import {flexionarGenero} from './genero.js';
 // VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
@@ -6464,9 +6465,10 @@ export default function App() {
     usuarioRef.current = u; setUsuarioId(u.id); setAviso(""); setRota({ pag: "home" }); rotaAtual.current = { pag: "home" }; setHistoricoNavegacao([]);
     // Quem entra pela conta do ERP e ainda não existe aqui é cadastrado na hora
     mutar((d) => {
-      const q = d.usuarios.find((x) => x.id === u.id || (u.erpRef && x.erpRef === u.erpRef) || (u.email && normalizar(x.email) === normalizar(u.email)));
-      if (q) { Object.assign(q, { nome: u.nome || q.nome, email: u.email || q.email, setor: u.setor || q.setor, setorERP: u.setorERP || q.setorERP, tipoERP: u.tipoERP ?? q.tipoERP, funcao: u.funcao || q.funcao, erpRef: u.erpRef || q.erpRef, ativo: true, online: true, ultimaAtividade: new Date().toISOString() }); usuarioRef.current = q; }
-      else d.usuarios = [...d.usuarios, { ...u, online: true, ultimaAtividade: new Date().toISOString() }];
+      // PEND-20: quem já está ligado ao perfil muda só a presença (usuarios-perfil.js).
+      d.usuarios = [...d.usuarios];
+      const q = registrarEntrada(d.usuarios, u, new Date().toISOString(), (a, b) => normalizar(a) === normalizar(b));
+      if (q) usuarioRef.current = q;
       return d;
     }, "Entrou no sistema");
   };
