@@ -100,6 +100,10 @@ export const REGRAS_VALIDACAO=Object.freeze({
  codigo_cliente_formato:{campo:'codigo',orientacao:'Use no código do cliente até 64 letras sem acento, números, hífens ou sublinhados, começando por letra ou número e sem espaços.'},
  evento_recorrencia_periodo:{campo:'recorrenciaAte',orientacao:'A data final da repetição deve ficar entre o dia do evento e dois anos depois. Escolha outra data final.'},
  evento_recorrencia_limite:{campo:'recorrenciaAte',orientacao:'A série passaria de 366 ocorrências. Escolha uma data final mais próxima.'},
+ // PEND-18: código já usado por outro cliente (23505 do gatilho proteger_codigo, ou do
+ // índice por município do BD-C3). Cadastro novo é renumerado sozinho uma vez
+ // (codigo-cliente-reserva.js); nos outros casos a pessoa troca o código.
+ codigo_cliente_repetido:{campo:'codigo',orientacao:'Este código já pertence a outro cliente. Abra a ficha, troque o código por um que ainda não exista e salve de novo.'},
 });
 // PEND-15: the server's stable key, read from DETAIL ({"regra":"…","campo":"…"}).
 // Only the key is kept; DETAIL is never stored or shown. A key this client does
@@ -139,8 +143,14 @@ const P0001=[
 const SEM_RESTRICAO_23514=[
  [/^Use até 64 letras, números, hífens ou sublinhados no código/,'codigo_cliente_formato'],
 ];
+// 23505 do mesmo gatilho (sem nome de restrição) e do índice único por município (BD-C3).
+const SEM_RESTRICAO_23505=[
+ [/^Este código já pertence a outro morador/,'codigo_cliente_repetido'],
+];
+const UNICAS_23505=Object.freeze({fin_receb_clientes_codigo_municipio_unico:'codigo_cliente_repetido'});
+const nomeUnica=e=>typeof e.constraint==='string'?e.constraint:typeof e.message==='string'?e.message.match(/\bunique constraint "([a-z][a-z0-9_]{0,62})"/)?.[1]:null;
 const nomeRestricao=e=>typeof e.constraint==='string'?e.constraint:typeof e.message==='string'?e.message.match(/\b(?:check|exclusion) constraint "([a-z][a-z0-9_]{0,62})"/)?.[1]:null;
-// -> null | {codigo:'23514'|'23P01'|'P0001', regra, campo, orientacao}; with a
+// -> null | {codigo:'23514'|'23P01'|'23505'|'P0001', regra, campo, orientacao}; with a
 // known DETAIL key (PEND-15), codigo is the refusal's own code (42501, 22023…).
 export function regraDaFalha(e){
  const vistos=new Set();
@@ -153,6 +163,10 @@ export function regraDaFalha(e){
   if(e.code==='23514'&&!nome&&typeof e.message==='string'){
    const regra=SEM_RESTRICAO_23514.find(([re])=>re.test(e.message))?.[1];
    if(regra)return {codigo:'23514',regra,...REGRAS_VALIDACAO[regra]};
+  }
+  if(e.code==='23505'&&typeof e.message==='string'){
+   const regra=Object.hasOwn(UNICAS_23505,nomeUnica(e)??'')?UNICAS_23505[nomeUnica(e)]:SEM_RESTRICAO_23505.find(([re])=>re.test(e.message))?.[1];
+   if(regra)return {codigo:'23505',regra,...REGRAS_VALIDACAO[regra]};
   }
   if(e.code==='P0001'&&typeof e.message==='string'){
    const regra=P0001.find(([re])=>re.test(e.message))?.[1];

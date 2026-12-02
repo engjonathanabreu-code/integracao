@@ -16,6 +16,7 @@ import {metaArquivada,metasAtivas} from './metas-arquivo.js';
 import Mailing from './Mailing.jsx';
 import {useMailingCount} from './use-mailing-count.js';
 import { proximoNumeroMorador, codigoMoradorAoGravar } from "./codigo-morador.js";
+import { useRenumeracaoCodigoCliente } from "./renumeracao-codigo-cliente.js";
 import {escopoRegrasMunicipio,alterarRegrasMunicipio} from './regras-municipio.js';
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
@@ -1916,7 +1917,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
   const salvarMorador = (municipio) => (np, info = {}) => {
     // O código foi calculado quando o formulário abriu: refaz a conta agora e de novo dentro da gravação.
     const recodificar = (base) => { const r = codigoMoradorAoGravar(np, (base._baseArquivo || base).processos || [], (n) => codigoCliente(base, np.remessaId, n)); if (r.mudou) { np.codigo = r.codigo; np.numeroCliente = r.numeroCliente; } return r.mudou; };
-    const codigoPrevisto = np.codigo, renumerado = recodificar(db);
+    // PEND-18: o Novo cliente pode trazer o número reservado no servidor; o aviso compara com o código mostrado no formulário.
+    const codigoPrevisto = info.codigoPrevisto || np.codigo, renumerado = recodificar(db) || codigoPrevisto !== np.codigo;
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
     mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoDocs}` });
@@ -6383,6 +6385,8 @@ export default function App() {
     return () => { vivo = false; };
   }, [usuarioId, !db]); // eslint-disable-line react-hooks/exhaustive-deps
   useAvisosMetasVencidas({ db, usuario, mutar, pronto: AMBIENTE.DEMO || (compartilhado.ready() && compartilhado.summaryReady && navigator.onLine !== false) });
+  // PEND-18: cadastro novo recusado por código repetido recebe, uma vez, um número reservado no servidor.
+  useRenumeracaoCodigoCliente({ ativo: !AMBIENTE.DEMO && !!usuario && compartilhado.ready(), db, pendencias: compartilhado.pendencias, mutar, avisar: setToast, montarCodigo: codigoCliente });
 
   mutar.confirmado = (fn,acao,extra={},opcoes) => {
     if (!AMBIENTE.DEMO && compartilhado.ready()) return compartilhado.mutateConfirmed(fn,acao ? entrada(acao,extra) : null,opcoes);
