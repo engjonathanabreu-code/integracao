@@ -34,6 +34,9 @@ test('CPF/CNPJ do cliente: vazio, 11 ou 14 dígitos passam; outro tamanho é rec
  const [p]=validarRegistro('processos',ficha({cpf:'123.456.789'}));formato(p);
  assert.deepEqual([p.campo,p.regra],['requerente.cpf','fin_receb_clientes_cpf_cnpj_tamanho_check']);
  assert.match(p.mensagem,/^CPF do requerente: .*11 dígitos.*Corrija/);
+ // O campo CPF da aba Cadastro só aceita 11 dígitos: o CNPJ vai pelo Tipo de pessoa.
+ assert.doesNotMatch(p.mensagem,/14, se for CNPJ/);
+ assert.match(p.mensagem,/se for empresa, mude Tipo de pessoa para Pessoa jurídica e informe o CNPJ \(14 dígitos\)\.$/);
  const [q]=validarRegistro('processos',ficha({tipoPessoa:'juridica',cnpj:'12.345.678/0001'}));
  assert.deepEqual([q.campo,q.regra],['requerente.cnpj','fin_receb_clientes_cpf_cnpj_tamanho_check']);
  assert.match(q.mensagem,/^CNPJ do requerente: .*14 dígitos/);

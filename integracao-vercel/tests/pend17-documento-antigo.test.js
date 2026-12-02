@@ -28,6 +28,9 @@ test('documento antigo fora da regra: mudar coluna da linha do cliente é recusa
   assert.ok(REGRAS_VALIDADORES.has(p.regra));
   assert.match(p.mensagem,/^CPF do requerente: o CPF gravado deste cliente não tem 11 dígitos.*Corrija o CPF na aba Cadastro.*Financeiro\.$/,caminho);
   assert.doesNotMatch(p.mensagem,/123/,'a mensagem não repete o documento');
+  // O campo CPF da aba Cadastro corta em 11 dígitos: o CNPJ vai pelo Tipo de pessoa.
+  assert.doesNotMatch(p.mensagem,/14 se for CNPJ/,caminho);
+  assert.match(p.mensagem,/Corrija o CPF na aba Cadastro \(11 dígitos\) ou deixe o campo vazio, e salve de novo\. Se for empresa, mude Tipo de pessoa para Pessoa jurídica e informe o CNPJ \(14 dígitos\)\./,caminho);
  }
 });
 
@@ -56,6 +59,7 @@ test('pessoa jurídica: o CNPJ gravado é o documento conferido',()=>{
  const [p]=validarRegistro('processos',com(antes,'requerente.nome','Empresa Fictícia'),antes);
  assert.deepEqual([p.campo,p.regra],['requerente.cnpj','fin_receb_clientes_cpf_cnpj_tamanho_check']);
  assert.match(p.mensagem,/^CNPJ do requerente: o CNPJ gravado deste cliente não tem 14 dígitos/);
+ assert.doesNotMatch(p.mensagem,/Tipo de pessoa/);
  assert.deepEqual(validarRegistro('processos',com(antes,'requerente.cnpj','12.345.678/0001-95'),antes),[]);
 });
 

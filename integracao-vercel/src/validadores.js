@@ -51,7 +51,7 @@ function documentoCliente(depois,antes){
  if(!texto(valor)||[11,14].includes(digitos(valor).length))return null;
  return problema(campo,'fin_receb_clientes_cpf_cnpj_tamanho_check',pj
   ?'CNPJ do requerente: o CNPJ precisa ter 14 dígitos. Corrija o número ou deixe o campo vazio.'
-  :'CPF do requerente: o CPF precisa ter 11 dígitos (ou 14, se for CNPJ). Corrija o número ou deixe o campo vazio.');
+  :'CPF do requerente: o CPF precisa ter 11 dígitos. Corrija o número ou deixe o campo vazio; se for empresa, mude Tipo de pessoa para Pessoa jurídica e informe o CNPJ (14 dígitos).');
 }
 // PEND-17: documento antigo fora da regra. A CHECK acima é NOT VALID (os 22 clientes
 // antigos fora dela continuam gravados), mas o banco a confere em todo UPDATE da linha
@@ -95,7 +95,7 @@ function documentoGravadoForaDoTamanho(depois,antes,contexto){
 function problemaDocumentoGravado(gravado){
  const pj=gravado?.requerente?.tipoPessoa==='juridica',nome=pj?'CNPJ':'CPF';
  return problema(pj?'requerente.cnpj':'requerente.cpf','fin_receb_clientes_cpf_cnpj_tamanho_check',
-  `${nome} do requerente: o ${nome} gravado deste cliente não tem ${pj?'14':'11'} dígitos, e o banco não aceita salvar mudanças de nome, código, remessa, situação ou condições de venda enquanto ele não for corrigido. Corrija o ${nome} na aba Cadastro (${pj?'14 dígitos':'11 dígitos, ou 14 se for CNPJ'}) ou deixe o campo vazio, e salve de novo. Se não tiver o documento certo, peça ao Financeiro.`);
+  `${nome} do requerente: o ${nome} gravado deste cliente não tem ${pj?'14':'11'} dígitos, e o banco não aceita salvar mudanças de nome, código, remessa, situação ou condições de venda enquanto ele não for corrigido. Corrija o ${nome} na aba Cadastro (${pj?'14 dígitos':'11 dígitos'}) ou deixe o campo vazio, e salve de novo. ${pj?'':'Se for empresa, mude Tipo de pessoa para Pessoa jurídica e informe o CNPJ (14 dígitos). '}Se não tiver o documento certo, peça ao Financeiro.`);
 }
 // Gravações fora da fila que mudam a linha do cliente (mover de município, RPC
 // integracao_mover_cliente_municipio): o banco recusa pela mesma CHECK. {campo, regra,
