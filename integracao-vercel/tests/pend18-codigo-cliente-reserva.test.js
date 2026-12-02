@@ -172,3 +172,44 @@ test('fora da renumeração: edição de ficha existente, outra 23505, ficha já
  assert.equal(aplicarRenumeracao({processos:[{id:N,codigo:'ita01_003 ',remessaId:'outra'}]},plano,{numero:4,codigo:'ITA01_004'}),false);
  a.diario.fechar();
 });
+
+test('renumeração ligada na tela: uma tentativa por recusa e por abertura; sem reserva, a recusa fica para "Corrigir e reenviar"',async()=>{
+ const {renumerarRecusas}=await import('../src/renumeracao-codigo-cliente.js');
+ const a=ambiente(),N=uuid(63);
+ await a.salvar(db=>db.processos.push({id:N,codigo:'ITA01_003',numeroCliente:3,remessaId:R,municipioId:'m',requerente:{nome:'Cliente novo'}}),'Morador cadastrado');
+ await a.diario.executar();
+ await a.diario.atualizar();
+ const lerDb=()=>a.diario.materializar(a.servidor),tentadas=new Set(),avisos=[],gravacoes=[],pedidos=[];
+ // Como o mutar do App: (fn, acao, extra), sem esperar a gravação.
+ const mutar=(fn,acao)=>{gravacoes.push(a.salvar(fn,acao));};
+ const montarCodigo=(_db,_r,n)=>ita(n);
+ // Primeira tentativa sem resposta do servidor (SQL ainda não aplicado): nada muda e não tenta de novo nesta abertura.
+ const ausente=async c=>{pedidos.push(c);throw erroCom('function not found',{status:404,code:'PGRST202'});};
+ assert.deepEqual(await renumerarRecusas({pendencias:await a.itens(),lerDb,mutar,avisar:t=>avisos.push(t),montarCodigo,chamar:ausente,tentadas,agora:a.relogio.agora}),[null]);
+ assert.deepEqual(await renumerarRecusas({pendencias:await a.itens(),lerDb,mutar,montarCodigo,chamar:ausente,tentadas,agora:a.relogio.agora}),[]);
+ assert.deepEqual([pedidos.length,gravacoes.length,avisos.length],[1,0,0]);
+ // Na abertura seguinte (tentadas novas), com a função aplicada: reserva com o mínimo do aparelho e grava a troca uma vez.
+ const nova=new Set(),servidor=async c=>{pedidos.push(c);return {remessa_id:R,numero:4,codigo:'ITA01_004'};};
+ const [feito]=await renumerarRecusas({pendencias:await a.itens(),lerDb,mutar,avisar:t=>avisos.push(t),montarCodigo,chamar:servidor,tentadas:nova,agora:a.relogio.agora});
+ assert.deepEqual([feito.reserva,pedidos.at(-1).p_minimo,pedidos.at(-1).p_prefixo],[{numero:4,codigo:'ITA01_004'},4,'ITA01_']);
+ await Promise.all(gravacoes);
+ assert.equal(gravacoes.length,1);assert.match(avisos[0],/recebeu ITA01_004/);
+ assert.deepEqual(await renumerarRecusas({pendencias:await a.itens(),lerDb,mutar,montarCodigo,chamar:servidor,tentadas:new Set(),agora:a.relogio.agora}),[],'correção guardada: nada a renumerar');
+ await a.diario.executar();
+ assert.equal(a.atual(N).codigo,'ITA01_004');
+ assert.deepEqual(vivos(await a.itens()),[]);
+ a.diario.fechar();
+});
+
+test('ligações na tela: Novo cliente reserva antes de gravar e o App liga a renumeração',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8'),modal=readFileSync(new URL('../src/ModalMorador.jsx',import.meta.url),'utf8');
+ assert.match(app,/useRenumeracaoCodigoCliente\(\{ ativo: !AMBIENTE\.DEMO && !!usuario && compartilhado\.ready\(\), db, pendencias: compartilhado\.pendencias, mutar, avisar: setToast, montarCodigo: codigoCliente \}\);/);
+ assert.match(app,/const codigoPrevisto = info\.codigoPrevisto \|\| np\.codigo, renumerado = recodificar\(db\) \|\| codigoPrevisto !== np\.codigo;/);
+ const concluir=modal.slice(modal.indexOf('  const concluir = (proximo) =>'),modal.indexOf('  const pendentesFila ='));
+ assert.ok(concluir.indexOf('reservarNumero()')>0&&concluir.indexOf('reservarNumero()')<concluir.indexOf('onSalvar('),'reserva antes de gravar');
+ assert.match(concluir,/codigoPrevisto, proximo: proximo === true \}/);
+ assert.match(modal,/if \(AMBIENTE\.DEMO \|\| !np\?\.remessaId \|\| !temSessao\(\) \|\| navigator\.onLine === false\) return;/,'sem internet: número do aparelho');
+ assert.match(concluir,/if \(concluido\.current\) return; concluido\.current = true;/,'clique repetido durante a reserva não grava duas vezes');
+ assert.match(modal,/\{reservando \? "Reservando o número do cliente no servidor…" :/);
+});
