@@ -33,6 +33,11 @@
 // (r) recusa com identidade (PEND-15): a recusa do servidor chega com o nome de regra e o campo do validador,
 //     e o validador recusando a gravação nova não toca na pendência já gravada, que a Fase 1 compõe;
 // (s) a fila fictícia aberta pelo diário com o registro de validadores: nada muda e nada nasce.
+// Fase 2, onda 2 (frentes 5, 4, 6, 7 e 8 juntas), no fim do arquivo:
+// (t) validadores novos recusando antes da fila sem tocar na pendência gravada;
+// (u) recusa com regra nova composta pela Fase 1, com e sem renumeração, diante do reenvio por build;
+// (v) rearme do SVINC depois da religação, sem laço e por um caminho só;
+// (w) a fila fictícia aberta com as regras da onda 2.
 // Fila real com IndexedDB em memória e relógio simulado; somente dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -1038,7 +1043,8 @@ test('(m) PEND-10 completo e PEND-09: a gravação de vários registros feita ag
 // Itens (n) a (p) do cabeçalho. Servidor fictício com várias tabelas (como em
 // pend10-um-pedido-por-registro.test.js): recusa o status "invalido" com a regra do
 // banco (23514), responde "coluna ausente" (42703, pausa por versão) para os registros
-// em `ganchos.versaoAntiga` e guarda o recibo por pedido. `salvar` é a tela (mutate):
+// em `ganchos.versaoAntiga` e guarda o recibo por pedido. Fase 2, onda 2: `ganchos.preparar(depois)`
+// pode recusar na preparação (SVINC) e `ganchos.recusar(payload)` devolve a recusa do envio. `salvar` é a tela (mutate):
 // base materializada, linha de auditoria nova, devolve a linha e o item da gravação.
 const AV=uuid(6),AV2=uuid(9),P1=uuid(11),NUC=uuid(12),REM=uuid(13);
 function ambienteGeral(inicial={}){
@@ -1047,11 +1053,12 @@ function ambienteGeral(inicial={}){
  const linhas=(db,c)=>Array.isArray(db?.[c])?db[c]:[];
  const abrirDiario=fila=>criarDiarioCompartilhado({conta:CONTA,fila,ativo:()=>true,atualizou:()=>{},concluirArquivos:async()=>{},
   carregar:async()=>{chamadas.leituras++;return {db:structuredClone(servidor),bindings:[],base:{}};},
-  preparar:async(state,depois)=>({sent:{},identicos:{},operacoes:Object.keys(servidor).flatMap(c=>[
+  preparar:async(state,depois)=>{ganchos.preparar?.(depois);return {sent:{},identicos:{},operacoes:Object.keys(servidor).flatMap(c=>[
    ...linhas(depois,c).filter(r=>JSON.stringify(linhas(state.db,c).find(x=>x.id===r.id))!==JSON.stringify(r)).map(r=>({table:c,key:{id:r.id},changes:r})),
-   ...linhas(state.db,c).filter(x=>!linhas(depois,c).some(r=>r.id===x.id)).map(x=>({table:c,key:{id:x.id},remove:true}))])}),
+   ...linhas(state.db,c).filter(x=>!linhas(depois,c).some(r=>r.id===x.id)).map(x=>({table:c,key:{id:x.id},remove:true}))])};},
   enviar:async(payload,pedido)=>{
    chamadas.envios.push(pedido);
+   {const recusa=ganchos.recusar?.(payload);if(recusa)throw recusa;}
    if(payload.some(op=>ganchos.versaoAntiga.has(op.key.id)))throw erroCom('column "prioridade" does not exist',{status:400,code:'42703'});
    if(payload.some(op=>String(op.changes?.status).startsWith('invalido')))throw erroCom(`new row violates check constraint "${ganchos.restricao||'status_check'}"`,{status:400,code:'23514'});
    for(const op of payload){servidor[op.table]=linhas(servidor,op.table).filter(r=>r.id!==op.key.id);if(!op.remove)servidor[op.table].push(structuredClone(op.changes));}
@@ -1447,5 +1454,237 @@ test('(s) fila fictícia aberta pelo diário com o registro de validadores: nada
   await d.esperar();
   assert.deepEqual(f.fotografia(),aberta,'a recusa da tela não grava nada');
   assert.equal(d.itens().length,itens.length);
+ }finally{d.fechar();}
+});
+
+// Fase 2, onda 2 integrada (02/12/2026; frentes 5, 4, 6, 7 e 8 juntas, sobre a onda 1):
+// (t) os validadores novos (documento antigo, ficha sem vínculo, repetição, setor) recusam
+//     a gravação nova na tela sem tocar na pendência já gravada, que segue e grava;
+// (u) as recusas com regra nova (código repetido, repetição recusada), pelo texto de hoje ou
+//     pela chave do DETAIL, são compostas pela Fase 1 ("Corrigir e reenviar" ou renumeração),
+//     e o reenvio por build não envia o mesmo pedido por outro caminho;
+// (v) rearme do SVINC depois da religação: uma vez, sem laço, e nenhum outro caminho
+//     (reenvio por build, rearme de cadastro, rearme do status do CRM) prepara ou envia o mesmo item;
+// (w) a fila fictícia aberta com as regras da onda 2: nada muda sem religação, e a religação
+//     muda só o item preso daquela ficha.
+const P2=uuid(21),P3=uuid(22),EV=uuid(23),US=uuid(24),CLI=uuid(25);
+const svinc=()=>erroCom('O vínculo da ficha ainda não pôde ser confirmado no servidor.',{code:'CLIENTE_SEM_VINCULO_CANONICO',status:422});
+const repetido=(detalhe=null)=>detalhe?erroCom('duplicate key',{status:409,code:'23505',details:JSON.stringify(detalhe)}):erroCom('Este código já pertence a outro morador. Revise o código informado.',{status:409,code:'23505'});
+// Código único em toda a base, como o gatilho proteger_codigo.
+const codigoRepetidoNo=(a,erro=repetido)=>payload=>payload.some(op=>op.table==='processos'&&!op.remove&&op.changes?.codigo&&
+ a.servidor.processos.some(r=>r.id!==op.key.id&&String(r.codigo).toUpperCase()===String(op.changes.codigo).toUpperCase()))?erro():null;
+// Estado lido do servidor com a ficha ligada (ou não) ao cliente do Financeiro, no formato da projeção.
+const estadoVinculo=(ficha,ligada)=>({db:{processos:[{id:ficha}]},
+ base:{integracao_complementos:[{colecao:'processos',registro_id:ficha,_tabela:'integracao_moradores',referencia_tabela:ligada?'fin_receb_clientes':'processos_kanban',referencia_id:ligada?CLI:uuid(70)}],fin_receb_clientes:[{id:CLI}]},
+ bindings:ligada?[{collection:'processos',id:ficha,table:'fin_receb_clientes',row:{id:CLI}}]:[]});
+
+test('(t) PEND-16, 17, 19 e 20 com a fila: o validador novo recusa a gravação nova na tela; a pendência já gravada não muda e grava',async()=>{
+ const a=ambienteGeral({
+  processos:[{id:P1,codigo:'ABC01_001',remessaId:REM,requerente:{nome:'Ana',tipoPessoa:'fisica',cpf:'123',telefone:''}}],
+  eventos:[{id:EV,titulo:'Reunião',inicio:EVENTO_INICIO,recorrencia:'nenhuma'}],
+  usuarios:[{id:US,nome:'Bia',erpRef:'erp-1',tipoERP:'Comercial',setor:'comercial'}]});
+ try{
+  // Gravada por um aparelho de antes desta onda (sem a barreira): muda o nome do cliente com CPF antigo fora da regra.
+  const {item:A}=await a.salvar(db=>{registroDe(db,'processos',P1).requerente.nome='Ana Maria';});
+  const guardada=structuredClone(a.ler(A.id)),quantos=(await a.itens()).length;
+  await a.diario.atualizar();
+  const base=a.diario.materializar(a.servidor);
+  const tentar=(mudar,contexto)=>{const depois=structuredClone(base);mudar(depois);return ()=>a.diario.adicionar(base,depois,{}, {validar:true,contexto});};
+  const casos=[
+   ['PEND-17',tentar(db=>{registroDe(db,'processos',P1).codigo='ABC01_002';}),'fin_receb_clientes_cpf_cnpj_tamanho_check','requerente.cpf'],
+   ['PEND-16',tentar(db=>{registroDe(db,'processos',P1).requerente.telefone='11999990000';},{fichaSemVinculo:f=>f?.id===P1}),'ficha_sem_vinculo','financeiroRef'],
+   ['PEND-19',tentar(db=>{registroDe(db,'eventos',EV).recorrencia='quinzenal';}),'erp_eventos_recorrencia_check','recorrencia'],
+   ['PEND-20',tentar(db=>{registroDe(db,'usuarios',US).setor='diretoria';}),'usuario_setor_diretoria_tipo','setor'],
+  ];
+  for(const [frente,gravar,regra,campo] of casos)
+   assert.throws(gravar,e=>e.code==='VALIDACAO_LOCAL'&&e.naoEnviada===true&&e.problemas[0].regra===regra&&e.problemas[0].campo===campo&&!/^[A-Z0-9_]{5,}$/.test(e.message),frente);
+  await a.diario.esperar();
+  assert.equal((await a.itens()).length,quantos,'nenhuma recusa da tela cria item');
+  assert.deepEqual(a.ler(A.id),guardada,'a pendência gravada não muda');
+  // O que não grava na linha do cliente passa mesmo com o documento antigo (PEND-17), e sem contexto a ficha não é barrada (PEND-16).
+  const ok=structuredClone(base);registroDe(ok,'processos',P1).requerente.telefone='11999990000';
+  const T=await a.diario.adicionar(base,ok,{}, {validar:true});
+  await executarAteParar(a);
+  // A pendência gravada antes segue o caminho de sempre: a preparação só anota a regra, nunca bloqueia.
+  assert.deepEqual([a.ler(A.id).estado,a.ler(T.id).estado],['confirmado','confirmado']);
+  assert.deepEqual(a.chamadas.envios.filter(p=>p===A.id),[A.id]);
+  assert.deepEqual(diagnosticoOperacao(a.ler(A.id)).validacao,['fin_receb_clientes_cpf_cnpj_tamanho_check'],'anotada para o diagnóstico, sem valores');
+  assert.deepEqual([a.atual('processos',P1).requerente.nome,a.atual('processos',P1).requerente.telefone],['Ana Maria','11999990000']);
+  assert.deepEqual(ativos(await a.itens()),[]);
+ }finally{a.diario.fechar();}
+});
+
+test('(u) PEND-15, 18 e 19 com a Fase 1: recusa com regra nova, pelo texto ou pela chave, compõe com a correção pela tela e grava uma vez',async()=>{
+ const casos=[
+  {nome:'código repetido (texto do gatilho)',erro:()=>repetido(),regra:'codigo_cliente_repetido',campo:'codigo',
+   inicial:{processos:[{id:P1,codigo:'ABC01_001',remessaId:REM},{id:P2,codigo:'ABC01_002',remessaId:REM}]},
+   gravar:db=>{registroDe(db,'processos',P2).codigo='ABC01_001';},corrigir:db=>{registroDe(db,'processos',P2).codigo='ABC01_009';},
+   invalida:db=>{registroDe(db,'processos',P2).codigo='ABC 01';},regraInvalida:'codigo_cliente_formato',confere:a=>a.atual('processos',P2).codigo==='ABC01_009'},
+  {nome:'código repetido (chave do DETAIL)',erro:()=>repetido({regra:'codigo_cliente_repetido',campo:'codigo'}),regra:'codigo_cliente_repetido',campo:'codigo',
+   inicial:{processos:[{id:P1,codigo:'ABC01_001',remessaId:REM},{id:P2,codigo:'ABC01_002',remessaId:REM}]},
+   gravar:db=>{registroDe(db,'processos',P2).codigo='abc01_001';},corrigir:db=>{registroDe(db,'processos',P2).codigo='ABC01_010';},
+   invalida:db=>{registroDe(db,'processos',P2).codigo='-X';},regraInvalida:'codigo_cliente_formato',confere:a=>a.atual('processos',P2).codigo==='ABC01_010'},
+  {nome:'repetição recusada pelo mutate',erro:()=>erroCom('Recorrência inválida',{code:'P0001',status:400}),regra:'erp_eventos_recorrencia_check',campo:'recorrencia',
+   inicial:{eventos:[{id:EV,titulo:'Reunião',inicio:EVENTO_INICIO,recorrencia:'nenhuma'}]},
+   gravar:db=>{registroDe(db,'eventos',EV).recorrencia='quinzenal';},corrigir:db=>{registroDe(db,'eventos',EV).recorrencia='semanal';},
+   invalida:db=>{registroDe(db,'eventos',EV).recorrencia='anual';},regraInvalida:'erp_eventos_recorrencia_check',confere:a=>a.atual('eventos',EV).recorrencia==='semanal'},
+ ];
+ for(const c of casos){
+  const a=ambienteGeral(c.inicial);
+  a.ganchos.recusar=c.erro===repetido||c.regra==='codigo_cliente_repetido'?codigoRepetidoNo(a,c.erro):payload=>payload.some(op=>op.changes?.recorrencia==='quinzenal')?c.erro():null;
+  try{
+   // Gravada por um aparelho sem a barreira desta fase.
+   const {item:R}=await a.salvar(c.gravar);
+   await a.diario.executar();
+   const recusa=a.ler(R.id);
+   assert.deepEqual([recusa.estado,recusa.erro.regra,detalhesValidacaoLocal(recusa).campo,recusa.erro.rejeicaoConfirmada],['bloqueado_validacao',c.regra,c.campo,true],c.nome);
+   assert.ok(correcaoPelaTela(recusa,a.relogio.agora),`${c.nome}: "Corrigir e reenviar" disponível`);
+   const {renumeracoesPendentes}=await import('../src/codigo-cliente-reserva.js');
+   assert.deepEqual(renumeracoesPendentes(await a.itens(),a.relogio.agora),[],`${c.nome}: edição de registro existente não é renumerada sozinha`);
+   // Outro valor inválido pela tela: recusado antes da fila, a pendência fica como estava.
+   const guardada=structuredClone(recusa);
+   await a.diario.atualizar();
+   const antes=a.diario.materializar(a.servidor),errado=structuredClone(antes);c.invalida(errado);
+   assert.throws(()=>a.diario.adicionar(antes,errado,{}, {validar:true}),e=>e.code==='VALIDACAO_LOCAL'&&e.problemas[0].regra===c.regraInvalida,c.nome);
+   await a.diario.esperar();
+   assert.deepEqual(a.ler(R.id),guardada,`${c.nome}: a recusa gravada não muda`);
+   // A correção válida, com a barreira, compõe com a recusa e grava uma vez.
+   const certo=structuredClone(antes);c.corrigir(certo);
+   const D=await a.diario.adicionar(antes,certo,{}, {validar:true});
+   await executarAteParar(a);
+   const N=a.ler(a.ler(D.id).substituidaPor);
+   assert.deepEqual([N.original.compoe,N.estado,a.ler(R.id).estado,c.confere(a)],[[R.id,D.id],'confirmado','substituido',true],c.nome);
+   // Nenhum build novo reenvia o valor recusado.
+   for(const build of ['B-u1','B-u2']){await trocarBuild(a,build);await executarAteParar(a);}
+   assert.deepEqual(a.chamadas.envios,[R.id,N.id],`${c.nome}: o recusado saiu uma vez só`);
+   assert.deepEqual(ativos(await a.itens()),[]);
+  }finally{a.diario.fechar();}
+ }
+});
+
+test('(u) PEND-18 com reenvio por build e composição: o cadastro novo recusado por código repetido é renumerado uma vez e nunca sai por dois caminhos',async()=>{
+ const {renumerarRecusas}=await import('../src/renumeracao-codigo-cliente.js');
+ const {renumeracoesPendentes}=await import('../src/codigo-cliente-reserva.js');
+ const ita=n=>`ABC01_${String(n).padStart(3,'0')}`;
+ const a=ambienteGeral({processos:[{id:P1,codigo:'ABC01_003',remessaId:REM,municipioId:'m'}]});
+ a.ganchos.recusar=codigoRepetidoNo(a);
+ try{
+  // Cadastro novo com o número calculado no aparelho (sem internet na hora): outro aparelho já gravou ABC01_003.
+  const {item:A}=await a.salvar(db=>{db.processos.push({id:P3,codigo:'ABC01_003',numeroCliente:3,remessaId:REM,municipioId:'m',requerente:{nome:'Cliente novo'}});});
+  await a.diario.executar();
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).erro.regra],['bloqueado_validacao','codigo_cliente_repetido']);
+  // Publicação nova antes de qualquer renumeração: o reenvio por build tenta o mesmo pedido uma vez (consulta antes) e ele volta recusado.
+  await trocarBuild(a,'B-u3');
+  assert.equal(a.ler(A.id).estado,'resultado_desconhecido');
+  assert.deepEqual(renumeracoesPendentes(await a.itens(),a.relogio.agora),[],'enquanto o reenvio por build está em curso, a renumeração não age');
+  await executarAteParar(a);
+  assert.deepEqual([a.ler(A.id).estado,a.chamadas.envios,a.chamadas.consultas],['bloqueado_validacao',[A.id,A.id],[A.id]]);
+  // A renumeração da tela (uma por recusa e por abertura) grava a troca; a composição junta as duas.
+  await a.diario.atualizar();
+  const gravacoes=[],tentadas=new Set(),lerDb=()=>a.diario.materializar(a.servidor);
+  const mutar=fn=>{gravacoes.push(a.salvar(d=>{fn(d);}));};
+  const reservar=async c=>({remessa_id:c.p_remessa,numero:4,codigo:ita(4)});
+  const feitos=await renumerarRecusas({pendencias:await a.itens(),lerDb,mutar,montarCodigo:(_db,_r,n)=>ita(n),chamar:reservar,tentadas,agora:a.relogio.agora});
+  assert.equal(feitos.filter(Boolean).length,1);
+  const [{item:D}]=await Promise.all(gravacoes);
+  assert.deepEqual(await renumerarRecusas({pendencias:await a.itens(),lerDb,mutar,montarCodigo:(_db,_r,n)=>ita(n),chamar:reservar,tentadas:new Set(),agora:a.relogio.agora}),[],'correção guardada: não renumera de novo');
+  // Outra publicação com a correção guardada: a composição tem preferência, a abertura não rearma o recusado.
+  await trocarBuild(a,'B-u4');
+  assert.equal(a.ler(A.id).estado,'bloqueado_validacao');
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.estado,a.ler(A.id).estado,a.atual('processos',P3).codigo],[[A.id,D.id],'confirmado','substituido','ABC01_004']);
+  await trocarBuild(a,'B-u5');await executarAteParar(a);
+  assert.deepEqual(a.chamadas.envios,[A.id,A.id,N.id],'o recusado saiu uma vez por build até ser composto; depois, nunca mais');
+  assert.deepEqual(renumeracoesPendentes(await a.itens(),a.relogio.agora),[]);
+  assert.deepEqual(ativos(await a.itens()),[]);
+ }finally{a.diario.fechar();}
+});
+
+test('(v) PEND-16 com reenvio por build, rearme de cadastro e rearme do status do CRM: o SVINC é rearmado uma vez depois da religação, sem laço e por um caminho só',async()=>{
+ const {fichasReligadas}=await import('../src/vinculo-ficha.js');
+ const {podeReenviarPorVersao,podeRearmarStatusCrm,podeRearmarCadastro}=await import('../src/estado-sincronizacao.js');
+ for(const religaNoServidor of [true,false]){
+  const a=ambienteGeral({processos:[{id:P1,codigo:'ABC01_001',remessaId:REM,requerente:{nome:'Ana'}}]});
+  let ligada=false,preparos=0;
+  a.ganchos.preparar=depois=>{if(depois.processos?.some(p=>p.id===P1)){preparos++;if(!ligada)throw svinc();}};
+  try{
+   // Aparelho sem a barreira desta onda: a edição nasce e a preparação recusa (SVINC); nada sai do aparelho.
+   const {item:S,auditoria}=await a.salvar(db=>{registroDe(db,'processos',P1).requerente.nome='Ana Maria';});
+   await a.diario.executar();
+   const presa=a.ler(S.id);
+   assert.deepEqual([presa.estado,presa.erro.codigo,presa.payload,presa.enviadoEm,a.chamadas.envios],['bloqueado_validacao','CLIENTE_SEM_VINCULO_CANONICO',undefined,undefined,[]]);
+   // Nenhum dos outros caminhos pega este item.
+   assert.equal(podeReenviarPorVersao(presa,'B-v9',a.relogio.agora),false);
+   assert.equal(podeRearmarStatusCrm(presa,a.relogio.agora),false);
+   assert.equal(podeRearmarCadastro(presa,auditoria,a.relogio.agora),false);
+   assert.equal(await a.diario.rearmarCadastro(auditoria),false);
+   // Antes da religação: aberturas e passagens não preparam de novo, e a tela avisa em vez de enfileirar outra.
+   const antesDeReligar=preparos;
+   for(const build of ['B-v1','B-v2']){
+    await trocarBuild(a,build);
+    assert.deepEqual(fichasReligadas(a.diario.itens(),estadoVinculo(P1,false),a.relogio.agora),[]);
+    await a.diario.rearmarVinculo(fichasReligadas(a.diario.itens(),estadoVinculo(P1,false),a.relogio.agora));
+    await executarAteParar(a);
+    a.relogio.agora+=DIA;
+   }
+   assert.deepEqual([preparos,a.chamadas.envios,a.ler(S.id).estado],[antesDeReligar,[],'bloqueado_validacao']);
+   await a.diario.atualizar();
+   const base=a.diario.materializar(a.servidor),outra=structuredClone(base);registroDe(outra,'processos',P1).codigo='ABC01_005';
+   assert.throws(()=>a.diario.adicionar(base,outra,{}, {validar:true,contexto:{fichaSemVinculo:()=>true}}),{code:'VALIDACAO_LOCAL'});
+   // Religada pela Diretoria: o estado lido mostra o vínculo; a passagem rearma uma vez (como flushDiario).
+   ligada=religaNoServidor;
+   const passagem=async()=>{await a.diario.atualizar();const r=await a.diario.rearmarVinculo(fichasReligadas(a.diario.itens(),estadoVinculo(P1,true),a.relogio.agora));await executarAteParar(a);return r;};
+   assert.equal(await passagem(),1);
+   const depois=a.ler(S.id);
+   assert.equal(depois.vinculoReligadoRearmado,true);
+   assert.equal(preparos,antesDeReligar+1,'uma preparação nova');
+   if(religaNoServidor){
+    assert.deepEqual([depois.estado,a.chamadas.envios,a.atual('processos',P1).requerente.nome],['confirmado',[S.id],'Ana Maria']);
+   }else{
+    // O servidor ainda recusa: parado de novo, sem envio, e não volta a ser candidato.
+    assert.deepEqual([depois.estado,depois.erro.codigo,depois.payload,a.chamadas.envios],['bloqueado_validacao','CLIENTE_SEM_VINCULO_CANONICO',undefined,[]]);
+    assert.equal(podeReenviarPorVersao(depois,'B-v9',a.relogio.agora),false);
+   }
+   // Sem laço: novas passagens e novos builds não rearmam nem preparam de novo.
+   for(const build of ['B-v3','B-v4']){assert.equal(await passagem(),0);await trocarBuild(a,build);await executarAteParar(a);a.relogio.agora+=DIA;}
+   assert.equal(preparos,antesDeReligar+1);
+   assert.deepEqual(a.chamadas.envios,religaNoServidor?[S.id]:[]);
+   assert.equal((await a.itens()).length,1,'nenhum item novo');
+  }finally{a.diario.fechar();}
+ }
+});
+
+test('(w) fila fictícia com as regras da onda 2: sem religação nada muda; a religação muda só o item preso daquela ficha',async()=>{
+ const {fichasReligadas}=await import('../src/vinculo-ficha.js');
+ const {renumeracoesPendentes}=await import('../src/codigo-cliente-reserva.js');
+ const {id:idFixture}=await import('./fixture.js');
+ const FICHA=idFixture(211);
+ const f=await carregarFilaFicticia();
+ for(const conta of CONTAS)await f.fila.listar(conta);
+ const aberta=f.fotografia();
+ const d=criarDiarioCompartilhado({conta:CONTA,fila:f.fila,ativo:()=>true,atualizou:()=>{},concluirArquivos:async()=>{},
+  carregar:semRede,preparar:semRede,enviar:semRede,consultarRecibo:semRede,confirmar:semRede});
+ try{
+  await d.atualizar();
+  const itens=d.itens();
+  // Nenhum item gravado antes desta onda é renumerado (a regra do código repetido é nova) nem rearmado sem vínculo confirmado.
+  assert.deepEqual(renumeracoesPendentes(itens,f.relogio.agora),[]);
+  assert.deepEqual(fichasReligadas(itens,null,f.relogio.agora),[]);
+  assert.deepEqual(fichasReligadas(itens,estadoVinculo(FICHA,false),f.relogio.agora),[]);
+  assert.equal(await d.rearmarVinculo([]),0);
+  assert.deepEqual(f.fotografia(),aberta,'abrir com as regras da onda 2 não grava nada');
+  // Religada a ficha do item preso por SVINC: só ele muda, e só nos campos do rearme.
+  const religadas=fichasReligadas(itens,estadoVinculo(FICHA,true),f.relogio.agora);
+  assert.deepEqual(religadas,[FICHA]);
+  assert.equal(await d.rearmarVinculo(religadas),1);
+  const depois=f.fotografia(),alvo=f.id('recusa-vinculo');
+  const fora=foto=>foto.intencoes.filter(i=>!(i.conta===CONTA&&i.id===alvo));
+  assert.deepEqual(fora(depois),fora(aberta),'os outros itens não mudam');
+  assert.deepEqual(depois.originais,aberta.originais,'nenhum original muda');
+  const [antesItem,depoisItem]=[aberta,depois].map(foto=>foto.intencoes.find(i=>i.conta===CONTA&&i.id===alvo));
+  const mudados=Object.keys({...antesItem,...depoisItem}).filter(k=>JSON.stringify(antesItem[k])!==JSON.stringify(depoisItem[k])).sort();
+  assert.deepEqual(mudados,['atualizadoEm','estado','proximaTentativa','vinculoReligadoRearmado']);
+  assert.equal(await d.rearmarVinculo(religadas),0,'uma vez só');
  }finally{d.fechar();}
 });
