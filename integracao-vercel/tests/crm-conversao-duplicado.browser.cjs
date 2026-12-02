@@ -39,6 +39,8 @@ const semRolagemLateral=p=>p.evaluate(()=>document.documentElement.scrollWidth<=
  // "Voltar sem salvar" fecha o painel e devolve o botão de salvar.
  await painel.getByRole('button',{name:'Voltar sem salvar'}).click();await f.getByRole('button',{name:'Salvar negociação e status'}).click();await painel.waitFor();
  await painel.getByRole('button',{name:`${LIGAR}: TST01_001 · Morador Teste`}).click();
+ // Espera o pedido chegar ao servidor fictício: o botão da ficha já existia antes do clique (cliente existente).
+ await p.waitForFunction(()=>window.baseFixture.integracao_crm_conversao_pedidos.length===1);
  await p.getByRole('button',{name:'Abrir ficha de Morador Teste'}).first().waitFor();
  assert.deepEqual(await pedidos(p),[{rpc:'integracao_crm_converter_lead_existente',cliente:'00000000-0000-4000-8000-000000000004'}]);
  assert.equal(await clientes(p),antes,'nenhum cadastro novo');
