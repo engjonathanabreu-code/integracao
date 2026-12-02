@@ -25,7 +25,7 @@ import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js'
 import {composicoesPendentes} from './composicao-intencoes.js';
 import {marcaDoPedido} from './saidas-pendencias.js';
 import {dividirIntencao,idDaParte} from './divisao-intencoes.js';
-import {validarEdicoes,erroValidacaoLocal} from './validadores.js';
+import {validarEdicoes,erroValidacaoLocal,resumoValidacao} from './validadores.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 // SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
 const podeEnviarSemResponsaveis=i=>i?.erro?.codigo==='RESPONSAVEL_INDISPONIVEL'&&!i.recibo&&revisaoDeRecusa(i);
@@ -176,6 +176,9 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  }
  async function prepararItem(item){
   const {remoto,edicoes}=await lerItem(item);
+  // PEND-13: only noted for the diagnostics (rule and field, no values); an
+  // entry already stored on this device is never blocked or changed here.
+  const validacaoLocal=resumoValidacao(validarEdicoes(edicoes));
   const vinculo=item.vinculoCanonicoReavaliado?vinculoConfirmadoParaRetomada(item,edicoes,remoto):null;
   if(item.vinculoCanonicoReavaliado&&!vinculo)
    throw Object.assign(Error('O vínculo da ficha ainda não pôde ser confirmado no servidor.'),{code:'CLIENTE_SEM_VINCULO_CANONICO',status:422});
@@ -196,7 +199,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     return {...pronto,jaPresente:{tipo:'ja_presente_no_servidor',checksum:item.checksum}};
   }
   // Not enumerable: the prepared result is cloned into the journal when fixed.
-  return Object.defineProperty({...pronto,antes:recortarIntencao(remoto.db,edicoes),depois:recortarIntencao(r.dados,edicoes)},'aposDispensar',{value:()=>encerrarArquivos(pronto.sent,remoto)});
+  return Object.defineProperty({...pronto,antes:recortarIntencao(remoto.db,edicoes),depois:recortarIntencao(r.dados,edicoes),...(validacaoLocal.length?{validacaoLocal}:{})},'aposDispensar',{value:()=>encerrarArquivos(pronto.sent,remoto)});
  }
  // The request is already closed durably. Consuming the same version from the
  // auxiliary file queue revalidates it against this read; a failure only
