@@ -458,7 +458,9 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    soltar(atual);return;}
   // A verdict about the request itself ends any run of version failures.
   if(categoria!=='transitoria'){delete atual.versaoCodigo;delete atual.versaoDesde;delete atual.falhasVersao;}
-  const rejeicaoConfirmada=['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
+  // PEND-15: "pedido já utilizado" proves a write under this request id, not a
+  // refusal: the result stays unknown and is never resent automatically.
+  const rejeicaoConfirmada=categoria!=='pedido_utilizado'&&['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
   // Only statuses received from the server prove rejection. A lost response does not.
   if(atual.recibo)atual.estado='confirmado_aguardando_leitura';
   else if(rejeicaoConfirmada&&categoria==='conflito')atual.estado='bloqueado_conflito';
@@ -490,7 +492,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // unknown and is resolved through the request lookup before any resend.
   // Other non-review categories (read-back, storage, unproven conflict) keep
   // the previous bounded automatic attempts.
-  if(['permissao','validacao','registro_indisponivel'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
+  if(['permissao','validacao','registro_indisponivel','pedido_utilizado'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
   // PEND-04: a divergent read-back of a write that has a receipt is never
   // parked: long wait (up to 30 min, then every 6 h), only the read is repeated.
   // The wait grows with the divergent comparisons of this receipt only
