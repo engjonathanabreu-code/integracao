@@ -1,0 +1,146 @@
+// PEND-13: registro único de validadores.
+//
+// Cada validador é uma função pura que confere uma regra que o banco aplica e a
+// tela nem sempre avisava antes. Devolve nada, um problema ou uma lista de
+// problemas no formato {campo, regra, mensagem}:
+// - campo: caminho do campo no registro do aplicativo ("requerente.cpf");
+// - regra: chave fixa (nome da CHECK quando existe), usada no diagnóstico;
+// - mensagem: o que está errado, em qual campo e como corrigir, em português simples.
+//
+// Usos:
+// - diario.adicionar (gravação feita pela tela): um problema recusa a gravação
+//   antes de ela entrar na fila, sem criar pendência (erro VALIDACAO_LOCAL);
+// - prepararItem: só anota as regras para o diagnóstico; nunca bloqueia, descarta
+//   ou altera o que já está guardado no aparelho;
+// - formulários: chamam validarRegistro para avisar antes do Salvar.
+//
+// Só a gravação nova é conferida: em registro existente, só os campos que mudaram
+// nesta gravação. Um valor antigo, já gravado assim, não impede salvar outra
+// alteração do mesmo registro (quem edita pode nem ter permissão para corrigi-lo).
+//
+// As frentes seguintes acrescentam os seus validadores na coleção certa de
+// VALIDADORES, no mesmo formato, com teste que passa e que recusa.
+import {erroStatusFicha,STATUS_CRM} from './crm-regras.js';
+import {diaCivilEvento} from './calendario-ocorrencias.js';
+
+const texto=v=>String(v??'').trim();
+const digitos=v=>String(v??'').replace(/\D/g,'');
+const ler=(registro,caminho)=>caminho.split('.').reduce((x,k)=>x==null?undefined:x[k],registro);
+// Registro novo (sem antes): todos os campos são desta gravação.
+const mudou=(depois,antes,...caminhos)=>antes==null||caminhos.some(c=>JSON.stringify(ler(depois,c))!==JSON.stringify(ler(antes,c)));
+const problema=(campo,regra,mensagem)=>({campo,regra,mensagem});
+
+/* ---------------- metas ---------------- */
+// metas_status_check (20261130011417): os quatro status de meta.
+export const STATUS_META=Object.freeze(['Em andamento','Aguardando aprovação','Concluído','Cancelado']);
+function statusMeta(depois,antes){
+ if(!mudou(depois,antes,'status')||depois.status===undefined||STATUS_META.includes(depois.status))return null;
+ return problema('status','metas_status_check','Status da meta: escolha Em andamento, Aguardando aprovação, Concluído ou Cancelado.');
+}
+
+/* ---------------- clientes (coleção processos) ---------------- */
+// fin_receb_clientes_cpf_cnpj_tamanho_check (20261130011625): vazio, ou 11 (CPF) ou 14 (CNPJ) dígitos.
+// O documento gravado é o CNPJ na pessoa jurídica e o CPF nos demais casos.
+function documentoCliente(depois,antes){
+ const pj=depois?.requerente?.tipoPessoa==='juridica',campo=pj?'requerente.cnpj':'requerente.cpf';
+ if(!mudou(depois,antes,campo,'requerente.tipoPessoa'))return null;
+ const valor=ler(depois,campo);
+ if(!texto(valor)||[11,14].includes(digitos(valor).length))return null;
+ return problema(campo,'fin_receb_clientes_cpf_cnpj_tamanho_check',pj
+  ?'CNPJ do requerente: o CNPJ precisa ter 14 dígitos. Corrija o número ou deixe o campo vazio.'
+  :'CPF do requerente: o CPF precisa ter 11 dígitos (ou 14, se for CNPJ). Corrija o número ou deixe o campo vazio.');
+}
+// Gatilho projetos_codigo (proteger_codigo): o código, sem espaços nas pontas e em
+// maiúsculas, tem até 64 letras, números, hífens ou sublinhados. Vazio é aceito.
+export const FORMATO_CODIGO_CLIENTE=/^[A-Z0-9][A-Z0-9_-]{0,63}$/;
+function codigoCliente(depois,antes){
+ if(!mudou(depois,antes,'codigo'))return null;
+ const valor=texto(depois.codigo).toUpperCase();
+ if(!valor||FORMATO_CODIGO_CLIENTE.test(valor))return null;
+ return problema('codigo','codigo_cliente_formato','Código do cliente: use até 64 letras sem acento, números, hífens ou sublinhados, começando por letra ou número e sem espaços (por exemplo, ABC01_012).');
+}
+// Status do cliente (requerente): espelhado no cartão do CRM, que só aceita os cinco
+// status (integracao_crm_cards_status_check; decisão D3). Mesma regra do Salvar da ficha.
+function statusClienteCRM(depois,antes){
+ if(!mudou(depois,antes,'requerente.statusCRM'))return null;
+ const erro=erroStatusFicha(depois?.requerente?.statusCRM,antes?.requerente?.statusCRM??'',true);
+ if(!erro)return null;
+ return problema('requerente.statusCRM','integracao_crm_cards_status_check',texto(depois?.requerente?.statusCRM)
+  ?`Status do cliente: escolha um dos status do CRM (${STATUS_CRM.join(', ')}).`
+  :`Status do cliente: depois de definido, ele não volta para "Não definido". Escolha um dos status do CRM (${STATUS_CRM.join(', ')}).`);
+}
+
+/* ---------------- calendário (coleção eventos) ---------------- */
+// erp_collab_private.mutate, op 'evento' (definição de produção em
+// tests/fixtures/chat-mutate-producao.sql), só na criação: o último dia da série
+// fica entre o dia do início e dois anos depois (dia de Brasília), e a série tem
+// no máximo 366 ocorrências.
+export const LIMITE_OCORRENCIAS_SERIE=366;
+const PASSO_RECORRENCIA={diaria:{dias:1},semanal:{dias:7},quinzenal:{dias:14},mensal:{meses:1}};
+const diaUTC=dia=>{const [a,m,d]=dia.split('-').map(Number);return {a,m,d};};
+const formatar=(a,m,d)=>`${String(a).padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+const ultimoDia=(a,m)=>new Date(Date.UTC(a,m,0)).getUTCDate();
+// Soma como o PostgreSQL: meses e anos mantêm o dia, limitado ao último dia do mês.
+function somar(dia,{dias=0,meses=0}){
+ const {a,m,d}=diaUTC(dia);
+ if(meses){const total=(m-1)+meses,ano=a+Math.floor(total/12),mes=total%12+1;return formatar(ano,mes,Math.min(d,ultimoDia(ano,mes)));}
+ const x=new Date(Date.UTC(a,m-1,d+dias));return formatar(x.getUTCFullYear(),x.getUTCMonth()+1,x.getUTCDate());
+}
+const dataBR=dia=>dia.split('-').reverse().join('/');
+function recorrenciaEvento(depois,antes){
+ if(antes!=null||depois?.status==='cancelado')return null;
+ const inicio=diaCivilEvento(depois?.inicio),ate=texto(depois?.recorrenciaAte).slice(0,10);
+ if(!inicio||!/^\d{4}-\d{2}-\d{2}$/.test(ate))return null;
+ const limite=somar(inicio,{meses:24});
+ if(ate<inicio)return problema('recorrenciaAte','evento_recorrencia_periodo',`Repetir até: a data final da repetição não pode ser antes do dia do evento (${dataBR(inicio)}). Escolha uma data a partir desse dia.`);
+ if(ate>limite)return problema('recorrenciaAte','evento_recorrencia_periodo',`Repetir até: a repetição pode durar no máximo dois anos. Escolha uma data até ${dataBR(limite)}.`);
+ const passo=PASSO_RECORRENCIA[depois.recorrencia];
+ if(passo&&somar(inicio,{dias:(passo.dias||0)*LIMITE_OCORRENCIAS_SERIE,meses:(passo.meses||0)*LIMITE_OCORRENCIAS_SERIE})<=ate)
+  return problema('recorrenciaAte','evento_recorrencia_limite',`Repetir até: a série passaria de ${LIMITE_OCORRENCIAS_SERIE} ocorrências. Escolha uma data final mais próxima.`);
+ return null;
+}
+
+/* ---------------- lead do CRM (gravado por RPC, fora da fila) ---------------- */
+// integracao_crm_privado.cadastrar_lead: nome com 2 letras ou mais, telefone com 10
+// a 15 dígitos e município. editar_card: nome de 2 a 200 letras; telefone opcional,
+// mas, se informado, só com números e + ( ) . - espaço, de 10 a 25 caracteres e 10
+// dígitos ou mais. `edicao` escolhe a regra de editar_card; `municipioObrigatorio`
+// vale para lead (cartão sem cliente).
+export function validarLeadCRM({nome,telefone,municipio}={},{edicao=false,municipioObrigatorio=true}={}){
+ const lista=[],n=texto(nome).length,t=texto(telefone),dt=digitos(telefone).length;
+ if(n<2||(edicao&&n>200))lista.push(problema('nome','crm_lead_nome',n<2?'Nome do lead: informe pelo menos 2 letras.':'Nome: use no máximo 200 caracteres.'));
+ const telefoneOk=edicao?!t||(/^[+()0-9 .-]{10,25}$/.test(t)&&dt>=10):dt>=10&&dt<=15&&/^[+()0-9 .-]+$/.test(t);
+ if(!telefoneOk)lista.push(problema('telefone','crm_lead_telefone','Telefone: informe o DDD e o número, com 10 a 15 dígitos, por exemplo (48) 99999-9999.'));
+ if(municipioObrigatorio&&!texto(municipio))lista.push(problema('municipio','crm_lead_municipio','Município do lead: escolha o município na lista.'));
+ return lista;
+}
+
+/* ---------------- registro ---------------- */
+// Por coleção do aplicativo (db.<coleção>), na ordem em que os problemas aparecem.
+export const VALIDADORES=Object.freeze({
+ processos:Object.freeze([codigoCliente,documentoCliente,statusClienteCRM]),
+ metas:Object.freeze([statusMeta]),
+ eventos:Object.freeze([recorrenciaEvento]),
+});
+// Regras conhecidas: o diagnóstico só relata chaves desta lista.
+export const REGRAS_VALIDADORES=Object.freeze(new Set(['metas_status_check','fin_receb_clientes_cpf_cnpj_tamanho_check','codigo_cliente_formato','integracao_crm_cards_status_check','evento_recorrencia_periodo','evento_recorrencia_limite','crm_lead_nome','crm_lead_telefone','crm_lead_municipio']));
+
+// Problemas de um registro gravado (depois) sobre o anterior (antes; ausente quando é novo).
+export function validarRegistro(colecao,depois,antes){
+ if(!depois||typeof depois!=='object'||!Object.hasOwn(VALIDADORES,colecao))return [];
+ return VALIDADORES[colecao].flatMap(v=>{const r=v(depois,antes??null);return r?[].concat(r):[];});
+}
+// Problemas das edições de uma gravação (formato de extrairIntencao). Remoção não é conferida.
+export function validarEdicoes(edicoes){
+ return (edicoes||[]).flatMap(e=>{
+  if(!e?.id||!e.depois?.existe)return [];
+  return validarRegistro(e.colecao,e.depois.valor,e.antes?.existe?e.antes.valor:null).map(p=>({colecao:e.colecao,id:e.id,...p}));
+ });
+}
+// Só a regra e o campo, sem valores: é o que vai para o diário e o diagnóstico.
+export const resumoValidacao=problemas=>[...new Map((problemas||[]).map(p=>[`${p.regra}|${p.campo}`,{regra:p.regra,campo:p.campo}])).values()];
+// Recusa da gravação na tela: nada foi guardado nem enviado.
+export function erroValidacaoLocal(problemas){
+ const mensagens=[...new Set(problemas.map(p=>p.mensagem))];
+ return Object.assign(new Error(mensagens.join(' ')),{code:'VALIDACAO_LOCAL',status:422,naoEnviada:true,problemas:problemas.map(p=>({...p}))});
+}
