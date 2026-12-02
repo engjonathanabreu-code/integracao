@@ -64,7 +64,60 @@ export const REGRAS_VALIDACAO=Object.freeze({
  identidade_imutavel:{campo:'id',orientacao:'A identidade do registro não pode ser alterada. Crie um novo registro.'},
  registro_indisponivel:{campo:null,orientacao:'O registro foi removido ou não está mais acessível para você. Recrie-o ou descarte esta alteração.'},
  exclusao_nao_permitida:{campo:null,orientacao:'Este registro não pode ser excluído por esta tela.'},
+ // PEND-15: chaves do DETAIL {"regra","campo"} das recusas do banco
+ // (supabase/operacoes/pendencias-20261130/20261202030000_recusa_com_identidade.sql).
+ // As chaves acima com o mesmo nome (eventos, identidade, registro, exclusão) são as mesmas.
+ sessao_invalida:{campo:null,orientacao:'O servidor não reconhece esta conta como ativa. Entre com uma conta ativa ou peça à administração para reativá-la; a alteração continua guardada neste aparelho.'},
+ lote_invalido:{campo:null,orientacao:'Esta alteração tem gravações demais para um único envio (o limite é 1000). Informe o suporte antes de descartar.'},
+ pedido_invalido:{campo:null,orientacao:'O servidor não conseguiu consultar este pedido no formato em que ele foi guardado. Informe o suporte antes de descartar.'},
+ ...Object.fromEntries(['tabela_nao_permitida','identificador_obrigatorio','chave_primaria_invalida','alteracao_invalida','acao_nao_permitida'].map(r=>[r,{campo:null,
+  orientacao:'Esta alteração foi montada de um jeito que o servidor não aceita, provavelmente por uma versão antiga do aplicativo. Atualize o aplicativo e refaça a alteração, ou informe o suporte.'}])),
+ sem_permissao_registro:{campo:null,orientacao:'Esta conta pode ver o registro, mas não tem permissão para alterá-lo. Peça a alteração a quem tem essa permissão ou descarte esta pendência.'},
+ gravacao_nao_autorizada:{campo:null,orientacao:'O servidor não autorizou esta conta a gravar o registro. Peça a alteração a quem tem essa permissão ou descarte esta pendência.'},
+ exclusao_nao_autorizada:{campo:null,orientacao:'Esta conta não tem permissão para excluir este registro. Peça a exclusão a quem tem essa permissão ou descarte esta pendência.'},
+ status_crm_sem_permissao:{campo:'requerente.statusCRM',orientacao:'Mudar o status comercial desta ficha exige acesso ao CRM e permissão para editar o cadastro. Volte o status ao valor anterior ou peça a mudança a quem tem esse acesso.'},
+ ficha_comercial_indisponivel:{campo:'requerente.statusCRM',orientacao:'O cartão desta ficha no CRM está arquivado, então o status comercial não pode ser copiado para ele. Volte o status ao valor anterior ou peça ao Comercial para reabrir o cartão.'},
+ leitura_somente_propria:{campo:'lidaPor',orientacao:'Nesta notificação só a sua própria confirmação de leitura pode mudar. Descarte esta alteração; a notificação continua como está.'},
+ arquivamento_so_diretoria:{campo:'extras.arquivamento',orientacao:'Somente a Diretoria pode arquivar ou restaurar cadastros. Peça a um diretor ou descarte esta alteração.'},
+ valores_contrato_restritos:{campo:'comercial',orientacao:'Somente Diretoria, Comercial e Financeiro podem alterar os valores do contrato do cliente. Volte os valores ao que estavam ou peça a mudança a uma dessas áreas.'},
+ confirmacao_matricula_restrita:{campo:'leiturasMatriculas',orientacao:'Somente Projetos ou a administração confirmam sugestões de matrícula. Peça a confirmação a essa equipe ou descarte esta alteração.'},
+ registro_associado_sem_acesso:{campo:'entidade_id',orientacao:'Esta conta não tem acesso ao registro ligado a este evento ou conversa. Escolha outro registro associado ou deixe sem associação.'},
+ entregavel_sem_acesso:{campo:null,orientacao:'Esta conta não é responsável pela etapa deste entregável. Peça a alteração ao responsável ou à gestão.'},
+ entregavel_campos_restritos:{campo:'concluido',orientacao:'Quem é responsável pela etapa só pode marcar ou desmarcar o entregável. Para mudar outros dados, peça à gestão.'},
+ etapa_sem_acesso:{campo:null,orientacao:'Esta conta não é responsável por esta etapa do plano. Peça a alteração ao responsável ou à gestão.'},
+ etapa_campos_restritos:{campo:'status',orientacao:'Quem é responsável pela etapa só pode mudar o status e as observações. Para mudar outros dados, peça à gestão.'},
+ meta_identidade_imutavel:{campo:'id',orientacao:'A identidade e a autoria da meta não podem mudar. Crie outra meta se precisar.'},
+ meta_aprovacao_nao_autorizada:{campo:'status',orientacao:'Esta conta não pode aprovar a conclusão da meta. Envie a meta para aprovação em vez de concluí-la.'},
+ meta_edicao_restrita:{campo:null,orientacao:'Somente a gestão ou o autor pode editar os dados desta meta. Peça a alteração a eles ou descarte esta pendência.'},
+ meta_transicao_nao_autorizada:{campo:'status',orientacao:'Esta conta não pode levar a meta para este status. Escolha outro status ou peça à gestão.'},
+ meta_responsaveis_por_atribuicao:{campo:'responsaveis',orientacao:'Os responsáveis da meta só mudam pela atribuição. Refaça a mudança pela tela da meta.'},
+ checklist_identidade_invalida:{campo:'concluido_por',orientacao:'O item do checklist só pode ser marcado como concluído em seu próprio nome. Refaça a marcação.'},
+ comentario_identidade_imutavel:{campo:'autor_id',orientacao:'A autoria do comentário não pode mudar. Escreva um novo comentário se precisar.'},
+ arquivo_identidade_imutavel:{campo:'caminho_storage',orientacao:'O arquivo anexado não pode trocar de meta nem de autor. Envie um novo arquivo se precisar.'},
 });
+// PEND-15: the server's stable key, read from DETAIL ({"regra":"…","campo":"…"}).
+// Only the key is kept; DETAIL is never stored or shown. A key this client does
+// not know is ignored, and the old text rules below still apply.
+const chaveDoDetalhe=e=>{
+ const d=e?.details??e?.detail;
+ if(typeof d!=='string'||d.length>2000||d[0]!=='{')return null;
+ try{const r=JSON.parse(d)?.regra;return typeof r==='string'&&/^[a-z][a-z0-9_]{0,62}$/.test(r)?r:null;}catch{return null;}
+};
+export const regraDoDetalhe=e=>{const r=chaveDoDetalhe(e);return r&&Object.hasOwn(REGRAS_VALIDACAO,r)?r:null;};
+// "Pedido já utilizado para outra alteração": the server already holds a write
+// made with this request id and another payload. Not a refusal of this request:
+// its result is unknown. Key (new SQL), own code PEDUS, or the old text (P0001
+// in integracao_gravar, PT409 in integracao_consultar_pedido).
+const PEDIDO_JA_UTILIZADO=/^Pedido já utilizado para outra alteração/;
+export function pedidoJaUtilizado(e){
+ const vistos=new Set();
+ while(e&&!vistos.has(e)){
+  vistos.add(e);
+  if(chaveDoDetalhe(e)==='pedido_ja_utilizado'||e.code==='PEDUS'||['P0001','PT409'].includes(e.code)&&typeof e.message==='string'&&PEDIDO_JA_UTILIZADO.test(e.message))return true;
+  e=e.cause;
+ }
+ return false;
+}
 const P0001=[
  [/^Participante inválido/,'evento_participante_invalido'],
  [/^Reservas de ativos devem ser públicas/,'evento_reserva_publica'],
@@ -74,11 +127,14 @@ const P0001=[
  [/^Exclusão (não permitida nesta tabela|não autorizada)/,'exclusao_nao_permitida'],
 ];
 const nomeRestricao=e=>typeof e.constraint==='string'?e.constraint:typeof e.message==='string'?e.message.match(/\b(?:check|exclusion) constraint "([a-z][a-z0-9_]{0,62})"/)?.[1]:null;
-// -> null | {codigo:'23514'|'23P01'|'P0001', regra, campo, orientacao}
+// -> null | {codigo:'23514'|'23P01'|'P0001', regra, campo, orientacao}; with a
+// known DETAIL key (PEND-15), codigo is the refusal's own code (42501, 22023…).
 export function regraDaFalha(e){
  const vistos=new Set();
  while(e&&!vistos.has(e)){
   vistos.add(e);
+  const chave=regraDoDetalhe(e);
+  if(chave)return {codigo:typeof e.code==='string'?e.code:null,regra:chave,...REGRAS_VALIDACAO[chave]};
   const nome=nomeRestricao(e);
   if((e.code==='23514'||e.code==='23P01')&&nome&&Object.hasOwn(REGRAS_VALIDACAO,nome))return {codigo:e.code,regra:nome,...REGRAS_VALIDACAO[nome]};
   if(e.code==='P0001'&&typeof e.message==='string'){
