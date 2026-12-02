@@ -28,6 +28,11 @@
 //     recusas iguais e o descarte seguido de nova edição;
 // (o) nenhuma das interações das ondas 2 e 3 provoca recarga automática com edição aberta;
 // (p) reenvio por build (PEND-09) e pausa por versão (PEND-07) nas partes de uma gravação dividida.
+// Fase 2, onda 1 (02/12/2026; frentes 1, 2 e 3 juntas):
+// (q) validadores (PEND-13) e contrato app × banco (PEND-14): a mesma lista e o mesmo formato dos dois lados;
+// (r) recusa com identidade (PEND-15): a recusa do servidor chega com o nome de regra e o campo do validador,
+//     e o validador recusando a gravação nova não toca na pendência já gravada, que a Fase 1 compõe;
+// (s) a fila fictícia aberta pelo diário com o registro de validadores: nada muda e nada nasce.
 // Fila real com IndexedDB em memória e relógio simulado; somente dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,6 +59,12 @@ import {correcaoPelaTela} from '../src/correcao-pendencia.js';
 import {acoesPendencia,gruposRecusasIguais,auditoriasSemEnvio} from '../src/acoes-pendencias.js';
 import {criarConfirmacoesMutacoes} from '../src/confirmacao-mutacoes.js';
 import {criarSaidasLista} from '../src/saidas-lista-pendencias.js';
+import {STATUS_META,FORMATO_CODIGO_CLIENTE,LIMITE_OCORRENCIAS_SERIE,REGRAS_VALIDADORES,validarRegistro} from '../src/validadores.js';
+import {STATUS_CRM} from '../src/crm-regras.js';
+import {regraDaFalha,REGRAS_VALIDACAO,detalhesValidacaoLocal} from '../src/diagnostico-validacao.js';
+import {diagnosticoOperacao} from '../src/diagnostico-sincronizacao.js';
+import {restricoesDoCatalogo,restricoesDasMigrations,regrasDaColuna,valorAceito,listaConstante,listaAposTrecho} from '../scripts/contrato-app-banco.mjs';
+import {readFileSync,readdirSync} from 'node:fs';
 
 const MAX=Number.MAX_SAFE_INTEGER,MIN=60000,HORA=3600000;
 const sessao={conta:CONTA,dono:'consumidor-teste',sessaoAtual:()=>true,travas:null};
@@ -1305,4 +1316,130 @@ test('(p) PEND-10 completo com reenvio por build e pausa por versão: cada parte
   assert.deepEqual([a.atual('metas',M1).status,a.atual('metas',M2).nome,a.servidor.notificacoes.length],['ativo','Bia 2',1]);
   assert.deepEqual(ativos(await a.itens()),[]);
  }finally{a.diario.fechar();}
+});
+
+// ───────────────────── Fase 2, onda 1 integrada (frentes 1, 2 e 3) ─────────────────────
+const lerRaiz=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const fontesContrato=()=>{
+ const pasta=new URL('../supabase/migrations/',import.meta.url);
+ return {banco:restricoesDoCatalogo(JSON.parse(lerRaiz('tests/fixtures/catalogo-checks-banco.json')).restricoes),
+  migrations:restricoesDasMigrations(readdirSync(pasta).filter(n=>n.endsWith('.sql')).map(nome=>({nome,texto:readFileSync(new URL(nome,pasta),'utf8')})))};
+};
+const ordenada=l=>[...l].sort();
+// Exemplo de cada regra do validador, com a recusa que o servidor de hoje (texto/nome da CHECK) e o de
+// depois do SQL do PEND-15 (DETAIL) mandariam para a mesma gravação.
+const EVENTO_INICIO='2026-12-10T13:00:00-03:00';
+const CASOS_IDENTIDADE=[
+ {colecao:'metas',depois:{id:'m1',status:'Pendente'},antes:{id:'m1',status:'Em andamento'},
+  servidor:erroCom('new row for relation "metas" violates check constraint "metas_status_check"',{code:'23514',status:400})},
+ {colecao:'processos',depois:{id:'c1',requerente:{tipoPessoa:'fisica',cpf:'123'}},antes:{id:'c1',requerente:{tipoPessoa:'fisica',cpf:''}},
+  servidor:erroCom('new row violates check constraint',{code:'23514',status:400,constraint:'fin_receb_clientes_cpf_cnpj_tamanho_check'})},
+ {colecao:'processos',depois:{id:'c1',codigo:'ABC 01'},antes:{id:'c1',codigo:'ABC01'},
+  servidor:erroCom('Use até 64 letras, números, hífens ou sublinhados no código',{code:'23514',status:400})},
+ {colecao:'eventos',depois:{id:'e1',inicio:EVENTO_INICIO,recorrencia:'semanal',recorrenciaAte:'2029-01-01'},antes:null,
+  servidor:erroCom('A recorrência deve terminar em até dois anos',{code:'P0001',status:400})},
+ {colecao:'eventos',depois:{id:'e1',inicio:EVENTO_INICIO,recorrencia:'diaria',recorrenciaAte:'2027-12-31'},antes:null,
+  servidor:erroCom('Limite de 366 ocorrências por série',{code:'P0001',status:400})},
+];
+
+test('(q) PEND-13 e 14: as listas do validador são as do banco (catálogo e migrations), e a tela não oferece o que o validador recusa',()=>{
+ const fontes=fontesContrato();
+ for(const [tabela,coluna,lista] of [['metas','status',STATUS_META],['integracao_crm_cards','status',STATUS_CRM]])
+  for(const fonte of ['banco','migrations']){
+   const regras=regrasDaColuna(fontes[fonte],tabela,coluna);
+   assert.ok(regras.length,`${fonte}: CHECK de ${tabela}.${coluna}`);
+   // Igual, não só contida: o validador nem deixa passar o que o banco recusa nem bloqueia o que ele aceita.
+   for(const r of regras)assert.deepEqual(ordenada(r.regra.valores),ordenada(lista),`${fonte}: ${r.restricao}`);
+  }
+ for(const status of STATUS_META)assert.deepEqual(validarRegistro('metas',{id:'m1',status},{id:'m1',status:'Em andamento'}),[],status);
+ assert.deepEqual(validarRegistro('metas',{id:'m1',status:'Pendente'},{id:'m1',status:'Em andamento'}).map(p=>p.regra),['metas_status_check']);
+ for(const status of STATUS_CRM)assert.deepEqual(validarRegistro('processos',{id:'c1',requerente:{statusCRM:status}},{id:'c1',requerente:{statusCRM:''}}),[],status);
+ for(const status of ['Novo','Contato feito','Proposta enviada','Cliente Ativo'])
+  assert.deepEqual(validarRegistro('processos',{id:'c1',requerente:{statusCRM:status}},{id:'c1',requerente:{statusCRM:''}}).map(p=>p.regra),['integracao_crm_cards_status_check'],status);
+ // A tela (contrato do PEND-14) oferece só status que o validador aceita.
+ const app=lerRaiz('src/App.jsx');
+ for(const status of listaConstante(app,'STATUS_METAS'))assert.ok(STATUS_META.includes(status),status);
+ // Formato do código: o mesmo padrão do gatilho proteger_codigo (regra que o catálogo de CHECK não cobre).
+ const gatilho=lerRaiz('supabase/migrations/20261106170036_projetos_geometrias_codigos_oficios.sql').match(/codigo_normalizado !~ '([^']+)'/)[1];
+ assert.equal(FORMATO_CODIGO_CLIENTE.source,gatilho);
+ // Limites da série: os de erp_collab_private.mutate (cópia de produção).
+ const mutate=lerRaiz('tests/fixtures/chat-mutate-producao.sql');
+ assert.match(mutate,new RegExp(`n>=${LIMITE_OCORRENCIAS_SERIE}\\b`));
+ assert.match(mutate,/\+interval '2 years'/);
+ // Recorrência oferecida: tudo o que o banco aceita, menos "quinzenal" (divergência conhecida do PEND-14, dono PEND-19).
+ const recorrencia=regrasDaColuna(fontes.banco,'erp_eventos','recorrencia')[0].regra;
+ assert.deepEqual(listaAposTrecho(app,'id="evr"').map(([v])=>v).filter(v=>!valorAceito(recorrencia,v)),['quinzenal']);
+});
+
+test('(r) PEND-13 e 15: a recusa do servidor (texto de hoje, chave do DETAIL depois) chega com a regra e o campo do validador',()=>{
+ for(const c of CASOS_IDENTIDADE){
+  const [p]=validarRegistro(c.colecao,c.depois,c.antes);
+  assert.ok(p,`${p?.regra||c.colecao}: o validador recusa`);
+  const hoje=regraDaFalha(c.servidor);
+  assert.deepEqual([hoje?.regra,hoje?.campo],[p.regra,p.campo],`${p.regra}: recusa de hoje`);
+  // SQL do PEND-15 (ou de quem acrescentar a chave): a mesma regra pelo DETAIL, com qualquer código.
+  const comChave=regraDaFalha(erroCom(c.servidor.message,{code:'P0001',status:400,details:JSON.stringify({regra:p.regra,campo:p.campo})}));
+  assert.deepEqual([comChave?.regra,comChave?.campo],[p.regra,p.campo],`${p.regra}: recusa com chave`);
+ }
+ // O status do cartão do CRM é a mesma regra; o campo da recusa é o do cartão (status), o do validador é o da ficha.
+ const [crm]=validarRegistro('processos',{id:'c1',requerente:{statusCRM:'Novo'}},{id:'c1',requerente:{statusCRM:''}});
+ assert.equal(regraDaFalha(erroCom('x',{code:'23514',constraint:'integracao_crm_cards_status_check'})).regra,crm.regra);
+ // Toda regra do validador que vai pela fila tem nome conhecido pelo diagnóstico da recusa; as do lead do CRM
+ // vão pela função própria do CRM, fora da fila.
+ assert.deepEqual([...REGRAS_VALIDADORES].filter(r=>!Object.hasOwn(REGRAS_VALIDACAO,r)),['crm_lead_nome','crm_lead_telefone','crm_lead_municipio']);
+ // Texto parecido com outro código não vira regra (só a 23514 sem CHECK e a P0001 de mutate).
+ assert.equal(regraDaFalha(erroCom('Use até 64 letras, números, hífens ou sublinhados no código',{code:'P0001'})),null);
+});
+
+test('(r) PEND-13, 15 e Fase 1: pendência recusada pelo banco tem a regra do validador; a gravação nova inválida é recusada sem tocar nela; a correção válida compõe e grava',async()=>{
+ const a=ambienteGeral({metas:[{id:M1,status:'Em andamento',nome:'Ana'}]});
+ a.ganchos.restricao='metas_status_check';
+ try{
+  // Gravada como nos aparelhos de hoje (sem a barreira da tela): o banco recusa pela CHECK.
+  const {item:R}=await a.salvar(db=>{registroDe(db,'metas',M1).status='invalido';});
+  await a.diario.executar();
+  const recusa=a.ler(R.id),[problema]=validarRegistro('metas',{id:M1,status:'invalido'},{id:M1,status:'Em andamento'});
+  assert.deepEqual([recusa.estado,recusa.erro.regra,detalhesValidacaoLocal(recusa).campo],['bloqueado_validacao',problema.regra,problema.campo]);
+  assert.deepEqual(diagnosticoOperacao(recusa).validacao,[problema.regra],'a preparação anotou a mesma regra');
+  // A tela tenta outro valor fora da lista: recusa na hora, sem item novo e sem mudar a pendência gravada.
+  const guardada=structuredClone(a.ler(R.id)),quantos=(await a.itens()).length;
+  await a.diario.atualizar();
+  const antes=a.diario.materializar(a.servidor),depois=structuredClone(antes);
+  registroDe(depois,'metas',M1).status='Pendente';
+  assert.throws(()=>a.diario.adicionar(antes,depois,{}, {validar:true}),e=>e.code==='VALIDACAO_LOCAL'&&e.problemas[0].regra===problema.regra&&e.problemas[0].campo==='status');
+  await a.diario.esperar();
+  assert.equal((await a.itens()).length,quantos,'nenhum item novo');
+  assert.deepEqual(a.ler(R.id),guardada,'a pendência gravada não muda');
+  // A correção válida pela tela, com a barreira, compõe com a recusa (Fase 1) e grava uma vez.
+  const corrigido=structuredClone(antes);registroDe(corrigido,'metas',M1).status='Concluído';
+  const D=await a.diario.adicionar(antes,corrigido,{}, {validar:true});
+  await executarAteParar(a);
+  const N=a.ler(a.ler(D.id).substituidaPor);
+  assert.deepEqual([N.original.compoe,N.estado,a.ler(R.id).estado,a.atual('metas',M1).status],[[R.id,D.id],'confirmado','substituido','Concluído']);
+  assert.deepEqual(ativos(await a.itens()),[]);
+ }finally{a.diario.fechar();}
+});
+
+test('(s) fila fictícia aberta pelo diário com o registro de validadores: nada muda, a recusa da tela não cria item e o diagnóstico abre todos',async()=>{
+ const f=await carregarFilaFicticia();
+ for(const conta of CONTAS)await f.fila.listar(conta);
+ const aberta=f.fotografia();
+ const d=criarDiarioCompartilhado({conta:CONTA,fila:f.fila,ativo:()=>true,atualizou:()=>{},concluirArquivos:async()=>{},
+  carregar:semRede,preparar:semRede,enviar:semRede,consultarRecibo:semRede,confirmar:semRede});
+ try{
+  await d.atualizar();
+  assert.deepEqual(f.fotografia(),aberta,'abrir pelo diário não grava nada');
+  const itens=d.itens();
+  assert.ok(itens.length>20);
+  for(const i of itens){
+   // Nenhum item gravado antes desta fase tem anotação do validador; o diagnóstico abre todos.
+   assert.deepEqual(diagnosticoOperacao(i,f.relogio.agora,itens).validacao,[],f.rotuloDe(i.id,i.conta)||i.id);
+  }
+  // A recusa da tela acontece antes de qualquer gravação: a fila continua idêntica.
+  const antes={metas:[{id:uuid(901),titulo:'Meta',status:'Em andamento'}]},depois={metas:[{id:uuid(901),titulo:'Meta',status:'Pendente'}]};
+  assert.throws(()=>d.adicionar(antes,depois,{}, {validar:true}),{code:'VALIDACAO_LOCAL'});
+  await d.esperar();
+  assert.deepEqual(f.fotografia(),aberta,'a recusa da tela não grava nada');
+  assert.equal(d.itens().length,itens.length);
+ }finally{d.fechar();}
 });

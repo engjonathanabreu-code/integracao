@@ -94,6 +94,12 @@ export const REGRAS_VALIDACAO=Object.freeze({
  checklist_identidade_invalida:{campo:'concluido_por',orientacao:'O item do checklist só pode ser marcado como concluído em seu próprio nome. Refaça a marcação.'},
  comentario_identidade_imutavel:{campo:'autor_id',orientacao:'A autoria do comentário não pode mudar. Escreva um novo comentário se precisar.'},
  arquivo_identidade_imutavel:{campo:'caminho_storage',orientacao:'O arquivo anexado não pode trocar de meta nem de autor. Envie um novo arquivo se precisar.'},
+ // Fase 2, onda 1: regras do registro de validadores (src/validadores.js) que o
+ // banco recusa sem nome de CHECK. Mesma chave e mesmo campo do validador, para a
+ // recusa que chega do servidor (texto hoje, DETAIL depois) ter o nome que a tela usa.
+ codigo_cliente_formato:{campo:'codigo',orientacao:'Use no código do cliente até 64 letras sem acento, números, hífens ou sublinhados, começando por letra ou número e sem espaços.'},
+ evento_recorrencia_periodo:{campo:'recorrenciaAte',orientacao:'A data final da repetição deve ficar entre o dia do evento e dois anos depois. Escolha outra data final.'},
+ evento_recorrencia_limite:{campo:'recorrenciaAte',orientacao:'A série passaria de 366 ocorrências. Escolha uma data final mais próxima.'},
 });
 // PEND-15: the server's stable key, read from DETAIL ({"regra":"…","campo":"…"}).
 // Only the key is kept; DETAIL is never stored or shown. A key this client does
@@ -125,6 +131,13 @@ const P0001=[
  [/^Identidade do registro não pode ser alterada/,'identidade_imutavel'],
  [/^Registro indisponível ou sem permissão/,'registro_indisponivel'],
  [/^Exclusão (não permitida nesta tabela|não autorizada)/,'exclusao_nao_permitida'],
+ // erp_collab_private.mutate (tests/fixtures/chat-mutate-producao.sql), via integracao_gravar.
+ [/^A recorrência deve terminar em até dois anos/,'evento_recorrencia_periodo'],
+ [/^Limite de 366 ocorrências por série/,'evento_recorrencia_limite'],
+];
+// 23514 levantada por gatilho, sem nome de CHECK (integracao_projetos_privado.proteger_codigo).
+const SEM_RESTRICAO_23514=[
+ [/^Use até 64 letras, números, hífens ou sublinhados no código/,'codigo_cliente_formato'],
 ];
 const nomeRestricao=e=>typeof e.constraint==='string'?e.constraint:typeof e.message==='string'?e.message.match(/\b(?:check|exclusion) constraint "([a-z][a-z0-9_]{0,62})"/)?.[1]:null;
 // -> null | {codigo:'23514'|'23P01'|'P0001', regra, campo, orientacao}; with a
@@ -137,6 +150,10 @@ export function regraDaFalha(e){
   if(chave)return {codigo:typeof e.code==='string'?e.code:null,regra:chave,...REGRAS_VALIDACAO[chave]};
   const nome=nomeRestricao(e);
   if((e.code==='23514'||e.code==='23P01')&&nome&&Object.hasOwn(REGRAS_VALIDACAO,nome))return {codigo:e.code,regra:nome,...REGRAS_VALIDACAO[nome]};
+  if(e.code==='23514'&&!nome&&typeof e.message==='string'){
+   const regra=SEM_RESTRICAO_23514.find(([re])=>re.test(e.message))?.[1];
+   if(regra)return {codigo:'23514',regra,...REGRAS_VALIDACAO[regra]};
+  }
   if(e.code==='P0001'&&typeof e.message==='string'){
    const regra=P0001.find(([re])=>re.test(e.message))?.[1];
    if(regra)return {codigo:'P0001',regra,...REGRAS_VALIDACAO[regra]};
