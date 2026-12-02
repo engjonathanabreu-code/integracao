@@ -37,9 +37,10 @@ test('CPF/CNPJ do cliente: vazio, 11 ou 14 dígitos passam; outro tamanho é rec
  const [q]=validarRegistro('processos',ficha({tipoPessoa:'juridica',cnpj:'12.345.678/0001'}));
  assert.deepEqual([q.campo,q.regra],['requerente.cnpj','fin_receb_clientes_cpf_cnpj_tamanho_check']);
  assert.match(q.mensagem,/^CNPJ do requerente: .*14 dígitos/);
- // Documento antigo inválido, não alterado: outra edição da ficha passa (PEND-17 trata o antigo).
+ // Documento antigo inválido, não alterado: edição que não grava na linha de
+ // fin_receb_clientes passa. Nome, código, situação etc. são PEND-17 (tests/pend17-documento-antigo.test.js).
  const antigo=ficha({cpf:'123',nome:'A'});
- assert.deepEqual(validarRegistro('processos',{...antigo,requerente:{...antigo.requerente,nome:'B'}},antigo),[]);
+ assert.deepEqual(validarRegistro('processos',{...antigo,requerente:{...antigo.requerente,telefone:'(48) 99999-9999'}},antigo),[]);
 });
 
 test('código do cliente: formato do gatilho proteger_codigo',()=>{
