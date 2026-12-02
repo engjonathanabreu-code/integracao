@@ -579,6 +579,9 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
     cliente (código, município, remessa, situação, nome, condições de venda) de quem tem documento antigo inválido.
     É o que a CHECK `NOT VALID` faz hoje no banco.
   - Corrigir ou apagar o documento na mesma gravação libera a mudança.
+  - "Mover cliente para outro município" não passa pela fila (RPC `integracao_mover_cliente_municipio`), mas grava
+    código, município e remessa na mesma linha: `erroMovimentoMunicipio` recusa com a mensagem do validador, e uma
+    recusa 23514 do banco é mostrada pela regra conhecida, não pelo texto cru da CHECK.
   - A constante vira `false` quando o SQL `20261202050000` for aplicado.
 - **Regras locais e regras de recusa:**
   - `ficha_sem_vinculo`, `usuario_setor_diretoria_tipo` e `usuario_perfil_so_administrador` estão em

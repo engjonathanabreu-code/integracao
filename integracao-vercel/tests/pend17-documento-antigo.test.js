@@ -111,3 +111,37 @@ test('na fila: a gravação recusada não cria pendência e não toca o que já 
   assert.equal(itens.length,2);
  }finally{d.fechar();}
 });
+
+test('mover de município (RPC fora da fila): documento antigo fora da regra recusa na tela e a recusa do banco é traduzida',async()=>{
+ const {erroMovimentoMunicipio,erroDocumentoMunicipio,mensagemFalhaMunicipio,criarApiMoverMunicipio}=await import('../src/mover-municipio.js');
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {readFile}=await import('node:fs/promises');
+ const id='00000000-0000-4000-8000-000000000001';
+ const p={...ficha(),id,financeiroRef:id};
+ const usuario={id:'u',nome:'Diretora',setor:'diretoria',ativo:true};
+ const remessa={id:'00000000-0000-4000-8000-0000000000b2',municipioId:'m2',numero:1};
+ const motivo='Cadastrado no município errado';
+ const erro=erroMovimentoMunicipio({usuario,cliente:p,remessa,motivo,exigirVinculo:true});
+ assert.match(erro,/^CPF do requerente: o CPF gravado deste cliente não tem 11 dígitos.*Corrija o CPF na aba Cadastro/);
+ assert.equal(erroDocumentoMunicipio(p),erro);
+ // Documento dentro da regra ou vazio: nada muda.
+ for(const cpf of ['529.982.247-25',''])
+  assert.equal(erroMovimentoMunicipio({usuario,cliente:{...p,requerente:{...p.requerente,cpf}},remessa,motivo,exigirVinculo:true}),'',cpf);
+ // Se o banco recusar mesmo assim (ficha desatualizada), o modal não mostra o texto cru da CHECK.
+ const db=new PGlite();
+ try{
+  await db.exec(`create table public.fin_receb_clientes(id uuid primary key,nome text,codigo text,municipio_id uuid,remessa_id uuid,cpf_cnpj text,ativo boolean default true);
+   insert into fin_receb_clientes values('${id}','Cliente Fictício','ABC01_001',null,null,'123.456.789',true);`);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261130011625_clientes_cpf_cnpj_tamanho.sql',import.meta.url),'utf8'));
+  let banco;
+  try{await db.query(`update public.fin_receb_clientes set remessa_id='${remessa.id}', codigo='XYZ01_001' where id='${id}'`);}catch(e){banco=e;}
+  assert.equal(banco?.code,'23514');
+  const api=criarApiMoverMunicipio(async()=>{throw Object.assign(new Error(banco.message),{status:400,code:banco.code});});
+  let falha;try{await api({cliente:p,remessaId:remessa.id,motivo});}catch(e){falha=e;}
+  const texto=mensagemFalhaMunicipio(falha,p);
+  assert.doesNotMatch(texto,/violates check constraint/);
+  assert.match(texto,/^CPF do requerente: .*Corrija o CPF na aba Cadastro.* Nada foi alterado\.$/);
+  // Outras falhas continuam com a mensagem de sempre.
+  assert.equal(mensagemFalhaMunicipio(new Error('Outra falha'),p),'Outra falha');
+ }finally{await db.close();}
+});

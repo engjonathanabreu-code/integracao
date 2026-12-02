@@ -86,9 +86,19 @@ function documentoGravadoForaDoTamanho(depois,antes){
  // Corrigido, apagado ou trocado nesta gravação: o novo valor é conferido por documentoCliente.
  if(texto(fica)!==texto(gravado))return null;
  if(!CAMPOS_LINHA_CLIENTE.some(c=>mudou(depois,antes,c)))return null;
- const pj=antes?.requerente?.tipoPessoa==='juridica',nome=pj?'CNPJ':'CPF';
+ return problemaDocumentoGravado(antes);
+}
+function problemaDocumentoGravado(gravado){
+ const pj=gravado?.requerente?.tipoPessoa==='juridica',nome=pj?'CNPJ':'CPF';
  return problema(pj?'requerente.cnpj':'requerente.cpf','fin_receb_clientes_cpf_cnpj_tamanho_check',
   `${nome} do requerente: o ${nome} gravado deste cliente não tem ${pj?'14':'11'} dígitos, e o banco não aceita salvar mudanças de nome, código, remessa, situação ou condições de venda enquanto ele não for corrigido. Corrija o ${nome} na aba Cadastro (${pj?'14 dígitos':'11 dígitos, ou 14 se for CNPJ'}) ou deixe o campo vazio, e salve de novo. Se não tiver o documento certo, peça ao Financeiro.`);
+}
+// Gravações fora da fila que mudam a linha do cliente (mover de município, RPC
+// integracao_mover_cliente_municipio): o banco recusa pela mesma CHECK. {campo, regra,
+// mensagem} ou null.
+export function problemaDocumentoGravadoNaLinha(registro){
+ if(!BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO||!documentoForaDoTamanho(documentoDe(registro)))return null;
+ return problemaDocumentoGravado(registro);
 }
 // Gatilho projetos_codigo (proteger_codigo): o código, sem espaços nas pontas e em
 // maiúsculas, tem até 64 letras, números, hífens ou sublinhados. Vazio é aceito.
