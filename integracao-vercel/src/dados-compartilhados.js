@@ -8,7 +8,7 @@ import {registrarContrato,limparContratos} from './permissoes-contrato.js';
 import {ideiaPlanejamento} from './planejamento-metas.js';
 import {buscarREST} from './transporte-rest.js';
 import {horarioNovoChecklist} from './contrato-checklist.js';
-import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from './permissoes.js';
+import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL,rotuloPerfilDoSetor} from './permissoes.js';
 import {expandirResumo} from './resumo-transporte.js';
 import {falhaTransitoria} from './sincronizacao-regras.js';
 import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNovos} from './leitura-incremental.js';
@@ -367,7 +367,7 @@ export function projetar(base, local) {
     rows.forEach(x => { x._compartilhado = true; });
   };
   const direct = fields => Object.fromEntries(fields.split(',').map(x => [x,x]));
-  merge('usuarios', base.profiles.map(p => bind('usuarios',p,{id:userId(p.id),erpRef:p.id,nome:p.nome,email:p.email || '',tipoERP:p.tipo,setorERP:p.setor,setor:setorDoPerfilERP(p, sectors),funcao:p.tipo?.startsWith('Diretor') || p.tipo === 'Administrador' ? 'Diretor' : 'Analista',ativo:p.ativo !== false,origem:'ERP',online:false,agendaPessoal:[],calendarioOculto:[]},{nome:'nome',email:'email',ativo:'ativo'},'profiles')));
+  merge('usuarios', base.profiles.map(p => bind('usuarios',p,{id:userId(p.id),erpRef:p.id,nome:p.nome,email:p.email || '',tipoERP:p.tipo,setorERP:p.setor,setor:setorDoPerfilERP(p, sectors),funcao:p.tipo?.startsWith('Diretor') || p.tipo === 'Administrador' ? 'Diretor' : 'Analista',ativo:p.ativo !== false,origem:'ERP',online:false,agendaPessoal:[],calendarioOculto:[]},{nome:'nome',email:'email',ativo:'ativo',setor:{column:'setor',encode:rotuloPerfilDoSetor}},'profiles')));
   const uid = id => db.usuarios.find(x=>x.erpRef===id)?.id || userId(id);
   merge('municipios',base.fin_receb_municipios.map(m=>bind('municipios',m,{id:m.id,nome:m.nome,uf:m.uf,prefixo:m.prefixo,origem:['ERP'],criado:text(m.created_at).slice(0,10)},direct('nome,uf,prefixo'),'fin_receb_municipios')));
   merge('remessas',(base.fin_receb_remessas||[]).map(r=>bind('remessas',r,{id:r.id,municipioId:r.municipio_id,numero:Number(text(r.codigo).match(/\d+$/)?.[0])||1,titulo:r.nome||r.codigo,criada:text(r.created_at).slice(0,10),origem:['ERP'],externo:{financeiro:r.id}}, {titulo:'nome',municipioId:'municipio_id'},'fin_receb_remessas')));
@@ -684,7 +684,8 @@ export function complementos(before,after,state,actor) {
       const old=array?(before[collection]||[]).find(x=>x.id===r.id):{id:collection,valor:before[collection]};
       if(eq(old,r)) continue;
       const b=state.bindings.find(b=>!b.parent && b.collection===collection && b.id===r.id);
-      const excluded=new Set([...ignored,...Object.keys(b?.map||{}),...(b?nestedFields[collection]||[]:[])]);
+      // PEND-20: de usuário ligado ao perfil, identidade e campos do perfil nunca vão para o complemento (a projeção não os lê dali).
+      const excluded=new Set([...ignored,...Object.keys(b?.map||{}),...(b?nestedFields[collection]||[]:[]),...(b?.table==='profiles'?['setor','setorERP','tipoERP','erpRef','id','origem']:[])]);
       const prior=state.base.integracao_complementos.find(x=>x.colecao===(array?collection:'config') && x.registro_id===r.id);
       const data={...(prior?.dados||{})};
       const initialOwn=!b&&!prior;
