@@ -524,3 +524,35 @@ dentro dos grupos G1 a G4 (resposta F1-A do dono).
 - **"Salvo" do formulário:** numa gravação dividida confere só os registros do pedido que leva a linha de auditoria;
   o que for recusado nas outras partes aparece em Pendências.
 - **Recarga:** nenhuma dessas regras chama a recarga; com edição aberta o verificador de versão só avisa (item (o)).
+
+## Adendo — Fase 2, onda 1 (02/12/2026)
+
+Frentes 1 (PEND-13, validadores), 2 (PEND-14, contrato app × banco) e 3 (PEND-15, recusa com identidade) juntas,
+sem conflito de merge. Interações em `tests/fase0-integracao.test.js`, itens (q) a (s). Garantias 1 a 4 não mudam.
+
+- **Registro único de validadores** (`src/validadores.js`): funções puras por coleção da fila (`VALIDADORES`), cada
+  problema `{campo, regra, mensagem}`. Validação nova na tela entra aqui, com a chave em `REGRAS_VALIDADORES` (sem ela
+  o diagnóstico descarta a regra) e teste que passa e que recusa. Em registro existente só o campo alterado nesta
+  gravação é conferido: valor antigo já gravado nunca impede outra alteração.
+- **Barreira só na gravação da tela:** `diario.adicionar(antes, depois, arquivos, {validar:true})`, passado apenas
+  pelo `mutate` do hook, lança `VALIDACAO_LOCAL` de forma síncrona, antes de guardar ou dividir; o hook devolve a tela
+  ao valor anterior. Abertura, rascunho antigo, retomada e substituição não passam pela barreira. Quem chamar com
+  `validar:true` em outro lugar precisa capturar o erro na hora.
+- **Preparação só anota:** `prepararItem` grava `preparado.validacaoLocal` (regra e campo, sem valores); o item segue
+  para o servidor como antes. `diagnosticoOperacao` mostra isso em `validacao` (local; o suporte remoto não leva).
+- **Contrato app × banco** (`tests/pend14-contrato-app-banco.test.js`, roda no `npm test`): lista nova que vai para
+  coluna com CHECK entra em `CONTRATOS`; SQL aplicado que cria, troca ou remove CHECK exige regenerar
+  `tests/fixtures/catalogo-checks-banco.json` (`scripts/gerar-catalogo-checks.mjs`). "quinzenal" do evento é
+  divergência conhecida (PEND-19) e sai de `DIVERGENCIAS_CONHECIDAS` quando for resolvida. O item (q) exige que as
+  listas do validador (status de meta, status do CRM) sejam *iguais* às do banco, não só contidas.
+- **Recusa com identidade:** com o SQL do PEND-15 aplicado, `regraDaFalha` lê a chave do `DETAIL`
+  (`{"regra","campo"}`) antes do texto; chave desconhecida é ignorada e o texto antigo continua valendo.
+  "Pedido já utilizado" (`PEDUS`, ou o texto antigo) é a categoria `pedido_utilizado`: resultado desconhecido, nunca
+  recusa comprovada e sem reenvio automático. Regra nova do validador que o banco também recusa usa a **mesma chave**
+  em `REGRAS_VALIDACAO` (`src/diagnostico-validacao.js`), com o mesmo campo: assim a recusa que chega (texto hoje,
+  `DETAIL` depois) aparece com o nome que a tela usa. Na integração entraram `codigo_cliente_formato` (23514 sem nome
+  de CHECK de `proteger_codigo`) e `evento_recorrencia_periodo`/`evento_recorrencia_limite` (P0001 de
+  `erp_collab_private.mutate`). As regras do lead do CRM ficam fora: a gravação vai pela função do CRM, não pela fila.
+- **SQL preparado, não aplicado:** `supabase/operacoes/pendencias-20261130/20261202030000_recusa_com_identidade.sql`
+  (e a reversão). Só muda a forma da recusa; pode ser aplicado a qualquer momento. A guarda por md5 recusa aplicar se
+  uma das 12 funções já tiver mudado: SQL da onda 2 que mexa nelas precisa partir da definição aplicada.
