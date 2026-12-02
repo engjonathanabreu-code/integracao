@@ -5702,7 +5702,10 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   const [reserva, setReserva] = useState(null);
   const aberto = useRef(true);
   useEffect(() => { aberto.current = true; return () => { aberto.current = false; }; }, []);
-  const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setReserva(null); };
+  // Só a última conferência vale: mudar o formulário (ou salvar de novo) durante a espera
+  // descarta a resposta da anterior, que não grava nem avisa sobre o horário novo.
+  const conferencia = useRef(0);
+  const set = (k, v) => { conferencia.current++; setF((x) => ({ ...x, [k]: v })); setReserva(null); };
   const erros = [];
   if (reserva?.situacao === "ocupada") erros.push(reserva.mensagem);
   if(pedidoAgente?.pendencias?.length && !f.participantes.some(id=>id!==usuario.id))erros.push('Escolha o participante solicitado antes de criar a reunião');
@@ -5726,9 +5729,10 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   const comReservaConferida = (evento, gravar) => {
     const conferir = reservaPrecisaConferir(inicial, evento) ? conferirReservaAoSalvar(db, evento) : undefined;
     if (!conferir) { gravar(conferir === null); return; }
+    const esta = ++conferencia.current;
     setReserva({ situacao: "conferindo" });
     conferir.then((r) => {
-      if (!aberto.current) return;
+      if (!aberto.current || esta !== conferencia.current) return;
       if (r.situacao === "ocupada") { setReserva({ situacao: "ocupada", mensagem: `${(db.agendas || []).find((a) => a.id === evento.agendaId)?.nome || "Esta agenda"} já está reservada neste horário por outro evento (conferido agora no servidor). Escolha outro horário ou outra agenda` }); return; }
       setReserva(null); gravar(r.situacao === "a_confirmar");
     });

@@ -227,6 +227,49 @@ test('PEND-19: reativar reserva cancelada também confere no servidor; formulár
  assert.equal(gravacoes,1);assert.equal(db.eventos[0].status,'ativo');
 });
 
+test('PEND-19: mudança feita durante a conferência descarta a resposta antiga: não grava o horário velho nem avisa sobre o novo',async()=>{
+ const {db}=estadoCalendario([{id:id(41),titulo:'Minha reserva',descricao:'',cor:'#123456',agenda_id:SALA,inicio:'2026-12-10T09:00:00',fim:'2026-12-10T10:00:00',status:'ativo',publico:true,participantes:[id(1)],created_by:id(1)}]);
+ const respostas=[];const lerTabela=()=>new Promise(r=>{respostas.push(r);});
+ const conferirReservaAoSalvar=(base,evento)=>conferirReserva(evento,{lerTabela,locais:base.eventos});
+ const abrir=gravados=>abrirModal({db,usuario:db.usuarios[0],inicial:db.eventos[0],mutar:fn=>{const d=copy(db);fn(d);gravados.push(d.eventos[0]);}},{conferirReservaAoSalvar});
+ const espera=()=>new Promise(r=>setTimeout(r,0));
+ // A: confere 11h-12h, a pessoa corrige o fim para 13:00; o servidor responde "livre" para 11h-12h.
+ {
+  const g=[],m=abrir(g),campo=c=>achar(m.tela(),n=>n.props?.id===c);
+  campo('evi').props.onChange({target:{value:'11:00'}});campo('evf').props.onChange({target:{value:'12:00'}});
+  botao(m.tela(),'Salvar').props.onClick();
+  campo('evf').props.onChange({target:{value:'13:00'}});
+  respostas.shift()([]);await espera();
+  assert.deepEqual([g.length,m.fechado.valor],[0,false],'a resposta da conferência antiga não grava nem fecha');
+  assert.equal(botao(m.tela(),'Salvar').props.disabled,false);
+  // Salvar de novo confere o horário atual e grava ele.
+  botao(m.tela(),'Salvar').props.onClick();respostas.shift()([]);await espera();
+  assert.deepEqual([g.length,g[0]?.fim,m.fechado.valor],[1,'2026-12-10T13:00:00',true]);
+ }
+ // B: confere 15h-16h, a pessoa troca para 17h-18h e chega "ocupada" do pedido antigo.
+ {
+  const g=[],m=abrir(g),campo=c=>achar(m.tela(),n=>n.props?.id===c);
+  campo('evi').props.onChange({target:{value:'15:00'}});campo('evf').props.onChange({target:{value:'16:00'}});
+  botao(m.tela(),'Salvar').props.onClick();
+  campo('evi').props.onChange({target:{value:'17:00'}});campo('evf').props.onChange({target:{value:'18:00'}});
+  respostas.shift()([reservaServidor(50,new Date('2026-12-10T15:00:00').toISOString(),new Date('2026-12-10T16:00:00').toISOString())]);await espera();
+  assert.equal(achar(m.tela(),n=>n.props?.className==='msg-erro'),undefined,'sem aviso de ocupada para o horário novo');
+  assert.equal(botao(m.tela(),'Salvar').props.disabled,false);
+  assert.equal(g.length,0);
+ }
+ // Dois cliques: só a última conferência grava.
+ {
+  const g=[],m=abrir(g),campo=c=>achar(m.tela(),n=>n.props?.id===c);
+  campo('evi').props.onChange({target:{value:'19:00'}});campo('evf').props.onChange({target:{value:'20:00'}});
+  botao(m.tela(),'Salvar').props.onClick();
+  campo('evf').props.onChange({target:{value:'21:00'}});
+  botao(m.tela(),'Salvar').props.onClick();
+  const [antiga,ultima]=respostas.splice(0);
+  ultima([]);antiga([]);await espera();
+  assert.deepEqual([g.length,g[0]?.fim],[1,'2026-12-10T21:00:00']);
+ }
+});
+
 test('PEND-19: os dias da série são os que mutate gera (passo a partir do primeiro dia, até a data final, no máximo 366)',()=>{
  assert.deepEqual(diasDaSerie('2026-12-10','nenhuma','2027-01-10'),['2026-12-10']);
  assert.deepEqual(diasDaSerie('2026-12-10','semanal',''),['2026-12-10']);
