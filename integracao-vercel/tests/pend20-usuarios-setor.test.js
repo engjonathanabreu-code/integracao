@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
 import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL,rotuloPerfilDoSetor} from '../src/permissoes.js';
+import {registrarEntrada} from '../src/usuarios-perfil.js';
 import {fixture,blank,id} from './fixture.js';
 
 const ADMIN=id(1),PESSOA=id(21),U='erp_'+PESSOA;
@@ -72,4 +73,30 @@ test('setor do perfil: Diretoria pelo tipo; depois o rótulo gravado no perfil; 
  // Rótulo "Diretoria" não promove ninguém: Diretoria é só pelo tipo.
  assert.equal(s('Comercial','Diretoria'),'comercial');
  assert.equal(s('Marketing','Administrativo'),'consulta');
+});
+
+test('entrada no sistema: usuário ligado ao perfil muda só a presença e não gera gravação',()=>{
+ const b=base({tipo:'Topografia',setor:'Topografia'}),visto=projetar(b,local()),antes=visto.db,depois=copy(antes);
+ const proprio=antes.usuarios.find(u=>u.id===U);
+ // O que o login monta a partir do perfil (App.jsx): função e setorERP com derivações próprias.
+ const login={id:U,erpRef:PESSOA,nome:'Pessoa Fictícia',email:'pessoa@example.invalid',setor:'topografia',setorERP:'Topografia',funcao:'Técnico',tipoERP:'Topografia',ativo:true,origem:'ERP',online:true,ultimaAtividade:'2026-12-02T12:00:00.000Z',agendaPessoal:[],calendarioOculto:[]};
+ const q=registrarEntrada(depois.usuarios,login,'2026-12-02T12:00:00.000Z');
+ assert.equal(q,depois.usuarios.find(u=>u.id===U));
+ const semPresenca=({online,ultimaAtividade,...resto})=>resto;
+ assert.deepEqual(semPresenca(q),semPresenca(proprio),'só online e ultimaAtividade mudam');
+ assert.equal(q.online,true);
+ assert.deepEqual(prepararEdicao(antes,depois,visto,antes.usuarios[0]),[],'nada a gravar');
+ // A função escolhida em Configurações não é apagada pela entrada.
+ const comFuncao=copy(antes);comFuncao.usuarios.find(u=>u.id===U).funcao='Coordenador';
+ registrarEntrada(comFuncao.usuarios,login,'2026-12-02T12:00:00.000Z');
+ assert.equal(comFuncao.usuarios.find(u=>u.id===U).funcao,'Coordenador');
+});
+
+test('entrada no sistema: usuário novo é acrescentado; cadastro local sem vínculo continua sendo ligado como antes',()=>{
+ const lista=[{id:'u_local',nome:'Local',email:'local@example.invalid',setor:'comercial',funcao:'Analista',ativo:true}];
+ assert.equal(registrarEntrada(lista,{id:'erp_x',erpRef:'x',nome:'Nova',email:'nova@example.invalid',setor:'juridico'},'T'),null);
+ assert.deepEqual(lista[1],{id:'erp_x',erpRef:'x',nome:'Nova',email:'nova@example.invalid',setor:'juridico',online:true,ultimaAtividade:'T'});
+ const q=registrarEntrada(lista,{id:'erp_y',erpRef:'y',nome:'Local',email:'LOCAL@example.invalid',setor:'projeto',tipoERP:'Projetos',funcao:'Analista'},'T',(a,b)=>a.toLowerCase()===b.toLowerCase());
+ assert.equal(q,lista[0]);
+ assert.deepEqual([q.erpRef,q.setor,q.tipoERP,q.online],['y','projeto','Projetos',true]);
 });
