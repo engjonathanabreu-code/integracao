@@ -11,6 +11,8 @@ import { permissoes, podeUsarAgentes, SETORES, FUNCOES, setorDoPerfilERP } from 
 import FolhaPonto, { JornadaPonto } from './FolhaPonto.jsx';
 import { Lock, Users, KeyRound, Clock, Sparkles, DatabaseZap, HardDriveDownload, ScrollText, Image as ImageIcon, ListTodo, SlidersHorizontal, History, Undo2, Database, ChevronDown, AlertTriangle, ChevronRight, RefreshCw, UserPlus, Pencil, Download, Upload, Copy, Loader2, Check, Plus, GripVertical, ArrowUp, ArrowDown, Trash2, FileText } from "lucide-react";
 import ControleAcessos from './ControleAcessos.jsx';
+import FichasSemVinculo from './FichasSemVinculo.jsx';
+import { podeReligarFicha } from './religar-ficha.js';
 import { ETAPAS_PROCESSO } from './processo-etapas.js';
 import { acessoCRM } from './crm-regras.js';
 import { totalRecusasUsuario } from './recusas-metas.js';
@@ -952,6 +954,7 @@ function PaginaConfig({ db, usuario, aba, sub, ir, mutar, restaurar, setToast, t
     perm.importar && ["importar", "Importar do ERP", DatabaseZap],
     perm.importar && ["previa", "Prévia com dados do ERP", Sparkles],
     perm.diretor && ["integrado", "Importar do Integrado", HardDriveDownload],
+    podeReligarFicha(usuario) && ["semVinculo", "Fichas sem vínculo", AlertTriangle],
     (perm.config || perm.cadastro) && ["modelos", "Modelos e representantes", ScrollText],
     (perm.config || perm.cadastro) && ["timbrado", "Papel timbrado", ImageIcon],
     ["temas", "Temas", Sparkles],
@@ -980,6 +983,7 @@ function PaginaConfig({ db, usuario, aba, sub, ir, mutar, restaurar, setToast, t
         {atual === "requisitos" && <ConfigRequisitos db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
         {atual === "temas" && <ConfigTemas db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
         {atual === "previa" && <ConfigPreviaERP db={db} usuario={usuario} mutar={mutar} setToast={setToast} trocarUsuario={trocarUsuario} />}
+        {atual === "semVinculo" && podeReligarFicha(usuario) && <FichasSemVinculo db={db} usuario={usuario} setToast={setToast} />}
         {atual === "integrado" && <ConfigImportarIntegrado db={db} usuario={usuario} setToast={setToast} recarregar={recarregar} />}
         {atual === "importar" && <PaginaImportar key={db.municipios.length + db.nucleos.length} db={db} ir={ir} mutar={mutar} setToast={setToast} embutido />}
         {atual === "campos" && (perm.config
