@@ -118,6 +118,25 @@ test('duas linhas de complemento do mesmo usuário (id local antigo e erp_<id>):
  }
 });
 
+test('duas linhas do mesmo usuário com o alias da linha erp_<id> (rascunho com o usuário ou erpRef na linha erp): a erp_<id> vale em qualquer ordem',()=>{
+ const ordenar=rows=>rows.sort((a,b)=>a.registro_id<b.registro_id?-1:1);// order=colecao,registro_id
+ for(const prefixo of ['0','f'])for(const [comUsuario,comErpRef] of [[true,false],[false,true],[true,true]]){
+  const caso=`antiga ${prefixo}…, rascunho com usuário=${comUsuario}, erpRef na linha erp=${comErpRef}`;
+  const b=base(),antigaId=`${prefixo}0000000-0000-4000-8000-000000000099`;
+  const erp={colecao:'usuarios',registro_id:U,dados:comErpRef?{tema:'escuro',erpRef:PESSOA}:{tema:'escuro'},referencia_tabela:'profiles',referencia_id:PESSOA};
+  const antiga={colecao:'usuarios',registro_id:antigaId,dados:{id:antigaId,erpRef:PESSOA,nome:'Pessoa Fictícia',tema:'claro'},referencia_tabela:null,referencia_id:null};
+  b.integracao_usuarios=ordenar([antiga,erp]);
+  const l={...local(),usuarios:comUsuario?[{id:U,erpRef:PESSOA,nome:'Pessoa Fictícia'}]:[]};
+  const visto=projetar(b,l),u=visto.db.usuarios.find(x=>x.id===U);
+  assert.equal(u.tema,'escuro',caso);
+  const depois=copy(visto.db);depois.usuarios.find(x=>x.id===U).tema='alto-contraste';
+  const ops=prepararEdicao(visto.db,depois,visto,visto.db.usuarios[0]);
+  assert.deepEqual(ops.map(o=>[o.table,o.key.registro_id]),[['integracao_usuarios',U]],caso);
+  const relido=gravar(b,ops);ordenar(relido.integracao_usuarios);
+  assert.equal(alteracoesConfirmadas(visto.db,depois,projetar(relido,l).db,{},ops),true,caso);
+ }
+});
+
 test('validador: Diretoria só pelo tipo de acesso (passa e recusa), sem bloquear quem não mudou o setor',()=>{
  const pessoa=(tipoERP,setor)=>({id:U,erpRef:PESSOA,tipoERP,setor,nome:'Pessoa Fictícia'});
  const regra=(depois,antes)=>validarRegistro('usuarios',depois,antes).map(p=>[p.campo,p.regra]);
