@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {RECORRENCIAS_EVENTO,REGRAS_VALIDADORES,validarRegistro} from '../src/validadores.js';
+import {RECORRENCIAS_EVENTO,REGRAS_VALIDADORES,LIMITE_OCORRENCIAS_SERIE,validarRegistro,diasDaSerie} from '../src/validadores.js';
 import {regraDaFalha,detalhesValidacaoLocal} from '../src/diagnostico-validacao.js';
 import {listaAposTrecho} from '../scripts/contrato-app-banco.mjs';
 import {transformSync} from 'esbuild';
 import React from 'react';
 import {validarRegrasEvento} from '../src/diagnostico-validacao.js';
-import {participantesComCriador,reservaPrecisaConferir,consultarReservasNoServidor,conflitosReserva,conferirReserva} from '../src/calendario-evento.js';
+import {participantesComCriador,reservaPrecisaConferir,consultarReservasNoServidor,conflitosReserva,conferirReserva,conflitosSerie} from '../src/calendario-evento.js';
 import {permissoes} from '../src/permissoes.js';
 import {fixture,blank,id} from './fixture.js';
 import {projetar,copy,prepararEdicao} from '../src/dados-compartilhados.js';
@@ -66,7 +66,7 @@ function abrirModal(props,extra={}){
   useRef:init=>estados[gancho(()=>({current:init}))],
   useEffect:fn=>{let nova=false;const k=gancho(()=>{nova=true;return true;});if(nova){const l=fn();if(typeof l==='function')limpezas.push(l);}},
   soData:v=>v.slice(0,10),hhmm:v=>v.slice(11,16),dataBR:v=>v,Modal:'section',Aviso:'aside',Tag:'span',AlertTriangle:'span',
-  uid:p=>`${p}_novo`,novaNotificacao:()=>{},reservaPrecisaConferir,conferirReservaAoSalvar:()=>null,AVISO_RESERVA_A_CONFIRMAR:'Reserva salva neste aparelho, a confirmar',...extra};
+  uid:p=>`${p}_novo`,novaNotificacao:()=>{},reservaPrecisaConferir,conflitosSerie,conferirReservaAoSalvar:()=>null,AVISO_RESERVA_A_CONFIRMAR:'Reserva salva neste aparelho, a confirmar',...extra};
  const Modal=new Function(...Object.keys(deps),codigoModal+';return ModalEvento;')(...Object.values(deps));
  const fechado={valor:false};
  const tela=()=>{ordem=0;return Modal({setToast:t=>toasts.push(t),onFechar:()=>{fechado.valor=true;},...props});};
@@ -225,4 +225,43 @@ test('PEND-19: reativar reserva cancelada também confere no servidor; formulár
  const livre=abrirModal({db,usuario:db.usuarios[0],inicial:db.eventos[0],mutar:fn=>{gravacoes++;fn(db);}},{conferirReservaAoSalvar});
  botao(livre.tela(),'Reativar').props.onClick();resposta([]);await new Promise(r=>setTimeout(r,0));
  assert.equal(gravacoes,1);assert.equal(db.eventos[0].status,'ativo');
+});
+
+test('PEND-19: os dias da série são os que mutate gera (passo a partir do primeiro dia, até a data final, no máximo 366)',()=>{
+ assert.deepEqual(diasDaSerie('2026-12-10','nenhuma','2027-01-10'),['2026-12-10']);
+ assert.deepEqual(diasDaSerie('2026-12-10','semanal',''),['2026-12-10']);
+ assert.deepEqual(diasDaSerie('2026-12-10','semanal','2026-12-31'),['2026-12-10','2026-12-17','2026-12-24','2026-12-31']);
+ // Mensal como no Postgres: soma meses ao primeiro dia e limita ao último dia do mês (31/01 -> 28/02 -> 31/03).
+ assert.deepEqual(diasDaSerie('2027-01-31','mensal','2027-04-30'),['2027-01-31','2027-02-28','2027-03-31','2027-04-30']);
+ assert.deepEqual(diasDaSerie('2026-12-30','diaria','2027-01-02'),['2026-12-30','2026-12-31','2027-01-01','2027-01-02']);
+ assert.equal(diasDaSerie('2026-12-02','diaria','2028-12-02').length,LIMITE_OCORRENCIAS_SERIE);
+ assert.deepEqual(diasDaSerie('2026-12-10','quinzenal','2027-01-10'),['2026-12-10'],'repetição que o banco não aceita');
+});
+
+test('PEND-19: reserva nova que repete é conferida em todas as ocorrências; a recusa do servidor tem a regra da sobreposição',()=>{
+ const outra={id:'x',agendaId:SALA,inicio:'2026-12-17T09:30:00',fim:'2026-12-17T10:30:00',status:'ativo'};
+ const serie={agendaId:SALA,inicio:'2026-12-10T09:00:00',fim:'2026-12-10T10:00:00',status:'ativo',recorrencia:'semanal',recorrenciaAte:'2027-01-07'};
+ const [p,...resto]=conflitosSerie(serie,[outra]);
+ assert.deepEqual([p.regra,p.campo,p.dia,p.conflitos,resto.length],['integracao_reserva_sem_sobreposicao','inicio','2026-12-17',['x'],0]);
+ assert.match(p.mensagem,/^Repetir até: a reserva de 17\/12\/2026 bate com outra reserva desta agenda\. /);
+ // A primeira ocorrência fica com validarRegrasEvento; sem repetição, sem agenda ou cancelada: nada a conferir.
+ assert.deepEqual(conflitosSerie({...serie,inicio:'2026-12-17T09:00:00',fim:'2026-12-17T10:00:00'},[outra]),[]);
+ for(const x of [{recorrencia:'nenhuma'},{agendaId:''},{status:'cancelado'},{recorrenciaAte:'2026-12-16'},{agendaId:UM_UUID}])assert.deepEqual(conflitosSerie({...serie,...x},[outra]),[],JSON.stringify(x));
+ // Reserva que passa da meia-noite mantém a duração em cada ocorrência.
+ assert.equal(conflitosSerie({...serie,inicio:'2026-12-09T23:00:00',fim:'2026-12-10T00:30:00'},[{...outra,inicio:'2026-12-17T00:00:00',fim:'2026-12-17T01:00:00'}]).length,1);
+ const r=regraDaFalha(erro('O ativo já está reservado em uma das datas selecionadas',{code:'P0001',status:400}));
+ assert.deepEqual([r.regra,r.campo],['integracao_reserva_sem_sobreposicao','inicio']);
+});
+
+test('PEND-19: no formulário, a série nova com ocorrência sobre outra reserva conhecida não deixa criar',()=>{
+ const {db}=estadoCalendario([{id:id(41),titulo:'Outra',descricao:'',cor:'#123456',agenda_id:SALA,inicio:'2026-12-17T09:30:00',fim:'2026-12-17T10:30:00',status:'ativo',publico:true,participantes:[id(1)],created_by:id(1)}]);
+ const m=abrirModal({db,usuario:db.usuarios[0],inicial:null,diaPadrao:'2026-12-10',horaPadrao:'09:00',mutar:()=>assert.fail('não grava')});
+ const campo=idCampo=>achar(m.tela(),n=>n.props?.id===idCampo);
+ campo('evt').props.onChange({target:{value:'Reunião semanal'}});campo('eva').props.onChange({target:{value:SALA}});
+ assert.equal(botao(m.tela(),'Criar evento').props.disabled,false,'só a primeira ocorrência: livre');
+ campo('evr').props.onChange({target:{value:'semanal'}});campo('evra').props.onChange({target:{value:'2027-01-07'}});
+ assert.equal(botao(m.tela(),'Criar evento').props.disabled,true);
+ assert.match([].concat(achar(m.tela(),n=>n.props?.className==='msg-erro').props.children).join(''),/a reserva de 17\/12\/2026 bate com outra reserva desta agenda/);
+ campo('evra').props.onChange({target:{value:'2026-12-16'}});
+ assert.equal(botao(m.tela(),'Criar evento').props.disabled,false);
 });

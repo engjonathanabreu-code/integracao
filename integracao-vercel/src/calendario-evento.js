@@ -1,5 +1,6 @@
 // PEND-19: regras do formulário de evento do calendário que dependem do servidor.
 import {validarSobreposicaoEvento} from './diagnostico-validacao.js';
+import {diasDaSerie} from './validadores.js';
 
 // Quem cria o evento sempre participa: erp_collab_private.mutate acrescenta o
 // criador a `participantes` na criação. Se a tela deixasse o criador de fora, o
@@ -52,4 +53,23 @@ export async function conferirReserva(evento,{lerTabela,locais=[],tempoLimite=80
   return problemas.length?{situacao:'ocupada',problemas}:{situacao:'livre',problemas:[]};
  }catch{return {situacao:'a_confirmar',problemas:[]};}
  finally{clearTimeout(espera);}
+}
+
+// Reserva nova que repete: o servidor confere cada ocorrência da série e recusa a
+// criação inteira se uma delas bater em outra reserva ("O ativo já está reservado em
+// uma das datas selecionadas"). A tela confere as ocorrências seguintes à primeira (a
+// primeira já passa por validarRegrasEvento) com os eventos deste aparelho.
+// `evento.inicio`/`fim`: dia e hora locais como o formulário monta ("AAAA-MM-DDTHH:MM:SS").
+const DIA=/^\d{4}-\d{2}-\d{2}/;
+export function conflitosSerie(evento,eventos=[]){
+ const inicio=String(evento?.inicio||''),fim=String(evento?.fim||'');
+ if(!evento?.agendaId||!ativo(evento)||!DIA.test(inicio)||!DIA.test(fim)||(evento.recorrencia||'nenhuma')==='nenhuma')return [];
+ const duracao=Math.round((Date.parse(fim.slice(0,10)+'T00:00:00Z')-Date.parse(inicio.slice(0,10)+'T00:00:00Z'))/864e5);
+ const somarDia=(dia,n)=>{const [a,m,d]=dia.split('-').map(Number),x=new Date(Date.UTC(a,m-1,d+n));return [x.getUTCFullYear(),x.getUTCMonth()+1,x.getUTCDate()].map((v,i)=>String(v).padStart(i?2:4,'0')).join('-');};
+ const lista=[];
+ for(const dia of diasDaSerie(inicio.slice(0,10),evento.recorrencia,String(evento.recorrenciaAte||'').slice(0,10)).slice(1)){
+  const [p]=validarSobreposicaoEvento({...evento,id:evento.id,inicio:dia+inicio.slice(10),fim:somarDia(dia,duracao)+fim.slice(10)},eventos);
+  if(p)lista.push({...p,dia,mensagem:`Repetir até: a reserva de ${dia.split('-').reverse().join('/')} bate com outra reserva desta agenda. Escolha outro horário, outra agenda ou uma data final antes desse dia.`});
+ }
+ return lista;
 }

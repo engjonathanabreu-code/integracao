@@ -47,7 +47,7 @@ import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,atualizarCondicoes,validarCondicoesVenda,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
 import {validarRegistro} from './validadores.js';
-import {participantesComCriador, reservaPrecisaConferir, conferirReserva} from './calendario-evento.js';
+import {participantesComCriador, reservaPrecisaConferir, conferirReserva, conflitosSerie} from './calendario-evento.js';
 import {documentoHtml} from './documento-formato.js';
 import {flexionarGenero} from './genero.js';
 // VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
@@ -5716,6 +5716,8 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   const participantesMudaram = novo || f.participantes.length !== (inicial.participantes || []).length || f.participantes.some((x) => !(inicial.participantes || []).includes(x));
   const regrasEvento = podeEditar && f.fim > f.inicio ? validarRegrasEvento(candidato, { eventos: db.eventos || [], perfisAtivos: participantesMudaram ? (db.usuarios || []).filter((u) => u.ativo && u.erpRef).map((u) => u.id) : undefined }) : [];
   for (const p of regrasEvento) erros.push(p.mensagem.replace(/\.$/, ""));
+  // PEND-19: ocorrência seguinte da série que bate em outra reserva (o servidor recusa a série inteira).
+  if (novo && podeEditar && f.fim > f.inicio) for (const p of conflitosSerie({ ...candidato, recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte }, db.eventos || []).slice(0, 1)) erros.push(p.mensagem.replace(/\.$/, ""));
   const reativacaoSobreposta = !novo && inicial.status === "cancelado" && validarRegrasEvento({ ...inicial, status: "ativo" }, { eventos: db.eventos || [] });
   // Reserva editada ou reativada: confere no servidor antes de gravar; ocupada, a tela avisa e nada entra na fila.
   const comReservaConferida = (evento, gravar) => {

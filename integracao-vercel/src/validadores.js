@@ -91,6 +91,18 @@ function somar(dia,{dias=0,meses=0}){
  const x=new Date(Date.UTC(a,m-1,d+dias));return formatar(x.getUTCFullYear(),x.getUTCMonth()+1,x.getUTCDate());
 }
 const dataBR=dia=>dia.split('-').reverse().join('/');
+// PEND-19: os dias de uma série, como mutate os gera (dia de Brasília; passo n a partir
+// do primeiro dia, até a data final, no máximo LIMITE_OCORRENCIAS_SERIE). Sem repetição
+// ou repetição desconhecida: só o primeiro dia.
+export function diasDaSerie(inicio,recorrencia,ate){
+ const passo=PASSO_RECORRENCIA[recorrencia],dias=[inicio];
+ if(!passo||!/^\d{4}-\d{2}-\d{2}$/.test(String(ate||'')))return dias;
+ for(let n=1;n<LIMITE_OCORRENCIAS_SERIE;n++){
+  const dia=somar(inicio,{dias:(passo.dias||0)*n,meses:(passo.meses||0)*n});
+  if(dia>ate)break;dias.push(dia);
+ }
+ return dias;
+}
 function recorrenciaAceita(depois,antes){
  if(depois?.status==='cancelado'||depois?.recorrencia===undefined||!mudou(depois,antes,'recorrencia')||RECORRENCIAS_EVENTO.includes(depois.recorrencia))return null;
  return problema('recorrencia','erp_eventos_recorrencia_check','Repetir: o servidor não aceita esta repetição (por exemplo, "A cada 15 dias"). Escolha Não repete, Toda semana ou Todo mês.');

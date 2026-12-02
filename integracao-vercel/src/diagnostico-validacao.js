@@ -137,6 +137,8 @@ const P0001=[
  [/^A recorrência deve terminar em até dois anos/,'evento_recorrencia_periodo'],
  [/^Limite de 366 ocorrências por série/,'evento_recorrencia_limite'],
  [/^Recorrência inválida/,'erp_eventos_recorrencia_check'],
+ // PEND-19: a série de reserva com uma ocorrência sobre outra reserva (mutate confere antes de inserir).
+ [/^O ativo já está reservado em uma das datas selecionadas/,'integracao_reserva_sem_sobreposicao'],
 ];
 // 23514 levantada por gatilho, sem nome de CHECK (integracao_projetos_privado.proteger_codigo).
 const SEM_RESTRICAO_23514=[
