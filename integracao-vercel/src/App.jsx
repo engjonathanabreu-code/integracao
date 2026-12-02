@@ -46,6 +46,7 @@ import {dadosContrato,textoPagamentoCondicoes} from './contrato-dados.js';
 import {numeroDinheiro} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,entradaParcelaVazia,calcularEntradaParcelada,descreverEntradaParcelada,atualizarCondicoes,validarCondicoesVenda,ultimaParcela} from './condicoes-venda.js';
 import {validarRegrasEvento} from './diagnostico-validacao.js';
+import {validarRegistro} from './validadores.js';
 import {documentoHtml} from './documento-formato.js';
 import {flexionarGenero} from './genero.js';
 // VIZ-C4: Financeiro, CRM e Agentes IA são baixados só quando abertos (os estilos seguem no pacote principal).
@@ -5689,6 +5690,8 @@ function ModalEvento({ db, usuario, inicial, diaPadrao, horaPadrao, mutar, setTo
   if (f.titulo.trim().length < 3) erros.push("Dê um título ao evento");
   if (f.fim <= f.inicio) erros.push("O fim precisa ser depois do início");
   if (f.recorrencia !== "nenhuma" && !f.recorrenciaAte) erros.push("Informe a data final da recorrência");
+  // PEND-13: limites de repetição que o banco confere na criação (registro de validadores).
+  if (novo) for (const p of validarRegistro("eventos", { inicio: `${f.dia}T${f.inicio}:00`, fim: `${f.dia}T${f.fim}:00`, status: "ativo", recorrencia: f.recorrencia, recorrenciaAte: f.recorrencia === "nenhuma" ? "" : f.recorrenciaAte })) erros.push(p.mensagem.replace(/\.$/, ""));
   const agenda = (db.agendas || []).find((a) => a.id === f.agendaId);
   const conflito = f.agendaId && (db.eventos || []).some((e) => e.id !== inicial?.id && e.agendaId === f.agendaId && e.status !== "cancelado" && soData(e.inicio) === f.dia && hhmm(e.inicio) < f.fim && hhmm(e.fim) > f.inicio);
   // Regras que o banco recusaria (reserva sobreposta 23P01, reserva não pública, participante sem perfil ativo).

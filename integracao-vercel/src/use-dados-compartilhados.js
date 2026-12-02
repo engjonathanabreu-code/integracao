@@ -530,7 +530,10 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const gen=generation.current;gravacoesLocais.current++;
       // "Guardadas neste aparelho" only after the IndexedDB write resolves.
       // PEND-10: the queue splits this recording per record; "Salvo" checks the records of its audit line.
-      let gravacao;try{const edicoes=extrairIntencao(antes,next),arquivos=selecionarArquivosDaEdicao(edicoes,capturarArquivos());registrosConfirmacao.current=registrosDaConfirmacao(edicoes,arquivos);gravacao=diario.current.adicionar(antes,next,arquivos);}catch(e){gravacoesLocais.current--;throw e;}
+      let gravacao;try{const edicoes=extrairIntencao(antes,next),arquivos=selecionarArquivosDaEdicao(edicoes,capturarArquivos());registrosConfirmacao.current=registrosDaConfirmacao(edicoes,arquivos);gravacao=diario.current.adicionar(antes,next,arquivos,{validar:true});}catch(e){gravacoesLocais.current--;
+        // PEND-13: refused by a validator, nothing was stored: the screen goes back to what it was.
+        if(e?.code==='VALIDACAO_LOCAL'&&gen===generation.current){publish(antes);setStatus('Alteração não guardada');setError(e.message);}
+        throw e;}
       ultimaGravacaoLocal.current=Promise.resolve(gravacao).then(()=>true,()=>false);
       Promise.resolve(gravacao).then(()=>{gravacoesLocais.current--;if(gen===generation.current&&!gravacoesLocais.current)setStatus(s=>s==='Guardando alterações neste aparelho…'?'Alterações guardadas neste aparelho; aguardando confirmação.':s);},
           e=>{gravacoesLocais.current--;if(gen===generation.current){setError('Não foi possível guardar a alteração. Baixe uma cópia antes de sair.');setStatus('Alteração ainda não persistida');rejeitarConfirmacoes(e.message,'PERSISTENCIA_LOCAL',e);}});

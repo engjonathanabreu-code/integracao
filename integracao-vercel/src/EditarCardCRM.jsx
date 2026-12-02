@@ -6,6 +6,7 @@ import {CampoBusca} from './BuscaClientes.jsx';
 import {listarCRM} from './crm-api.js';
 import {normalizarCRM} from './crm-regras.js';
 import {valoresCard,prepararEdicaoCard,exigeDocumentoCRM} from './crm-edicao.js';
+import {validarLeadCRM} from './validadores.js';
 
 const valorNucleo=n=>n.externo?.kanbanId||n.id;
 const nomeNucleo=n=>[n.codigo,n.nome!==n.codigo?n.nome:''].filter(Boolean).join(' · ');
@@ -23,6 +24,9 @@ export default function EditarCardCRM({card,nucleos=[],ocupado,erro,salvar,cance
  const enviar=e=>{e.preventDefault();try{
   const escolhido=nucleos.find(n=>valorNucleo(n)===form.nucleo_id||n.id===form.nucleo_id);
   if(cliente&&escolhido?.remessaId&&card.remessa_id&&escolhido.remessaId!==card.remessa_id&&form.nucleo_id!==valoresCard(card).nucleo_id)throw new Error(`O núcleo ${nomeNucleo(escolhido)} pertence a outra remessa. Escolha outro núcleo ou altere a remessa em Abrir cadastro.`);
+  // PEND-13: nome, telefone e município (do lead) como o banco confere em integracao_crm_editar_card.
+  const problemas=validarLeadCRM({nome:form.nome,telefone:form.telefone,municipio:form.municipio_id},{edicao:true,municipioObrigatorio:!cliente});
+  if(problemas.length)throw new Error(problemas.map(p=>p.mensagem).join(' '));
   salvar(prepararEdicaoCard(form,card,pessoa.dados));
  }catch(x){setErroLocal(x.message);}};
  return <form className="crm-form" aria-label={`Editar ${card.nome||card.lead_nome||'contato'}`} onSubmit={enviar}>

@@ -25,6 +25,7 @@ import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js'
 import {composicoesPendentes} from './composicao-intencoes.js';
 import {marcaDoPedido} from './saidas-pendencias.js';
 import {dividirIntencao,idDaParte} from './divisao-intencoes.js';
+import {validarEdicoes,erroValidacaoLocal,resumoValidacao} from './validadores.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 // SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
 const podeEnviarSemResponsaveis=i=>i?.erro?.codigo==='RESPONSAVEL_INDISPONIVEL'&&!i.recibo&&revisaoDeRecusa(i);
@@ -86,6 +87,9 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    !(e.colecao==='notificacoes'&&e.id&&e.antes?.existe===true&&e.antes.valor?.id===e.id&&e.depois?.existe===false));
   const id=opcoes.id||crypto.randomUUID();
   if(!edicoes.length&&!Object.keys(arquivos).length&&!opcoes.legado)return Promise.resolve(null);
+  // PEND-13: a screen recording (`validar`) that the database would refuse is
+  // refused here, pointing at the field, before anything is stored or split.
+  if(opcoes.validar){const problemas=validarEdicoes(edicoes);if(problemas.length)throw erroValidacaoLocal(problemas);}
   // PEND-10: one request per record, except the atomic groups (divisao-intencoes.js).
   // A frozen attempt, a replacement (one for one) and a remote resume never split.
   const partes=opcoes.legado||opcoes.substituirId||opcoes.retomadaRemota||opcoes.edicoes?null:dividirIntencao(edicoes,arquivos);
@@ -93,7 +97,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
    const ids=partes.map(p=>opcoes.id?idDaParte(opcoes.id,p):crypto.randomUUID()),origens=ids.filter((_,k)=>!partes[k].aviso);
    // The notice, and a part that cites a record created by an earlier part
    // (p.depende), wait for those parts and are closed with them (origens).
-   return Promise.all(partes.map((p,k)=>{const de=p.aviso?origens:(p.depende||[]).map(n=>ids[n]);return adicionar(antes,depois,p.arquivos,{...opcoes,id:ids[k],edicoes:p.edicoes,
+   return Promise.all(partes.map((p,k)=>{const de=p.aviso?origens:(p.depende||[]).map(n=>ids[n]);return adicionar(antes,depois,p.arquivos,{...opcoes,validar:false,id:ids[k],edicoes:p.edicoes,
     dependencias:[...(opcoes.dependencias||[]),...de],
     divisao:{gravacao:ids[0],parte:k+1,partes:partes.length,...(de.length?{origens:de}:{})}});})).then(r=>r[0]);
   }
@@ -172,6 +176,9 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  }
  async function prepararItem(item){
   const {remoto,edicoes}=await lerItem(item);
+  // PEND-13: only noted for the diagnostics (rule and field, no values); an
+  // entry already stored on this device is never blocked or changed here.
+  const validacaoLocal=resumoValidacao(validarEdicoes(edicoes));
   const vinculo=item.vinculoCanonicoReavaliado?vinculoConfirmadoParaRetomada(item,edicoes,remoto):null;
   if(item.vinculoCanonicoReavaliado&&!vinculo)
    throw Object.assign(Error('O vínculo da ficha ainda não pôde ser confirmado no servidor.'),{code:'CLIENTE_SEM_VINCULO_CANONICO',status:422});
@@ -192,7 +199,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     return {...pronto,jaPresente:{tipo:'ja_presente_no_servidor',checksum:item.checksum}};
   }
   // Not enumerable: the prepared result is cloned into the journal when fixed.
-  return Object.defineProperty({...pronto,antes:recortarIntencao(remoto.db,edicoes),depois:recortarIntencao(r.dados,edicoes)},'aposDispensar',{value:()=>encerrarArquivos(pronto.sent,remoto)});
+  return Object.defineProperty({...pronto,antes:recortarIntencao(remoto.db,edicoes),depois:recortarIntencao(r.dados,edicoes),...(validacaoLocal.length?{validacaoLocal}:{})},'aposDispensar',{value:()=>encerrarArquivos(pronto.sent,remoto)});
  }
  // The request is already closed durably. Consuming the same version from the
  // auxiliary file queue revalidates it against this read; a failure only
