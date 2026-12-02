@@ -11,6 +11,8 @@ import { permissoes, podeUsarAgentes, SETORES, FUNCOES, setorDoPerfilERP } from 
 import FolhaPonto, { JornadaPonto } from './FolhaPonto.jsx';
 import { Lock, Users, KeyRound, Clock, Sparkles, DatabaseZap, HardDriveDownload, ScrollText, Image as ImageIcon, ListTodo, SlidersHorizontal, History, Undo2, Database, ChevronDown, AlertTriangle, ChevronRight, RefreshCw, UserPlus, Pencil, Download, Upload, Copy, Loader2, Check, Plus, GripVertical, ArrowUp, ArrowDown, Trash2, FileText } from "lucide-react";
 import ControleAcessos from './ControleAcessos.jsx';
+import FichasSemVinculo from './FichasSemVinculo.jsx';
+import { podeReligarFicha } from './religar-ficha.js';
 import { ETAPAS_PROCESSO } from './processo-etapas.js';
 import { acessoCRM } from './crm-regras.js';
 import { totalRecusasUsuario } from './recusas-metas.js';
@@ -21,6 +23,7 @@ import { campoConfrontante, SECAO_CONFRONTANTES } from './confrontantes.js';
 import { normalizar, ETAPAS } from './requisitos-moradores.js';
 import SuporteRemoto, { useAcessoSuporte } from './SuporteRemoto.jsx';
 import { validarPacote, importarIntegrado } from './importar-integrado.js';
+import { validarRegistro, validarEdicaoPerfil } from './validadores.js';
 import { useState, useRef, useEffect } from "react";
 import { CHAVE_MODELO_PRF, MAX_ARQUIVO, cabecalhosIA, TOTAL_NUCLEO, SECOES_BASE, secoesOrdenadas, pad2, clone, uid, fmtCPF, dataBR, dataHoraBR, temValor, baixarCSV, armazenamento, escaparHtml, limparHtml, MODELO_PRF_EXEMPLO, catalogoPRF, documentoWord, codigoNorm, gerarPrefixo, IconeEtapa, Tag, Secao, Modal, ModalConfirmar, ListaHistorico, Migalhas, OrigemTags, Aviso, UFS, ConfigRegras, ConfigChecklist, camposComercial, MODELOS_DOC, qualificacaoAdvogado, corpoDoModelo, estaOnline, Presenca, AMBIENTE, ERP_SUPABASE, SETOR_POR_TIPO_ERP, FUNCAO_POR_TIPO_ERP, ConfigRequisitos, ConfigTimbrado, URL_IA_TESTE, gerenciaMetas } from './App.jsx';
 
@@ -485,7 +488,7 @@ function ConfigCampos({ db, mutar, setToast }) {
 }
 
 /* ---------------- usuários ---------------- */
-function ModalUsuario({ db, inicial, onSalvar, onFechar }) {
+function ModalUsuario({ db, inicial, editor, onSalvar, onFechar }) {
   const [u, setU] = useState(() => (inicial ? clone(inicial) : { id: uid("u"), nome: "", email: "", setor: "comercial", funcao: "Analista", ativo: true, origem: "manual" }));
   const set = (k, v) => setU((x) => ({ ...x, [k]: v }));
   const dupEmail = u.email && (db.usuarios || []).find((x) => x.id !== u.id && normalizar(x.email) === normalizar(u.email));
@@ -493,6 +496,8 @@ function ModalUsuario({ db, inicial, onSalvar, onFechar }) {
   if (u.nome.trim().length < 2) erros.push("Informe o nome");
   if (u.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email)) erros.push("E-mail inválido");
   if (dupEmail) erros.push(`E-mail já usado por ${dupEmail.nome}`);
+  // PEND-20: setor e campos do perfil que o banco recusaria ou a releitura não devolveria.
+  for (const p of [...validarRegistro("usuarios", u, inicial), ...validarEdicaoPerfil(u, inicial, editor)]) erros.push(p.mensagem.replace(/\.$/, ""));
   return (
     <Modal titulo={inicial ? `Editar ${inicial.nome}` : "Novo usuário"} onFechar={onFechar}
       rodape={<><button className="btn" onClick={onFechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} onClick={() => onSalvar({ ...u, nome: u.nome.trim(), email: u.email.trim() })}>Salvar usuário</button></>}>
@@ -615,7 +620,7 @@ function ConfigUsuarios({ db, usuario, mutar, setToast }) {
         {!lista.length && <p className="ajuda">Nenhum usuário neste setor.</p>}
       </div>
       <p className="ajuda">Usuários não são excluídos, só desativados, para o histórico continuar mostrando quem fez cada alteração.</p>
-      {editando && <ModalUsuario db={db} inicial={editando === "novo" ? null : editando} onSalvar={salvar} onFechar={() => setEditando(null)} />}
+      {editando && <ModalUsuario db={db} inicial={editando === "novo" ? null : editando} editor={usuario} onSalvar={salvar} onFechar={() => setEditando(null)} />}
       {sincronizar && <SincronizarUsuariosERP db={db} onImportar={importar} onFechar={() => setSincronizar(false)} />}
       {senhaDe && <ModalSenha usuarioAlvo={senhaDe} onFechar={() => setSenhaDe(null)} onSalvar={() => {
         mutar((d) => { const q = d.usuarios.find((x) => x.id === senhaDe.id); q.senhaAlteradaEm = new Date().toISOString(); q.senhaAlteradaPor = usuario.nome; return d; }, "Senha alterada", { detalhe: `${senhaDe.nome}, por ${usuario.nome}` });
@@ -952,6 +957,7 @@ function PaginaConfig({ db, usuario, aba, sub, ir, mutar, restaurar, setToast, t
     perm.importar && ["importar", "Importar do ERP", DatabaseZap],
     perm.importar && ["previa", "Prévia com dados do ERP", Sparkles],
     perm.diretor && ["integrado", "Importar do Integrado", HardDriveDownload],
+    podeReligarFicha(usuario) && ["semVinculo", "Fichas sem vínculo", AlertTriangle],
     (perm.config || perm.cadastro) && ["modelos", "Modelos e representantes", ScrollText],
     (perm.config || perm.cadastro) && ["timbrado", "Papel timbrado", ImageIcon],
     ["temas", "Temas", Sparkles],
@@ -980,6 +986,7 @@ function PaginaConfig({ db, usuario, aba, sub, ir, mutar, restaurar, setToast, t
         {atual === "requisitos" && <ConfigRequisitos db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
         {atual === "temas" && <ConfigTemas db={db} usuario={usuario} mutar={mutar} setToast={setToast} />}
         {atual === "previa" && <ConfigPreviaERP db={db} usuario={usuario} mutar={mutar} setToast={setToast} trocarUsuario={trocarUsuario} />}
+        {atual === "semVinculo" && podeReligarFicha(usuario) && <FichasSemVinculo db={db} usuario={usuario} setToast={setToast} />}
         {atual === "integrado" && <ConfigImportarIntegrado db={db} usuario={usuario} setToast={setToast} recarregar={recarregar} />}
         {atual === "importar" && <PaginaImportar key={db.municipios.length + db.nucleos.length} db={db} ir={ir} mutar={mutar} setToast={setToast} embutido />}
         {atual === "campos" && (perm.config

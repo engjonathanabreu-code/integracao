@@ -1,4 +1,5 @@
 import {podeRetomarVinculo,podeRetomarVinculoFixado} from './retomada-vinculo-ficha.js';
+import {podeRearmarVinculo} from './vinculo-ficha.js';
 import {conflitoReconciliavelPreferencias,escopoPreferencias} from './reconciliacao-preferencias.js';
 import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
 import {motivoEspera,reciboLiberaSeguintes,liberacaoDependentes} from './estado-sincronizacao.js';
@@ -458,7 +459,9 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    soltar(atual);return;}
   // A verdict about the request itself ends any run of version failures.
   if(categoria!=='transitoria'){delete atual.versaoCodigo;delete atual.versaoDesde;delete atual.falhasVersao;}
-  const rejeicaoConfirmada=['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
+  // PEND-15: "pedido já utilizado" proves a write under this request id, not a
+  // refusal: the result stays unknown and is never resent automatically.
+  const rejeicaoConfirmada=categoria!=='pedido_utilizado'&&['preparacao','envio'].includes(fase)&&([400,403,404,409,422].includes(status)||codigo==='PT409');
   // Only statuses received from the server prove rejection. A lost response does not.
   if(atual.recibo)atual.estado='confirmado_aguardando_leitura';
   else if(rejeicaoConfirmada&&categoria==='conflito')atual.estado='bloqueado_conflito';
@@ -490,7 +493,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   // unknown and is resolved through the request lookup before any resend.
   // Other non-review categories (read-back, storage, unproven conflict) keep
   // the previous bounded automatic attempts.
-  if(['permissao','validacao','registro_indisponivel'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
+  if(['permissao','validacao','registro_indisponivel','pedido_utilizado'].includes(categoria)||categoria!=='transitoria'&&(atual.tentativas>=5||atual.falhas>=5))atual.proximaTentativa=Number.MAX_SAFE_INTEGER;
   // PEND-04: a divergent read-back of a write that has a receipt is never
   // parked: long wait (up to 30 min, then every 6 h), only the read is repeated.
   // The wait grows with the divergent comparisons of this receipt only
@@ -527,6 +530,21 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    // The normal lease/receipt/dependency checks still govern this next pass.
    const [item]=candidatos;item.proximaTentativa=0;item.atualizadoEm=tempo;
    await requisicao(s.intencoes.put(item));return true;
+  });
+ }
+ // PEND-16: one more preparation of edits refused for lack of the canonical link
+ // (SVINC, nothing sent) once the link is confirmed on the server. Counters, ids,
+ // original and error stay; the durable marker makes it a single rearm.
+ async function rearmarVinculo(conta,fichas){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const items=await requisicao(s.intencoes.index('conta').getAll(conta)),tempo=agora();
+   let total=0;
+   for(const item of items.filter(i=>podeRearmarVinculo(i,fichas,tempo))){
+    item.estado='pendente_local';item.proximaTentativa=tempo;item.vinculoReligadoRearmado=true;item.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(item));total++;
+   }
+   return total;
   });
  }
  // One extra automatic attempt only after a real reconnection; preserve counters,
@@ -841,7 +859,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

@@ -8,7 +8,10 @@ await p.getByRole('button',{name:'Funil comercial',exact:true}).click();await p.
 const lead=p.locator('article.crm-cliente-card',{hasText:'Lead de demonstração'}).first();await lead.getByRole('button',{name:'Editar',exact:true}).click();
 const f=p.getByRole('form',{name:'Editar Lead de demonstração'});await f.getByText('Até a etapa Contrato apenas o nome é obrigatório').waitFor();
 await f.getByLabel('Nome',{exact:true}).fill('Lead editado');await f.getByLabel('CPF (opcional para menor ou antes do Contrato)').fill('529.982.247-24');await f.getByLabel('Cidade').selectOption({index:1});await f.getByRole('button',{name:'Salvar alterações'}).click();await f.getByText('CPF inválido, confira os dígitos').waitFor();
-await f.getByLabel('CPF (opcional para menor ou antes do Contrato)').fill('52998224725');await f.screenshot({path:'/tmp/crm-editar-card.png'});await f.getByRole('button',{name:'Salvar alterações'}).click();
+await f.getByLabel('CPF (opcional para menor ou antes do Contrato)').fill('52998224725');
+// PEND-13: telefone com 9 dígitos passa no formato do campo, mas o banco recusa; a tela avisa antes de enviar.
+const telefoneOriginal=await f.getByLabel('Telefone').inputValue();await f.getByLabel('Telefone').fill('9999-99999');await f.getByRole('button',{name:'Salvar alterações'}).click();await f.getByText('Telefone: informe o DDD e o número').waitFor();await f.getByLabel('Telefone').fill(telefoneOriginal);
+await f.screenshot({path:'/tmp/crm-editar-card.png'});await f.getByRole('button',{name:'Salvar alterações'}).click();
 await p.getByText('Dados de Lead editado atualizados.').waitFor();const editado=p.locator('article.crm-cliente-card',{hasText:'Lead editado'}).first();await editado.getByText('529.982.247-25').waitFor();
 // Cliente já cadastrado: o município acompanha a remessa e não é editado aqui.
 await p.locator('article.crm-cliente-card',{hasText:'Morador Teste'}).first().getByRole('button',{name:'Editar',exact:true}).click();const g=p.getByRole('form',{name:'Editar Morador Teste'});assert.equal(await g.getByLabel('Cidade').isDisabled(),true);await g.getByLabel('Telefone').fill('');await g.getByRole('button',{name:'Salvar alterações'}).click();await p.getByText('Dados de Morador Teste atualizados.').waitFor();
