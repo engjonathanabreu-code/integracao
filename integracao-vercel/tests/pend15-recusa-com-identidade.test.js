@@ -1,5 +1,5 @@
 // PEND-15 (aplicativo): a recusa é identificada pela chave estável do DETAIL quando
-// ela vem (SQL 20261202030000_recusa_com_identidade.sql aplicado) e pelo texto antigo
+// ela vem (SQL 20261202193249_recusa_com_identidade.sql aplicado) e pelo texto antigo
 // enquanto o SQL não estiver aplicado. "Pedido já utilizado" é resultado
 // desconhecido, nunca recusa. Somente dados fictícios; nenhuma rede ou armazenamento real.
 import test from 'node:test';

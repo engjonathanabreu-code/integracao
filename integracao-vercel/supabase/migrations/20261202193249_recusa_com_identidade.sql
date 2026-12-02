@@ -1,3 +1,4 @@
+-- APLICADA em 02/12/2026 no Supabase de produção (versão 20261202193249), com autorização do dono.
 -- PEND-15 (Fase 2 das pendências de sincronização, 02/12/2026): recusa com identidade.
 --
 -- PREPARADO, NÃO APLICADO. Nada em supabase/migrations/. Reversão:

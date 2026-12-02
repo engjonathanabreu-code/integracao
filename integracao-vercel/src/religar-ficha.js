@@ -1,7 +1,7 @@
 // PEND-16 (decisão D10): ação da Diretoria que religa uma ficha sem vínculo ao cliente do
 // Financeiro, com motivo obrigatório e registro no histórico. No banco a gravação é
 // atômica (integracao_religar_ficha e integracao_fichas_sem_vinculo, em
-// supabase/operacoes/pendencias-20261130/20261202040000_religar_ficha_financeiro.sql);
+// supabase/migrations/20261202193414_religar_ficha_financeiro.sql);
 // aqui ficam as regras da tela e a chamada.
 import {podeArquivar} from './arquivamento.js';
 import {requisicao} from './dados-compartilhados.js';

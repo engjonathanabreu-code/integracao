@@ -65,7 +65,7 @@ function documentoCliente(depois,antes){
 // de venda de um deles é recusado (23514) por um documento que ninguém tocou. Exceção
 // única à regra "valor antigo não impede outra alteração": aqui o banco impede.
 // Desde 02/12/2026 é false: o SQL que só confere o documento quando ele muda
-// (supabase/migrations/20261202050000_cpf_cnpj_confere_so_quando_muda.sql) foi aplicado,
+// (supabase/migrations/20261202193505_cpf_cnpj_confere_so_quando_muda.sql) foi aplicado,
 // e o documento antigo só gera o aviso da ficha. Se ele for revertido sem o Financeiro ter
 // corrigido os documentos, volte para true.
 export let BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO=false;

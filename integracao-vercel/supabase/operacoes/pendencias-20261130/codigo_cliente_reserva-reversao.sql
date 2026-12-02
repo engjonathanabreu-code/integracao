@@ -1,4 +1,4 @@
--- Reversão de 20261202060000_codigo_cliente_reserva.sql (PEND-18).
+-- Reversão de 20261202193443_codigo_cliente_reserva.sql (PEND-18).
 --
 -- Remove a função pública, a função privada e as duas tabelas de reserva. Nenhum
 -- cliente muda: os códigos já gravados continuam como estão. As reservas ainda não

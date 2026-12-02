@@ -1,3 +1,4 @@
+-- APLICADA em 02/12/2026 no Supabase de produção (versão 20261202193505), com autorização do dono.
 -- PEND-17 (Fase 2 das pendências de sincronização, 02/12/2026): CPF/CNPJ conferido só
 -- quando o documento muda.
 --

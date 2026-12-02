@@ -1,5 +1,5 @@
 // PEND-16 (banco): religar ficha e cliente do Financeiro, só Diretoria, com motivo e auditoria
-// (supabase/operacoes/pendencias-20261130/20261202040000_religar_ficha_financeiro.sql, preparado).
+// (supabase/migrations/20261202193414_religar_ficha_financeiro.sql, aplicado em 02/12/2026).
 // As tabelas repetem as colunas vigentes em 02/12/2026 (information_schema); a função
 // erp_collab_private.integracao_diretoria repete pg_get_functiondef de produção. Dados fictícios.
 import assert from 'node:assert/strict';
@@ -7,7 +7,8 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 
-const ler=p=>readFile(new URL('../supabase/operacoes/pendencias-20261130/'+p,import.meta.url),'utf8');
+// O SQL aplicado fica em supabase/migrations; a reversão continua em operacoes.
+const ler=p=>readFile(new URL((/^\d{14}_/.test(p)?'../supabase/migrations/':'../supabase/operacoes/pendencias-20261130/')+p,import.meta.url),'utf8');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const DIRETOR=id(901),COMERCIAL=id(902),INATIVO=id(903);
 const M1=id(1),R1=id(11),NUCLEO=id(31);
@@ -46,7 +47,7 @@ async function preparar(){
    ('processos','f_dup2','{}','${COMERCIAL}','fin_receb_clientes','${D}'),
    ('processos','${E}','{}','${COMERCIAL}',null,null);
  `);
- const sql=await ler('20261202040000_religar_ficha_financeiro.sql');
+ const sql=await ler('20261202193414_religar_ficha_financeiro.sql');
  await pg.exec(sql);await pg.exec(sql); // idempotente
  return pg;
 }

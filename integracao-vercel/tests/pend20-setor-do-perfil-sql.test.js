@@ -1,5 +1,5 @@
 // PEND-20 (banco): setor do usuário (decisão D5). SQL preparado, não aplicado:
-// supabase/operacoes/pendencias-20261130/20261202080000_setor_do_perfil.sql e a reversão.
+// supabase/migrations/20261202193520_setor_do_perfil.sql e a reversão.
 // As definições de partida (políticas de profiles e de integracao_notificacoes,
 // is_admin, is_erp_admin, integracao_mailing_privado.setor e
 // integracao_notificacao_visivel) são as vigentes em produção em 02/12/2026, lidas com
@@ -10,7 +10,8 @@ import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL} from '../src/permissoes.js';
 
-const ler=p=>readFile(new URL('../supabase/operacoes/pendencias-20261130/'+p,import.meta.url),'utf8');
+// O SQL aplicado fica em supabase/migrations; a reversão continua em operacoes.
+const ler=p=>readFile(new URL((/^\d{14}_/.test(p)?'../supabase/migrations/':'../supabase/operacoes/pendencias-20261130/')+p,import.meta.url),'utf8');
 const U=n=>'20000000-0000-4000-8000-'+String(n).padStart(12,'0');
 // Perfis fictícios: tipo e setor gravado no perfil.
 const PERFIS=[[1,'Administrador','Administrador'],[2,'Diretor de Projetos','Projetos'],[3,'Diretor Técnico',null],[4,'Comercial','Comercial'],
@@ -130,7 +131,7 @@ test('premissa conferida no banco: só o Administrador grava profiles.setor; nen
 
 test('o SQL aplica a mesma regra de setor do aplicativo no Mailing e nos avisos; reaplicar não muda nada; a reversão volta ao tipo',async()=>{
  const {db,ator,avisos,marcar,setorMailing,exprLer}=await banco();
- const sql=await ler('20261202080000_setor_do_perfil.sql'),reversao=await ler('setor_do_perfil-reversao.sql');
+ const sql=await ler('20261202193520_setor_do_perfil.sql'),reversao=await ler('setor_do_perfil-reversao.sql');
  // A política de partida desta reprodução é a mesma de produção (md5 da expressão).
  assert.equal((await exprLer()).m,'68e1447c8cb709375779d6d89deacd3d');
  // Antes: só o tipo. Topografia com setor Projetos vê avisos de topografia; Financeiro vê os de consulta.
@@ -182,7 +183,7 @@ test('o SQL aplica a mesma regra de setor do aplicativo no Mailing e nos avisos;
 
 test('a guarda não aplica nada se uma das definições mudou depois de 02/12/2026',async()=>{
  const {db,ator,setorMailing}=await banco();
- const sql=await ler('20261202080000_setor_do_perfil.sql');
+ const sql=await ler('20261202193520_setor_do_perfil.sql');
  await ator(0);
  await db.exec(`create or replace function public.integracao_notificacao_visivel(dados jsonb, dono uuid) returns boolean language sql stable set search_path to '' as $$select false$$`);
  await assert.rejects(db.exec(sql),/PEND-20: public.integracao_notificacao_visivel\(jsonb,uuid\) mudou/);

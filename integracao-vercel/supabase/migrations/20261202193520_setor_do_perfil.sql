@@ -1,3 +1,4 @@
+-- APLICADA em 02/12/2026 no Supabase de produção (versão 20261202193520), com autorização do dono.
 -- PEND-20 (Fase 2 das pendências de sincronização, 02/12/2026): setor do usuário.
 -- Decisão D5 do dono: o setor é editado no Integração e profiles.setor passa a ficar
 -- igual ao que o Integração grava.
@@ -53,7 +54,7 @@
 -- usuários de contrato (integracao_atribuicoes_privado.proteger_mutacao continua pelo
 -- tipo); dono, ACL, volatilidade e search_path das funções redefinidas; as políticas
 -- "criar" e "marcar". Não redefine nenhuma das 12 funções do PEND-15
--- (20261202030000_recusa_com_identidade.sql): os dois podem ser aplicados em qualquer
+-- (20261202193249_recusa_com_identidade.sql): os dois podem ser aplicados em qualquer
 -- ordem.
 --
 -- RISCO: baixo. Não endurece regra nenhuma e não depende de versão dos aparelhos. Só

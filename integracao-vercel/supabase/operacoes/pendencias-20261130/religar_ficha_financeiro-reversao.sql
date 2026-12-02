@@ -1,4 +1,4 @@
--- Reversão de supabase/operacoes/pendencias-20261130/20261202040000_religar_ficha_financeiro.sql (PEND-16).
+-- Reversão de supabase/migrations/20261202193414_religar_ficha_financeiro.sql (PEND-16).
 --
 -- Remove as duas funções da Diretoria. Não desfaz religações já feitas: cada uma está em
 -- integracao_auditoria (acao 'Ficha religada ao Financeiro', com a referência anterior em

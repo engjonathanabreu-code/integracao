@@ -8,7 +8,7 @@
 // Agora:
 // - com internet, o Novo cliente reserva o número antes de gravar
 //   (public.integracao_cliente_reservar_numero, SQL preparado em
-//   supabase/operacoes/pendencias-20261130/20261202060000_codigo_cliente_reserva.sql);
+//   supabase/migrations/20261202193443_codigo_cliente_reserva.sql);
 // - sem internet (ou sem resposta em 8 s, ou sem a função no banco), segue o número
 //   calculado no aparelho, como antes. Se o servidor recusar esse cadastro por código
 //   repetido, o aplicativo renumera sozinho, uma vez: reserva um número e grava a troca

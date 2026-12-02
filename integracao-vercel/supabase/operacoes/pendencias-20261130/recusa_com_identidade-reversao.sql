@@ -1,4 +1,4 @@
--- Reversão de supabase/operacoes/pendencias-20261130/20261202030000_recusa_com_identidade.sql (PEND-15).
+-- Reversão de supabase/migrations/20261202193249_recusa_com_identidade.sql (PEND-15).
 --
 -- Devolve as 12 funções às definições vigentes em produção em 02/12/2026 (lidas com
 -- pg_get_functiondef no projeto ycdsyilyvaxslkwbkxyo). Nenhum dado muda. Idempotente.
