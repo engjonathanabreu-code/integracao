@@ -378,9 +378,19 @@ export function projetar(base, local) {
   merge('remessas',(base.fin_receb_remessas||[]).map(r=>bind('remessas',r,{id:r.id,municipioId:r.municipio_id,numero:Number(text(r.codigo).match(/\d+$/)?.[0])||1,titulo:r.nome||r.codigo,criada:text(r.created_at).slice(0,10),origem:['ERP'],externo:{financeiro:r.id}}, {titulo:'nome',municipioId:'municipio_id'},'fin_receb_remessas')));
   const pessoa=()=>({nome:'',statusCRM:'',statusFinanceiro:'',sexo:'',nacionalidade:'Brasileira',rg:'',rgOrgao:'',cpf:'',nascimento:'',mae:'',pai:'',estadoCivil:'',regimeBens:'',dataUniao:'',profissao:'',renda:'',telefone:'',email:''});
   const residentsByReference=new Map(base.integracao_complementos.filter(e=>e.colecao==='processos'&&e.referencia_id).map(e=>[e.referencia_id,e.registro_id]));
+  const residentRows=new Map(base.integracao_complementos.filter(e=>e.colecao==='processos').map(e=>[e.registro_id,e]));
   merge('processos',(base.fin_receb_clientes||[]).map(r=>{
-    const found=(db.processos||[]).find(p=>p.id===r.id || p.financeiroRef===r.id);
-    const old=found?._resumo?{id:found.id}:found||{id:residentsByReference.get(r.id)||r.id};
+    let found=(db.processos||[]).find(p=>p.id===r.id || p.financeiroRef===r.id);
+    // PEND-16: a referência gravada no servidor vale mais que a ligação da base local
+    // anterior. Depois de uma religação, não fica com o cliente a ficha cuja linha aponta
+    // para outro cliente, nem, quando outra ficha aponta para ele, a ficha automática
+    // (id = cliente, sem linha própria) ou a ficha com linha sem referência.
+    const ref=residentsByReference.get(r.id);
+    if(found&&found.id!==ref){
+      const linha=residentRows.get(found.id);
+      if(linha?linha.referencia_id!==r.id&&(ref||linha.referencia_id):ref&&found.id===r.id)found=ref?(db.processos||[]).find(p=>p.id===ref)||null:null;
+    }
+    const old=found?._resumo?{id:found.id}:found||{id:ref||r.id};
     return bind('processos',r,{id:old?.id||r.id,financeiroRef:r.id,municipioId:r.municipio_id,remessaId:r.remessa_id,codigo:r.codigo,nucleoId:old?.nucleoId||'',etapa:old?.etapa||0,situacao:r.ativo?'Ativo':'Inativo',motivoSituacao:old?.motivoSituacao||'',requerente:{...pessoa(),...old?.requerente,nome:r.nome,cpf:r.cpf_cnpj||''},conjuge:old?.conjuge||pessoa(),endereco:old?.endereco||{logradouro:'',numero:'',complemento:'',bairro:'',municipio:'',uf:'',cep:''},imovel:old?.imovel||{area:'',comprovantePosse:''},social:old?.social||{ocupantes:'',rendaFamiliar:'',possuiImovel:'',modalidade:''},extras:old?.extras||{},docs:old?.docs||[],checks:old?.checks||{},campos:old?.campos||{},campo:old?.campo||{respostas:{},fotos:[],data:'',por:'',geo:null},numeroCliente:numeroDoCodigoMorador(r.codigo),unidades:old?.unidades||[{id:`unidade_${r.id}`,area:'',memorial:'',loteQuadra:''}]}, {codigo:'codigo',municipioId:'municipio_id',remessaId:'remessa_id','requerente.nome':'nome','requerente.cpf':'cpf_cnpj',situacao:{column:'ativo',encode:v=>v==='Ativo'}},'fin_receb_clientes');
   }));
   // Municípios sintéticos (criados só a partir do nome no kanban, id "municipio_...") são substituídos pelo registro real

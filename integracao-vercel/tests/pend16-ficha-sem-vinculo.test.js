@@ -113,3 +113,38 @@ test('diário: a edição da ficha sem vínculo não entra na fila; o que já es
   assert.equal(itens.length,2);
  }finally{d.fechar();}
 });
+
+test('religação vista por aparelho já aberto (semente = base anterior): aviso some, rearme acontece, sem ficha duplicada',async()=>{
+ const {fichasReligadas}=await import('../src/vinculo-ficha.js');
+ const D=id(40),A=id(101),B=id(102);
+ const clienteD={id:D,municipio_id:id(2),remessa_id:id(3),codigo:'TST01_002',nome:'Cliente fictício D',cpf_cnpj:'',ativo:true};
+ const preso=f=>({estado:'bloqueado_validacao',erro:{codigo:'CLIENTE_SEM_VINCULO_CANONICO'},original:{modulo:'processos',preparar:true,intencao:{edicoes:[{colecao:'processos',id:f}]}}});
+ const releituras=(base,semente)=>{let s=projetar(base,semente);for(let k=0;k<3;k++)s=projetar(base,s.db);return s;};
+ // 1) Ficha sem referência religada a um cliente que tinha a ficha automática.
+ {
+  const b0=fixture();b0.fin_receb_clientes.push(clienteD);b0.integracao_moradores=[linha(A,null,null)];
+  const s0=projetar(b0,blank());
+  assert.equal(situacaoVinculoFicha(s0,A),'sem_referencia');
+  const b1=structuredClone(b0);Object.assign(b1.integracao_moradores[0],{referencia_tabela:'fin_receb_clientes',referencia_id:D});
+  for(const s of [projetar(b1,s0.db),releituras(b1,s0.db)]){
+   assert.equal(situacaoVinculoFicha(s,A),'confirmado');
+   assert.equal(fichaSemVinculo(s,A),false);
+   assert.deepEqual(fichasReligadas([preso(A)],s,0),[A]);
+   assert.deepEqual(s.db.processos.filter(p=>p.id===D||p.financeiroRef===D).map(p=>p.id),[A],'só a ficha religada, sem a automática');
+   assert.equal(preparacaoRecusa(s,A),false);
+  }
+ }
+ // 2) Duas fichas para o mesmo cliente C; a que estava ligada (B) é religada a D.
+ {
+  const b0=fixture();b0.fin_receb_clientes.push(clienteD);b0.integracao_moradores=[linha(A,'fin_receb_clientes',CLIENTE),linha(B,'fin_receb_clientes',CLIENTE)];
+  const s0=projetar(b0,blank());
+  const ligada=s0.bindings.find(b=>b.collection==='processos'&&b.row.id===CLIENTE).id,solta=ligada===A?B:A;
+  assert.equal(situacaoVinculoFicha(s0,solta),'referencia_duplicada');
+  const b1=structuredClone(b0);b1.integracao_moradores.find(m=>m.registro_id===ligada).referencia_id=D;
+  for(const s of [projetar(b1,s0.db),releituras(b1,s0.db)]){
+   assert.equal(situacaoVinculoFicha(s,A),'confirmado');assert.equal(situacaoVinculoFicha(s,B),'confirmado');
+   assert.deepEqual(fichasReligadas([preso(ligada)],s,0),[ligada]);
+   assert.deepEqual(s.db.processos.filter(p=>[A,B,D].includes(p.id)).map(p=>p.id).sort(),[A,B].sort(),'sem ficha automática de D');
+  }
+ }
+});
