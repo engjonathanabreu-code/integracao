@@ -145,3 +145,26 @@ test('mover de município (RPC fora da fila): documento antigo fora da regra rec
   assert.equal(mensagemFalhaMunicipio(new Error('Outra falha'),p),'Outra falha');
  }finally{await db.close();}
 });
+
+test('pendência recusada que mudou a linha: voltar o campo ao valor do servidor passa; mudar outro campo continua recusado',async()=>{
+ const {comporEdicoes}=await import('../src/composicao-intencoes.js');
+ const servidor=ficha({nome:'Nome Antigo'});
+ const recusada=com(servidor,'requerente.nome','Nome Novo');// o que a tela mostra (pendência bloqueada aplicada)
+ const contexto={registroServidor:(colecao,id)=>colecao==='processos'&&id===servidor.id?servidor:null};
+ const desfazer=structuredClone(servidor);
+ assert.deepEqual(validarRegistro('processos',desfazer,recusada,contexto),[]);
+ // A composição com a recusa não deixa nada a gravar.
+ const e=(a,d)=>({colecao:'processos',id:servidor.id,antes:{existe:true,valor:a},depois:{existe:true,valor:d}});
+ assert.deepEqual(comporEdicoes([[e(servidor,recusada)],[e(recusada,desfazer)]]),[]);
+ // Mudar outro campo da linha, diferente do servidor: recusado.
+ assert.deepEqual(validarRegistro('processos',com(recusada,'situacao','Inativo'),recusada,contexto).map(p=>p.regra),['fin_receb_clientes_cpf_cnpj_tamanho_check']);
+ // Sem o registro do servidor (cliente novo ainda não lido, preparação), vale o antes local.
+ assert.equal(validarRegistro('processos',desfazer,recusada,{registroServidor:()=>null}).length,1);
+ assert.equal(validarRegistro('processos',desfazer,recusada).length,1);
+});
+
+test('a tela passa à validação o registro lido do servidor',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const fonte=await readFile(new URL('../src/use-dados-compartilhados.js',import.meta.url),'utf8');
+ assert.match(fonte,/contexto:\{fichaSemVinculo:[^}]*\),registroServidor:\(colecao,id\)=>\(server\.current\?\.db\?\.\[colecao\]\|\|\[\]\)\.find\(r=>r\?\.id===id\)\|\|null\}/);
+});

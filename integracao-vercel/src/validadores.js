@@ -76,7 +76,10 @@ export function avisoDocumentoGravado(registro,{bancoConfereSempre=BANCO_CONFERE
   +(bancoConfereSempre?'Até ele ser corrigido, não dá para salvar mudanças de nome, código, remessa, situação ou condições de venda deste cliente. ':'')
   +`Corrija o ${nome} na aba Cadastro ou, se não tiver o documento certo, peça ao Financeiro.`};
 }
-function documentoGravadoForaDoTamanho(depois,antes){
+// contexto.registroServidor(colecao,id): o registro como foi lido do servidor. O antes
+// local já traz as pendências não terminais (inclusive as recusadas): voltar um campo ao
+// valor do servidor não deixa nada a gravar na linha (composição da Fase 1) e passa.
+function documentoGravadoForaDoTamanho(depois,antes,contexto){
  if(!BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO||antes==null)return null;
  const gravado=documentoDe(antes);
  if(!documentoForaDoTamanho(gravado))return null;
@@ -85,7 +88,8 @@ function documentoGravadoForaDoTamanho(depois,antes){
  const novo=documentoDe(depois),fica=mudou(depois,antes,'requerente.tipoPessoa')&&!texto(novo)?gravado:novo;
  // Corrigido, apagado ou trocado nesta gravação: o novo valor é conferido por documentoCliente.
  if(texto(fica)!==texto(gravado))return null;
- if(!CAMPOS_LINHA_CLIENTE.some(c=>mudou(depois,antes,c)))return null;
+ const servidor=typeof contexto?.registroServidor==='function'?contexto.registroServidor('processos',depois?.id):null;
+ if(!CAMPOS_LINHA_CLIENTE.some(c=>mudou(depois,antes,c)&&(servidor==null||mudou(depois,servidor,c))))return null;
  return problemaDocumentoGravado(antes);
 }
 function problemaDocumentoGravado(gravado){

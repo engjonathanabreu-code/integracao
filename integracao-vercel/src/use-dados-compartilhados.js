@@ -531,7 +531,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const gen=generation.current;gravacoesLocais.current++;
       // "Guardadas neste aparelho" only after the IndexedDB write resolves.
       // PEND-10: the queue splits this recording per record; "Salvo" checks the records of its audit line.
-      let gravacao;try{const edicoes=extrairIntencao(antes,next),arquivos=selecionarArquivosDaEdicao(edicoes,capturarArquivos());registrosConfirmacao.current=registrosDaConfirmacao(edicoes,arquivos);gravacao=diario.current.adicionar(antes,next,arquivos,{validar:true,contexto:{fichaSemVinculo:f=>fichaSemVinculo(server.current,f)}});}catch(e){gravacoesLocais.current--;
+      let gravacao;try{const edicoes=extrairIntencao(antes,next),arquivos=selecionarArquivosDaEdicao(edicoes,capturarArquivos());registrosConfirmacao.current=registrosDaConfirmacao(edicoes,arquivos);gravacao=diario.current.adicionar(antes,next,arquivos,{validar:true,contexto:{fichaSemVinculo:f=>fichaSemVinculo(server.current,f),registroServidor:(colecao,id)=>(server.current?.db?.[colecao]||[]).find(r=>r?.id===id)||null}});}catch(e){gravacoesLocais.current--;
         // PEND-13: refused by a validator, nothing was stored: the screen goes back to what it was.
         if(e?.code==='VALIDACAO_LOCAL'&&gen===generation.current){publish(antes);setStatus('Alteração não guardada');setError(e.message);}
         throw e;}
