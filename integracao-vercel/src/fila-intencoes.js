@@ -1,4 +1,5 @@
 import {podeRetomarVinculo,podeRetomarVinculoFixado} from './retomada-vinculo-ficha.js';
+import {podeRearmarVinculo} from './vinculo-ficha.js';
 import {conflitoReconciliavelPreferencias,escopoPreferencias} from './reconciliacao-preferencias.js';
 import {elegivelRetomadaCrm} from './retomada-remota-validacao.js';
 import {motivoEspera,reciboLiberaSeguintes,liberacaoDependentes} from './estado-sincronizacao.js';
@@ -531,6 +532,21 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await requisicao(s.intencoes.put(item));return true;
   });
  }
+ // PEND-16: one more preparation of edits refused for lack of the canonical link
+ // (SVINC, nothing sent) once the link is confirmed on the server. Counters, ids,
+ // original and error stay; the durable marker makes it a single rearm.
+ async function rearmarVinculo(conta,fichas){
+  contaValida(conta);
+  return transacao('readwrite',async s=>{
+   const items=await requisicao(s.intencoes.index('conta').getAll(conta)),tempo=agora();
+   let total=0;
+   for(const item of items.filter(i=>podeRearmarVinculo(i,fichas,tempo))){
+    item.estado='pendente_local';item.proximaTentativa=tempo;item.vinculoReligadoRearmado=true;item.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(item));total++;
+   }
+   return total;
+  });
+ }
  // One extra automatic attempt only after a real reconnection; preserve counters,
  // immutable IDs and the normal dependency, session and compare-and-set guards.
  async function reabrirPreparacoesAoReconectar(conta){
@@ -843,7 +859,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

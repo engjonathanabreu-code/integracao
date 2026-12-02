@@ -1385,8 +1385,9 @@ test('(r) PEND-13 e 15: a recusa do servidor (texto de hoje, chave do DETAIL dep
  const [crm]=validarRegistro('processos',{id:'c1',requerente:{statusCRM:'Novo'}},{id:'c1',requerente:{statusCRM:''}});
  assert.equal(regraDaFalha(erroCom('x',{code:'23514',constraint:'integracao_crm_cards_status_check'})).regra,crm.regra);
  // Toda regra do validador que vai pela fila tem nome conhecido pelo diagnóstico da recusa; as do lead do CRM
- // vão pela função própria do CRM, fora da fila.
- assert.deepEqual([...REGRAS_VALIDADORES].filter(r=>!Object.hasOwn(REGRAS_VALIDACAO,r)),['crm_lead_nome','crm_lead_telefone','crm_lead_municipio']);
+ // vão pela função própria do CRM, fora da fila, e a da ficha sem vínculo (PEND-16) é local: a recusa dela
+ // nunca vem do banco, vem da preparação (SVINC).
+ assert.deepEqual([...REGRAS_VALIDADORES].filter(r=>!Object.hasOwn(REGRAS_VALIDACAO,r)),['crm_lead_nome','crm_lead_telefone','crm_lead_municipio','ficha_sem_vinculo']);
  // Texto parecido com outro código não vira regra (só a 23514 sem CHECK e a P0001 de mutate).
  assert.equal(regraDaFalha(erroCom('Use até 64 letras, números, hífens ou sublinhados no código',{code:'P0001'})),null);
 });

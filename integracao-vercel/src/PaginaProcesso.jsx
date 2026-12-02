@@ -26,6 +26,7 @@ import { confirmacaoDocumentoRepetido } from './documento-repetido.js';
 import { useAtualizacoesAdiadas, adiadaParaFicha, conferirFichaNoServidor } from './atualizacoes-adiadas.js';
 import { moverClienteDeMunicipio, AREAS_REVISAO_MUNICIPIO, marcarRevisaoMunicipio, podeMoverMunicipio } from './mover-municipio.js';
 import { AvisoRevisaoMunicipio, ModalMoverMunicipio } from './MoverMunicipio.jsx';
+import { avisoFichaSemVinculo, MENSAGEM_FICHA_SEM_VINCULO } from './vinculo-ficha.js';
 import { useState, useRef, useEffect } from "react";
 import { AbaDocumentos } from './AbaDocumentos.jsx';
 import { AbaCadastro } from './AbaCadastro.jsx';
@@ -480,6 +481,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
       </div>
       <AvisoRevisaoMunicipio p={p} podeMarcar={!cancelado && (perm.editarClientes || perm.cadastro)} onMarcar={marcarRevisaoMudanca} ui={{ Aviso }} />
       {avisoDocumento && <div style={{ marginBottom: 12 }} data-documento-gravado="fora-da-regra"><Aviso acao={<button type="button" className="btn btn-sm" onClick={irAoDocumento}>Corrigir o documento</button>}>{avisoDocumento.mensagem}</Aviso></div>}
+      {avisoFichaSemVinculo(p) && <div style={{ marginBottom: 12 }} data-ficha-sem-vinculo="sim"><Aviso>{MENSAGEM_FICHA_SEM_VINCULO}</Aviso></div>}
 
       <div className="card" style={{ padding: "22px 14px 18px" }}>
         <Trilha rotulo="Etapas da unidade" estacoes={[

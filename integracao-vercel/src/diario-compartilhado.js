@@ -89,7 +89,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(!edicoes.length&&!Object.keys(arquivos).length&&!opcoes.legado)return Promise.resolve(null);
   // PEND-13: a screen recording (`validar`) that the database would refuse is
   // refused here, pointing at the field, before anything is stored or split.
-  if(opcoes.validar){const problemas=validarEdicoes(edicoes);if(problemas.length)throw erroValidacaoLocal(problemas);}
+  if(opcoes.validar){const problemas=validarEdicoes(edicoes,opcoes.contexto);if(problemas.length)throw erroValidacaoLocal(problemas);}
   // PEND-10: one request per record, except the atomic groups (divisao-intencoes.js).
   // A frozen attempt, a replacement (one for one) and a remote resume never split.
   const partes=opcoes.legado||opcoes.substituirId||opcoes.retomadaRemota||opcoes.edicoes?null:dividirIntencao(edicoes,arquivos);
@@ -556,6 +556,13 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(rearmado){await atualizar();sinalizar();}
   return rearmado;
  }
+ // PEND-16: single rearm of edits refused for lack of link, for these files.
+ async function rearmarVinculo(fichas){
+  await corrente.catch(()=>{});conferir();
+  const total=await fila.rearmarVinculo(conta,fichas);conferir();
+  if(total){await atualizar();sinalizar();}
+  return total;
+ }
  async function verificarPreparacoesAoReconectar(){
   await corrente.catch(()=>{});conferir();
   const total=await fila.reabrirPreparacoesAoReconectar(conta);conferir();
@@ -610,5 +617,5 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const salvo=await fila.exportar(conta),ids=new Set(salvo.intencoes.map(i=>i.id));
   return {...salvo,naoPersistidas:emCurso.filter(i=>!ids.has(i.id))};
  }
- return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,arquivarComCopia,dispensarLegado,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
+ return {fechar:()=>{canal?.close();Promise.allSettled([corrente,capturas]).then(()=>fila.fechar()).catch(()=>{});},adicionar,adicionarArquivos,migrar,atualizar,materializar,executar,consultarExistente,retomarRecusaCrm,previa,resolver,reconhecerLeitura,descartar,arquivarComCopia,dispensarLegado,retomarAutomaticas,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,verificarPreparacoesAoReconectar,verificarReleiturasTemporarias,esperar:()=>Promise.all([corrente,capturas]),snapshotPendencias,exportar,itens:()=>[...items,...avisos,...[...volateis.values()].map(p=>({id:p.id,original:{modulo:p.modulo,intencao:p.intencao},estado:'persistencia_falhou',tentativas:0,proximaTentativa:Number.MAX_SAFE_INTEGER}))]};
 }
