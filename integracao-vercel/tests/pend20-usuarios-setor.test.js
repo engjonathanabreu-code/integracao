@@ -100,3 +100,19 @@ test('entrada no sistema: usuário novo é acrescentado; cadastro local sem vín
  assert.equal(q,lista[0]);
  assert.deepEqual([q.erpRef,q.setor,q.tipoERP,q.online],['y','projeto','Projetos',true]);
 });
+
+test('duas linhas de complemento do mesmo usuário (id local antigo e erp_<id>): vale a erp_<id>, que é a que recebe as gravações',()=>{
+ for(const ordem of ['erp primeiro','erp depois']){
+  const b=base(),erp={colecao:'usuarios',registro_id:U,dados:{tema:'escuro'},referencia_tabela:'profiles',referencia_id:PESSOA};
+  // Linha antiga com o registro inteiro sob um id local (como a de 16/10 em produção), começado em "f".
+  const antiga={colecao:'usuarios',registro_id:'f0000000-0000-4000-8000-000000000099',dados:{id:'f0000000-0000-4000-8000-000000000099',erpRef:PESSOA,nome:'Pessoa Fictícia',tema:'claro',calendarioOculto:['x']},referencia_tabela:null,referencia_id:null};
+  b.integracao_usuarios=ordem==='erp primeiro'?[erp,antiga]:[antiga,erp];
+  const visto=projetar(b,local()),u=visto.db.usuarios.find(x=>x.id===U);
+  assert.equal(u.tema,'escuro',ordem);
+  // A preferência editada aqui vai para a linha erp_<id> e a releitura confere.
+  const depois=copy(visto.db);depois.usuarios.find(x=>x.id===U).tema='alto-contraste';
+  const ops=prepararEdicao(visto.db,depois,visto,visto.db.usuarios[0]);
+  assert.deepEqual(ops.map(o=>[o.table,o.key.registro_id]),[['integracao_usuarios',U]],ordem);
+  assert.equal(alteracoesConfirmadas(visto.db,depois,projetar(gravar(b,ops),local()).db,{},ops),true,ordem);
+ }
+});

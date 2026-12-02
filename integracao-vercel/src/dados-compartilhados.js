@@ -330,7 +330,9 @@ export function projetar(base, local) {
   }
   for(const c of ['auditoria','notificacoes','regrasIA','tiposDocumento','advogados','camposComercial'])if(Array.isArray(db[c]))db[c]=db[c].filter(r=>!r._compartilhado);
   const names = Object.fromEntries(base.profiles.map(p => [p.id,p.nome]));
-  const extra = new Map(extrasProjetados.map(r => [`${r.colecao}:${r.registro_id}`,r]));
+  // PEND-20: a linha erp_<id> é a que recebe as gravações; uma linha antiga religada a ela (id local) não a substitui.
+  const extra = new Map();
+  extrasProjetados.forEach((r,i)=>{const k=`${r.colecao}:${r.registro_id}`;if(r!==base.integracao_complementos[i]&&extra.has(k))return;extra.set(k,r);});
   const bind = (collection, row, view, map, table, parent = null) => {
     const p=parent?(db[parent.collection]||[]).find(x=>x.id===parent.id):null;
     const siblings=parent ? (parent.childId?p?.[parent.field]?.find(x=>x.id===parent.childId)?.[parent.childField]:p?.[parent.field]) : db[collection];
