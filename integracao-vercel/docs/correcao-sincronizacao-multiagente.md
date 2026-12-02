@@ -556,3 +556,64 @@ sem conflito de merge. Interações em `tests/fase0-integracao.test.js`, itens (
 - **SQL preparado, não aplicado:** `supabase/operacoes/pendencias-20261130/20261202030000_recusa_com_identidade.sql`
   (e a reversão). Só muda a forma da recusa; pode ser aplicado a qualquer momento. A guarda por md5 recusa aplicar se
   uma das 12 funções já tiver mudado: SQL da onda 2 que mexa nelas precisa partir da definição aplicada.
+
+## Adendo — Fase 2, onda 2 (02/12/2026)
+
+Frentes 5 (PEND-17), 4 (PEND-16), 6 (PEND-18), 7 (PEND-19) e 8 (PEND-20) juntas. Os conflitos de merge foram só de
+linhas acrescentadas pelos dois lados (imports, `VALIDADORES`, `REGRAS_VALIDADORES`, `REGRAS_VALIDACAO`, item (r)).
+Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, risco e ordem em
+`docs/auditoria-pendencias-20261130/fase2-sql-ordem.md`. As garantias 1 a 4 não mudam.
+
+- **Validador com contexto da tela:** `validarRegistro(colecao, depois, antes, contexto)` e
+  `diario.adicionar(..., {validar:true, contexto})`.
+  - `contexto` traz o que só a tela sabe pelo estado lido do servidor. Hoje é `fichaSemVinculo`, do PEND-16.
+  - Sem contexto (preparação da fila, testes de regra), o validador que depende dele não confere nada.
+  - Outra frente que precise de contexto acrescenta a chave no mesmo objeto, em `use-dados-compartilhados.js`.
+- **Ordem de `VALIDADORES.processos`:** `vinculoFicha`, `codigoCliente`, `documentoCliente`,
+  `documentoGravadoForaDoTamanho`, `statusClienteCRM`. As jornadas de navegador que dependem do primeiro problema
+  mostrado contam com essa ordem.
+- **Coleções com validador:** `eventos` ganhou `recorrenciaAceita` e `usuarios` ganhou `setorDiretoriaPeloTipo`.
+- **Exceção deliberada (PEND-17):** "valor antigo já gravado nunca impede outra alteração" não vale para o CPF/CNPJ
+  fora da regra.
+  - Enquanto `BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO` for `true`, a tela recusa mudar uma coluna da linha do
+    cliente (código, município, remessa, situação, nome, condições de venda) de quem tem documento antigo inválido.
+    É o que a CHECK `NOT VALID` faz hoje no banco.
+  - Corrigir ou apagar o documento na mesma gravação libera a mudança.
+  - A constante vira `false` quando o SQL `20261202050000` for aplicado.
+- **Regras locais e regras de recusa:**
+  - `ficha_sem_vinculo`, `usuario_setor_diretoria_tipo` e `usuario_perfil_so_administrador` estão em
+    `REGRAS_VALIDADORES`, mas não em `REGRAS_VALIDACAO`. O banco não manda essas chaves: SVINC vem da preparação, e
+    a falta de permissão chega como `sem_permissao_registro`.
+  - `codigo_cliente_repetido` (23505 do gatilho ou do índice do BD-C3) é só regra de recusa: está em
+    `REGRAS_VALIDACAO`, com campo `codigo`, e não tem validador.
+  - `erp_eventos_recorrencia_check` está dos dois lados, e "Recorrência inválida" (P0001 do `mutate`) também a
+    identifica.
+  - O item (r) confere as duas listas.
+  - `validarEdicaoPerfil` (só o Administrador muda o perfil de quem entra pela conta do ERP) depende de quem edita.
+    Por isso fica fora de `VALIDADORES` e só o formulário de usuário a chama.
+- **Rearme do SVINC (`rearmarVinculo`, fila e diário):** o quarto rearme único, ao lado de status do CRM, cadastro
+  e reenvio por build.
+  - Roda em `flushDiario`, antes de `executar`.
+  - Volta a `pendente_local` a edição presa por `CLIENTE_SEM_VINCULO_CANONICO` que nunca saiu do aparelho, quando o
+    estado lido mostra a ficha com vínculo confirmado.
+  - A marca durável é `vinculoReligadoRearmado`. Pedido, original, erro e contadores ficam.
+  - O reenvio por build exclui SVINC. O rearme do status do CRM exige payload, e o de cadastro exige `TRANSPORTE`:
+    nenhum dos dois pega o mesmo item (item (v)).
+  - A retomada antiga do vínculo (`vinculoCanonicoReavaliado`) continua. Um item que já a gastou e é rearmado depois
+    da religação passa de novo pela conferência estrita de `vinculoConfirmadoParaRetomada`.
+- **Renumeração do código (PEND-18, `useRenumeracaoCodigoCliente`):** grava a troca do código como uma gravação
+  nova da ficha, com histórico "Código do cliente renumerado", e a composição da Fase 1 junta a troca à recusa.
+  - Vale só para cadastro novo recusado com `codigo_cliente_repetido`, sem recibo e sem correção guardada.
+  - Fica de fora pedido já composto ou que substitui outro. Assim é uma vez só.
+  - Se um build novo rearmou a recusa (reenvio por build), a renumeração espera ela voltar recusada. Com a correção
+    guardada, a abertura do build seguinte não rearma: a composição tem preferência (item (u)).
+- **Usuário (PEND-20):**
+  - O setor vai para `profiles.setor`, pelo rótulo de `rotuloPerfilDoSetor`. `complementos` não grava mais setor,
+    setorERP, tipoERP, erpRef, id nem origem de usuário ligado ao perfil.
+  - O login de quem já está ligado muda só `online` e `ultimaAtividade` (`registrarEntrada`).
+  - A projeção prefere a linha `erp_<id>`.
+- **Calendário (PEND-19):** a edição de reserva ativa confere o horário no servidor (até 8 s) antes de entrar na
+  fila. Sem rede ou sem resposta, grava "a confirmar"; o banco continua barrando. A série nova é conferida em todas
+  as ocorrências com os eventos do aparelho.
+- **Nenhum campo novo em item antigo:** os campos novos (`vinculoReligadoRearmado`, a regra
+  `codigo_cliente_repetido` em `erro`) só nascem em passagem nova. A fila fictícia abre igual (item (w)).
