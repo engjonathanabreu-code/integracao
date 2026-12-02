@@ -7,6 +7,7 @@ import {projetar,prepararEdicao,copy} from '../src/dados-compartilhados.js';
 import {alteracoesConfirmadas} from '../src/confirmacao-mutacoes.js';
 import {setorDoPerfilERP,SETOR_POR_TIPO_PERFIL,rotuloPerfilDoSetor} from '../src/permissoes.js';
 import {registrarEntrada} from '../src/usuarios-perfil.js';
+import {validarRegistro,validarEdicaoPerfil,REGRAS_VALIDADORES} from '../src/validadores.js';
 import {fixture,blank,id} from './fixture.js';
 
 const ADMIN=id(1),PESSOA=id(21),U='erp_'+PESSOA;
@@ -115,4 +116,45 @@ test('duas linhas de complemento do mesmo usuário (id local antigo e erp_<id>):
   assert.deepEqual(ops.map(o=>[o.table,o.key.registro_id]),[['integracao_usuarios',U]],ordem);
   assert.equal(alteracoesConfirmadas(visto.db,depois,projetar(gravar(b,ops),local()).db,{},ops),true,ordem);
  }
+});
+
+test('validador: Diretoria só pelo tipo de acesso (passa e recusa), sem bloquear quem não mudou o setor',()=>{
+ const pessoa=(tipoERP,setor)=>({id:U,erpRef:PESSOA,tipoERP,setor,nome:'Pessoa Fictícia'});
+ const regra=(depois,antes)=>validarRegistro('usuarios',depois,antes).map(p=>[p.campo,p.regra]);
+ // Passa: setor comum para quem não é Diretor; Diretoria para quem é.
+ assert.deepEqual(regra(pessoa('Comercial','topografia'),pessoa('Comercial','comercial')),[]);
+ assert.deepEqual(regra(pessoa('Diretor de Projetos','diretoria'),null),[],'entrada nova de um diretor');
+ assert.deepEqual(regra(pessoa('Comercial','comercial'),null),[],'entrada nova de quem não é diretor');
+ // Recusa: Diretoria para quem não é Diretor; outro setor para quem é.
+ assert.deepEqual(regra(pessoa('Comercial','diretoria'),pessoa('Comercial','comercial')),[['setor','usuario_setor_diretoria_tipo']]);
+ assert.deepEqual(regra(pessoa('Administrador','financeiro'),pessoa('Administrador','diretoria')),[['setor','usuario_setor_diretoria_tipo']]);
+ const [p]=validarRegistro('usuarios',pessoa('Comercial','diretoria'),pessoa('Comercial','comercial'));
+ assert.match(p.mensagem,/^Setor: a Diretoria é só para quem tem acesso de Administrador ou Diretor\. Escolha outro setor/);
+ // Valor antigo que não mudou nesta gravação, e cadastro local sem perfil: não bloqueia.
+ assert.deepEqual(regra({...pessoa('Comercial','diretoria'),nome:'Outro nome'},pessoa('Comercial','diretoria')),[]);
+ assert.deepEqual(regra({id:'u_local',setor:'diretoria'},{id:'u_local',setor:'comercial'}),[]);
+ // Toda combinação que a projeção monta a partir do perfil passa no validador (a entrada no sistema nunca é recusada).
+ for(const tipo of [...Object.keys(SETOR_POR_TIPO_PERFIL),'Marketing','Diretor de Projeto'])for(const rotulo of [null,'Comercial','Projetos','Financeiro','Diretoria','Marketing']){
+  const setor=setorDoPerfilERP({tipo,setor:rotulo},SETOR_POR_TIPO_PERFIL);
+  assert.deepEqual(regra(pessoa(tipo,setor),null),[],`${tipo}/${rotulo}`);
+ }
+});
+
+test('validador: só um Administrador muda setor, nome, e-mail ou situação de quem entra pela conta do ERP',()=>{
+ const antes={id:U,erpRef:PESSOA,tipoERP:'Comercial',setor:'comercial',nome:'Pessoa Fictícia',email:'pessoa@example.invalid',ativo:true,funcao:'Analista'};
+ const admin={id:'erp_'+ADMIN,erpRef:ADMIN,tipoERP:'Administrador',ativo:true},diretor={id:'erp_d',erpRef:'d',tipoERP:'Diretor de Projetos',ativo:true};
+ assert.deepEqual(validarEdicaoPerfil({...antes,setor:'topografia'},antes,admin),[]);
+ const [p]=validarEdicaoPerfil({...antes,setor:'topografia'},antes,diretor);
+ assert.deepEqual([p.campo,p.regra],['setor','usuario_perfil_so_administrador']);
+ assert.match(p.mensagem,/^Setor: só um Administrador pode mudar/);
+ assert.ok(REGRAS_VALIDADORES.has(p.regra));
+ assert.deepEqual(validarEdicaoPerfil({...antes,ativo:false},antes,diretor).map(x=>x.campo),['ativo']);
+ // Função e preferências ficam no complemento, que o Diretor grava: não bloqueia.
+ assert.deepEqual(validarEdicaoPerfil({...antes,funcao:'Coordenador'},antes,diretor),[]);
+ // Usuário novo, cadastro local sem perfil e modo demonstração (editor sem perfil): não se aplica.
+ assert.deepEqual(validarEdicaoPerfil({...antes,setor:'topografia'},null,diretor),[]);
+ assert.deepEqual(validarEdicaoPerfil({id:'u',setor:'x'},{id:'u',setor:'y'},diretor),[]);
+ assert.deepEqual(validarEdicaoPerfil({...antes,setor:'topografia'},antes,{id:'u_demo',setor:'diretoria'}),[]);
+ // Administrador inativo também é recusado pelo banco.
+ assert.equal(validarEdicaoPerfil({...antes,setor:'topografia'},antes,{...admin,ativo:false}).length,1);
 });

@@ -8,7 +8,7 @@ const regras=lista=>lista.map(p=>p.regra);
 const formato=p=>{assert.equal(typeof p.campo,'string');assert.ok(REGRAS_VALIDADORES.has(p.regra),p.regra);assert.ok(p.mensagem.length>20&&!/^\d|^[A-Z0-9]{5}$/.test(p.mensagem),p.mensagem);};
 
 test('registro: coleções da fila e formato de cada problema',()=>{
- assert.deepEqual(Object.keys(VALIDADORES).sort(),['eventos','metas','processos']);
+ assert.deepEqual(Object.keys(VALIDADORES).sort(),['eventos','metas','processos','usuarios']);
  assert.ok(Object.isFrozen(VALIDADORES)&&Object.isFrozen(VALIDADORES.processos));
  assert.deepEqual(validarRegistro('colecao_sem_regra',{status:'x'}),[]);
  assert.deepEqual(validarRegistro('metas',null),[]);
