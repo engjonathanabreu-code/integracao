@@ -22,6 +22,7 @@
 // VALIDADORES, no mesmo formato, com teste que passa e que recusa.
 import {erroStatusFicha,STATUS_CRM} from './crm-regras.js';
 import {diaCivilEvento} from './calendario-ocorrencias.js';
+import {MENSAGEM_FICHA_SEM_VINCULO} from './vinculo-ficha.js';
 
 const texto=v=>String(v??'').trim();
 const digitos=v=>String(v??'').replace(/\D/g,'');
@@ -68,6 +69,16 @@ function statusClienteCRM(depois,antes){
  return problema('requerente.statusCRM','integracao_crm_cards_status_check',texto(depois?.requerente?.statusCRM)
   ?`Status do cliente: escolha um dos status do CRM (${STATUS_CRM.join(', ')}).`
   :`Status do cliente: depois de definido, ele não volta para "Não definido". Escolha um dos status do CRM (${STATUS_CRM.join(', ')}).`);
+}
+
+// PEND-16: ficha compartilhada sem vínculo confirmado com o cliente do Financeiro. A
+// preparação da fila recusaria a edição (SVINC) e nenhuma tela de cadastro conserta:
+// só a religação pela Diretoria (decisão D10). Depende do estado lido do servidor, que
+// a tela passa em contexto.fichaSemVinculo (vinculo-ficha.js); sem contexto (preparação
+// da fila, testes de regra) não confere nada.
+function vinculoFicha(depois,antes,contexto){
+ if(antes==null||typeof contexto?.fichaSemVinculo!=='function'||!contexto.fichaSemVinculo(depois))return null;
+ return problema('financeiroRef','ficha_sem_vinculo',MENSAGEM_FICHA_SEM_VINCULO);
 }
 
 /* ---------------- calendário (coleção eventos) ---------------- */
@@ -118,23 +129,24 @@ export function validarLeadCRM({nome,telefone,municipio}={},{edicao=false,munici
 /* ---------------- registro ---------------- */
 // Por coleção do aplicativo (db.<coleção>), na ordem em que os problemas aparecem.
 export const VALIDADORES=Object.freeze({
- processos:Object.freeze([codigoCliente,documentoCliente,statusClienteCRM]),
+ processos:Object.freeze([vinculoFicha,codigoCliente,documentoCliente,statusClienteCRM]),
  metas:Object.freeze([statusMeta]),
  eventos:Object.freeze([recorrenciaEvento]),
 });
 // Regras conhecidas: o diagnóstico só relata chaves desta lista.
-export const REGRAS_VALIDADORES=Object.freeze(new Set(['metas_status_check','fin_receb_clientes_cpf_cnpj_tamanho_check','codigo_cliente_formato','integracao_crm_cards_status_check','evento_recorrencia_periodo','evento_recorrencia_limite','crm_lead_nome','crm_lead_telefone','crm_lead_municipio']));
+export const REGRAS_VALIDADORES=Object.freeze(new Set(['metas_status_check','fin_receb_clientes_cpf_cnpj_tamanho_check','codigo_cliente_formato','integracao_crm_cards_status_check','evento_recorrencia_periodo','evento_recorrencia_limite','crm_lead_nome','crm_lead_telefone','crm_lead_municipio','ficha_sem_vinculo']));
 
 // Problemas de um registro gravado (depois) sobre o anterior (antes; ausente quando é novo).
-export function validarRegistro(colecao,depois,antes){
+// contexto: o que só a tela sabe (estado lido do servidor), opcional.
+export function validarRegistro(colecao,depois,antes,contexto){
  if(!depois||typeof depois!=='object'||!Object.hasOwn(VALIDADORES,colecao))return [];
- return VALIDADORES[colecao].flatMap(v=>{const r=v(depois,antes??null);return r?[].concat(r):[];});
+ return VALIDADORES[colecao].flatMap(v=>{const r=v(depois,antes??null,contexto);return r?[].concat(r):[];});
 }
 // Problemas das edições de uma gravação (formato de extrairIntencao). Remoção não é conferida.
-export function validarEdicoes(edicoes){
+export function validarEdicoes(edicoes,contexto){
  return (edicoes||[]).flatMap(e=>{
   if(!e?.id||!e.depois?.existe)return [];
-  return validarRegistro(e.colecao,e.depois.valor,e.antes?.existe?e.antes.valor:null).map(p=>({colecao:e.colecao,id:e.id,...p}));
+  return validarRegistro(e.colecao,e.depois.valor,e.antes?.existe?e.antes.valor:null,contexto).map(p=>({colecao:e.colecao,id:e.id,...p}));
  });
 }
 // Só a regra e o campo, sem valores: é o que vai para o diário e o diagnóstico.

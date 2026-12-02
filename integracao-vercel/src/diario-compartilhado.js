@@ -89,7 +89,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(!edicoes.length&&!Object.keys(arquivos).length&&!opcoes.legado)return Promise.resolve(null);
   // PEND-13: a screen recording (`validar`) that the database would refuse is
   // refused here, pointing at the field, before anything is stored or split.
-  if(opcoes.validar){const problemas=validarEdicoes(edicoes);if(problemas.length)throw erroValidacaoLocal(problemas);}
+  if(opcoes.validar){const problemas=validarEdicoes(edicoes,opcoes.contexto);if(problemas.length)throw erroValidacaoLocal(problemas);}
   // PEND-10: one request per record, except the atomic groups (divisao-intencoes.js).
   // A frozen attempt, a replacement (one for one) and a remote resume never split.
   const partes=opcoes.legado||opcoes.substituirId||opcoes.retomadaRemota||opcoes.edicoes?null:dividirIntencao(edicoes,arquivos);
