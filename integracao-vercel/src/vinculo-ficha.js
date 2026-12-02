@@ -47,3 +47,25 @@ export const MENSAGEM_FICHA_SEM_VINCULO='Esta ficha não está ligada a um clien
 let consulta=null;
 export function registrarVinculoFicha(fn=null){consulta=typeof fn==='function'?fn:null;}
 export function avisoFichaSemVinculo(ficha){try{return !!consulta?.(ficha);}catch{return false;}}
+
+// Rearme único depois da religação (padrão de podeRearmarCadastro). Uma edição presa por
+// SVINC na preparação (nada saiu do aparelho: sem pedido fixado, sem envio, sem recibo)
+// volta a ser tentada uma única vez quando o estado lido do servidor mostra a ficha com
+// vínculo confirmado. A marca vinculoReligadoRearmado é gravada com o rearme: se a
+// preparação recusar de novo, a edição fica parada como antes, sem laço.
+const SVINC='CLIENTE_SEM_VINCULO_CANONICO';
+const fichasDoItem=i=>(i?.original?.intencao?.edicoes||[]).filter(e=>e?.colecao==='processos'&&typeof e.id==='string'&&e.id).map(e=>e.id);
+export function podeRearmarVinculo(i,religadas,agora){
+ const fichas=religadas instanceof Set?religadas:new Set(religadas||[]);
+ return i?.estado==='bloqueado_validacao'&&i.erro?.codigo===SVINC&&i.original?.modulo==='processos'&&
+  i.original.preparar===true&&!i.original.legado&&!i.vinculoReligadoRearmado&&!(i.leaseAte>agora)&&
+  i.payload==null&&i.preparado==null&&i.recibo==null&&i.enviadoEm==null&&i.confirmadoEm==null&&
+  fichasDoItem(i).some(id=>fichas.has(id));
+}
+// Fichas das edições presas por SVINC que o estado lido do servidor já mostra ligadas.
+export function fichasReligadas(itens,state,agora=Date.now()){
+ const ids=new Set();
+ for(const i of itens||[])if(podeRearmarVinculo(i,fichasDoItem(i),agora))for(const id of fichasDoItem(i))
+  if(situacaoVinculoFicha(state,id)==='confirmado')ids.add(id);
+ return [...ids];
+}

@@ -37,7 +37,7 @@ import * as sessaoCompartilhada from './dados-compartilhados.js';
 import {pedidoDaAuditoria} from './composicao-intencoes.js';
 import {registrosDaConfirmacao} from './divisao-intencoes.js';
 import {criarSaidasLista} from './saidas-lista-pendencias.js';
-import {fichaSemVinculo,registrarVinculoFicha} from './vinculo-ficha.js';
+import {fichaSemVinculo,registrarVinculoFicha,fichasReligadas} from './vinculo-ficha.js';
 import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
 import {lerHistoricoMetas,substituirEscopo} from './dados-compartilhados.js';
 import {juntarHistoricoMetas,metasDasEdicoes,historicoMetaNaBase,registrarHistoricoMetas} from './historico-metas.js';
@@ -241,7 +241,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(busy.current||opening.current||!diario.current||!server.current||!temSessao()||!temConexao())return;
     busy.current=true;const gen=generation.current,d=diario.current;
     leituraPassagem.current={base:null};
-    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
+    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();{const religadas=fichasReligadas(d.itens(),server.current);if(religadas.length){await d.rearmarVinculo(religadas);conferirGeracao(gen);}}await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
     catch(e){if(gen===generation.current){setError(e.message);setStatus(e.code?.startsWith('PERSISTENCIA')?'Não foi possível guardar as alterações. Baixe uma cópia antes de sair.':'Alterações pendentes — consulte a revisão.');rejeitarConfirmacoes(e.message,e.code||'CONFIRMACAO_FALHOU',e);}}
     finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;
       // PEND-06: next pass at the real due time of the entries that can advance on
