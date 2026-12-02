@@ -1,5 +1,5 @@
 // CRM (02/12/2026): conversão de lead sem cadastro duplicado.
-// Aplica supabase/operacoes/crm-duplicados-20261202/20261202120000_crm_conversao_sem_duplicar.sql
+// Aplica supabase/migrations/20261202161224_crm_conversao_sem_duplicar.sql
 // sobre o recorte vigente da produção (tests/fixtures/crm-conversao-vigente.sql). Dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,7 +47,7 @@ async function preparar(){
  await aplicar(db);
  return db;
 }
-const aplicar=async db=>db.exec(await ler(PASTA+'20261202120000_crm_conversao_sem_duplicar.sql'));
+const aplicar=async db=>db.exec(await ler('../supabase/migrations/20261202161224_crm_conversao_sem_duplicar.sql'));
 async function lead(db,n,{nome,telefone=null,cpf=null,municipio=M,resp=ANA}){
  await db.query(`insert into integracao_crm_cards(id,lead_nome,lead_telefone,lead_cpf,lead_municipio_id,responsavel_id) values($1,$2,$3,$4,$5,$6)`,[id(n),nome,telefone,cpf,municipio,resp]);
  return id(n);
