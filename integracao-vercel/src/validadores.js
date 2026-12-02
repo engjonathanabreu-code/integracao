@@ -22,6 +22,7 @@
 // VALIDADORES, no mesmo formato, com teste que passa e que recusa.
 import {erroStatusFicha,STATUS_CRM} from './crm-regras.js';
 import {diaCivilEvento} from './calendario-ocorrencias.js';
+import {COLUNAS_FINANCEIRAS} from './contrato-financeiro.js';
 
 const texto=v=>String(v??'').trim();
 const digitos=v=>String(v??'').replace(/\D/g,'');
@@ -49,6 +50,43 @@ function documentoCliente(depois,antes){
  return problema(campo,'fin_receb_clientes_cpf_cnpj_tamanho_check',pj
   ?'CNPJ do requerente: o CNPJ precisa ter 14 dígitos. Corrija o número ou deixe o campo vazio.'
   :'CPF do requerente: o CPF precisa ter 11 dígitos (ou 14, se for CNPJ). Corrija o número ou deixe o campo vazio.');
+}
+// PEND-17: documento antigo fora da regra. A CHECK acima é NOT VALID (os 22 clientes
+// antigos fora dela continuam gravados), mas o banco a confere em todo UPDATE da linha
+// de fin_receb_clientes: mudar nome, código, município, remessa, situação ou condições
+// de venda de um deles é recusado (23514) por um documento que ninguém tocou. Exceção
+// única à regra "valor antigo não impede outra alteração": aqui o banco impede.
+// Vira false quando o SQL que só confere o documento quando ele muda
+// (supabase/operacoes/pendencias-20261130/20261202050000_cpf_cnpj_confere_so_quando_muda.sql)
+// estiver aplicado; aí o documento antigo só gera o aviso da ficha.
+export const BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO=true;
+// Campos do aplicativo gravados em colunas de fin_receb_clientes (mapa de processos em
+// src/dados-compartilhados.js), fora o próprio documento.
+const CAMPOS_LINHA_CLIENTE=Object.freeze(['codigo','municipioId','remessaId','situacao','requerente.nome','comercial.primeiroVencimento',...Object.keys(COLUNAS_FINANCEIRAS).map(k=>`comercial.${k}`)]);
+const documentoDe=r=>r?.requerente?.tipoPessoa==='juridica'?r?.requerente?.cnpj:r?.requerente?.cpf;
+const documentoForaDoTamanho=v=>!!texto(v)&&![11,14].includes(digitos(v).length);
+// Aviso da ficha: o documento gravado está fora da regra do banco. {campo, mensagem} ou null.
+export function avisoDocumentoGravado(registro,{bancoConfereSempre=BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO}={}){
+ const documento=documentoDe(registro);
+ if(!documentoForaDoTamanho(documento))return null;
+ const pj=registro?.requerente?.tipoPessoa==='juridica',nome=pj?'CNPJ':'CPF',n=digitos(documento).length;
+ return {campo:pj?'requerente.cnpj':'requerente.cpf',mensagem:`O ${nome} gravado deste cliente tem ${n} ${n===1?'dígito':'dígitos'}, e o banco só aceita CPF com 11 ou CNPJ com 14. `
+  +(bancoConfereSempre?'Até ele ser corrigido, não dá para salvar mudanças de nome, código, remessa, situação ou condições de venda deste cliente. ':'')
+  +`Corrija o ${nome} na aba Cadastro ou, se não tiver o documento certo, peça ao Financeiro.`};
+}
+function documentoGravadoForaDoTamanho(depois,antes){
+ if(!BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO||antes==null)return null;
+ const gravado=documentoDe(antes);
+ if(!documentoForaDoTamanho(gravado))return null;
+ // O documento que fica gravado: o desta gravação; numa troca de tipo de pessoa sem o
+ // documento novo, a coluna não muda (documentoAoTrocarTipoPessoa) e fica o antigo.
+ const novo=documentoDe(depois),fica=mudou(depois,antes,'requerente.tipoPessoa')&&!texto(novo)?gravado:novo;
+ // Corrigido, apagado ou trocado nesta gravação: o novo valor é conferido por documentoCliente.
+ if(texto(fica)!==texto(gravado))return null;
+ if(!CAMPOS_LINHA_CLIENTE.some(c=>mudou(depois,antes,c)))return null;
+ const pj=antes?.requerente?.tipoPessoa==='juridica',nome=pj?'CNPJ':'CPF';
+ return problema(pj?'requerente.cnpj':'requerente.cpf','fin_receb_clientes_cpf_cnpj_tamanho_check',
+  `${nome} do requerente: o ${nome} gravado deste cliente não tem ${pj?'14':'11'} dígitos, e o banco não aceita salvar mudanças de nome, código, remessa, situação ou condições de venda enquanto ele não for corrigido. Corrija o ${nome} na aba Cadastro (${pj?'14 dígitos':'11 dígitos, ou 14 se for CNPJ'}) ou deixe o campo vazio, e salve de novo. Se não tiver o documento certo, peça ao Financeiro.`);
 }
 // Gatilho projetos_codigo (proteger_codigo): o código, sem espaços nas pontas e em
 // maiúsculas, tem até 64 letras, números, hífens ou sublinhados. Vazio é aceito.
@@ -118,7 +156,7 @@ export function validarLeadCRM({nome,telefone,municipio}={},{edicao=false,munici
 /* ---------------- registro ---------------- */
 // Por coleção do aplicativo (db.<coleção>), na ordem em que os problemas aparecem.
 export const VALIDADORES=Object.freeze({
- processos:Object.freeze([codigoCliente,documentoCliente,statusClienteCRM]),
+ processos:Object.freeze([codigoCliente,documentoCliente,documentoGravadoForaDoTamanho,statusClienteCRM]),
  metas:Object.freeze([statusMeta]),
  eventos:Object.freeze([recorrenciaEvento]),
 });
