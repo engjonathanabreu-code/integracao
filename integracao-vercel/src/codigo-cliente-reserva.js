@@ -24,7 +24,8 @@
 //
 // Funções puras; quem chama injeta a chamada ao servidor (`chamar`).
 import {normalizarCodigoMorador} from './codigo-morador.js';
-import {correcaoPelaTela,correcaoJaGuardada} from './correcao-pendencia.js';
+import {correcaoPelaTela} from './correcao-pendencia.js';
+import {composicoesPendentes} from './composicao-intencoes.js';
 
 export const RPC_RESERVA_CODIGO_CLIENTE='rpc/integracao_cliente_reservar_numero';
 export const TEMPO_RESERVA_CODIGO_MS=8000;
@@ -72,17 +73,26 @@ export async function reservarCodigoCliente({pedido,remessaId,montarCodigo,minim
 
 // Cadastros novos que o servidor recusou por código repetido e que a renumeração
 // automática pode tratar: recusa comprovada sem recibo, de um registro só, que a correção
-// pela tela fecharia (correcaoPelaTela), criação da ficha (não edição), sem correção já
-// guardada atrás dela, e primeira vez: pedido que já junta gravações (composto, inclusive
-// o de uma renumeração anterior) ou que substitui outro fica para a pessoa revisar.
+// pela tela fecharia (correcaoPelaTela), criação da ficha (não edição), sem troca de código
+// já guardada atrás dela, e primeira vez: pedido composto que já junta uma renumeração, ou
+// que substitui outro, fica para a pessoa revisar.
+// Gravação posterior que não mexe no código (a pessoa continuou preenchendo a ficha) não
+// impede: a troca do código entra atrás dela e a composição junta todas.
 // -> [{itemId, fichaId, codigo, remessaId, municipioId}]
+const trocaCodigo=(item,fichaId)=>(item?.original?.intencao?.edicoes||[]).some(e=>e?.colecao==='processos'&&e.id===fichaId
+ &&(e.antes?.existe===false||e.depois?.existe===false||normalizarCodigoMorador(e.antes?.valor?.codigo)!==normalizarCodigoMorador(e.depois?.valor?.codigo)));
+const renumerado=item=>(item?.original?.intencao?.edicoes||[]).some(e=>e?.colecao==='auditoria'&&e.depois?.valor?.acao===ACAO_RENUMERACAO);
+const codigoJaCorrigido=(item,itens,agora,fichaId)=>composicoesPendentes(itens,agora)
+ .some(p=>p.membros.some(m=>m.id===item.id)&&[...p.membros,p.alvo].some(x=>x.id!==item.id&&trocaCodigo(x,fichaId)));
 export function renumeracoesPendentes(itens,agora=Date.now()){
  const lista=Array.isArray(itens)?itens:[];
  return lista.flatMap(i=>{
   if(i?.estado!=='bloqueado_validacao'||i.erro?.codigo!=='23505'||i.erro?.regra!==REGRA_CODIGO_REPETIDO)return [];
-  if(i.original?.compoe?.length||i.original?.substitui)return [];
+  // Pedido composto entra só se nenhuma das gravações que ele junta é uma renumeração
+  // (a passagem pode juntar a criação e a gravação seguinte antes de a renumeração agir).
+  if(i.original?.substitui||(i.original?.compoe?.length&&renumerado(i)))return [];
   const c=correcaoPelaTela(i,agora);
-  if(c?.colecao!=='processos'||correcaoJaGuardada(i,lista,agora))return [];
+  if(c?.colecao!=='processos'||codigoJaCorrigido(i,lista,agora,c.id))return [];
   const e=i.original.intencao.edicoes.find(x=>x.colecao==='processos'&&x.id===c.id);
   const v=e?.antes?.existe===false?e.depois?.valor:null;
   if(!v?.remessaId||!normalizarCodigoMorador(v.codigo))return [];

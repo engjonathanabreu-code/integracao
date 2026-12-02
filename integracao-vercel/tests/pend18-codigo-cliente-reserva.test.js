@@ -148,6 +148,31 @@ test('uma vez só: o pedido composto recusado de novo fica para a pessoa revisar
  a.diario.fechar();
 });
 
+test('criação seguida de outra gravação sem rede (a pessoa continuou preenchendo): a renumeração age, antes ou depois da composição',async()=>{
+ for(const quando of ['antes da composição','depois da composição']){
+  const a=ambiente(),N=uuid(63);
+  const A=await a.salvar(db=>db.processos.push({id:N,codigo:'ITA01_003',numeroCliente:3,remessaId:R,municipioId:'m',requerente:{nome:'Cliente novo'}}),'Morador cadastrado');
+  const B=await a.salvar(db=>{db.processos.find(p=>p.id===N).requerente.telefone='(48) 99999-0000';});
+  await a.diario.executar();
+  assert.deepEqual([a.ler(A.id).estado,a.ler(A.id).erro.regra,a.ler(B.id).estado],['bloqueado_validacao','codigo_cliente_repetido','pendente_local'],quando);
+  if(quando==='depois da composição'){
+   await a.diario.executar();
+   const [composto,...resto]=vivos(await a.itens());
+   assert.deepEqual([resto.length,composto.estado,composto.erro.regra,composto.original.compoe],[0,'bloqueado_validacao','codigo_cliente_repetido',[A.id,B.id]],quando);
+  }
+  const [plano,...outros]=renumeracoesPendentes(await a.itens(),a.relogio.agora);
+  assert.deepEqual([outros,plano?.fichaId,plano?.codigo],[[],N,'ITA01_003'],quando);
+  await a.diario.atualizar();
+  assert.equal(fichaAindaRecusada(a.diario.materializar(a.servidor),plano),true,quando);
+  await a.salvar(db=>assert.equal(aplicarRenumeracao(db,plano,{numero:4,codigo:'ITA01_004'}),true),'Código do cliente renumerado');
+  assert.deepEqual(renumeracoesPendentes(await a.itens(),a.relogio.agora),[],`${quando}: troca de código já guardada`);
+  await a.diario.executar();
+  assert.deepEqual(vivos(await a.itens()),[],quando);
+  assert.deepEqual([a.atual(N).codigo,a.atual(N).requerente.telefone],['ITA01_004','(48) 99999-0000'],quando);
+  a.diario.fechar();
+ }
+});
+
 test('fora da renumeração: edição de ficha existente, outra 23505, ficha já trocada na tela',async()=>{
  const a=ambiente(),N=uuid(62);
  a.servidor.processos.push({id:N,codigo:'ITA01_010',remessaId:R,municipioId:'m',requerente:{nome:'Existente'}});

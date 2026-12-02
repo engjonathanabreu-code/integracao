@@ -606,8 +606,10 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
     da religação passa de novo pela conferência estrita de `vinculoConfirmadoParaRetomada`.
 - **Renumeração do código (PEND-18, `useRenumeracaoCodigoCliente`):** grava a troca do código como uma gravação
   nova da ficha, com histórico "Código do cliente renumerado", e a composição da Fase 1 junta a troca à recusa.
-  - Vale só para cadastro novo recusado com `codigo_cliente_repetido`, sem recibo e sem correção guardada.
-  - Fica de fora pedido já composto ou que substitui outro. Assim é uma vez só.
+  - Vale só para cadastro novo recusado com `codigo_cliente_repetido`, sem recibo e sem troca de código já guardada
+    atrás dele. Outra gravação da ficha que não mexe no código (a pessoa continuou preenchendo) não impede.
+  - Fica de fora pedido que substitui outro e pedido composto que já junta uma renumeração (histórico "Código do
+    cliente renumerado"). Assim é uma vez só. O composto da criação com a gravação seguinte, sem renumeração, entra.
   - Se um build novo rearmou a recusa (reenvio por build), a renumeração espera ela voltar recusada. Com a correção
     guardada, a abertura do build seguinte não rearma: a composição tem preferência (item (u)).
 - **Usuário (PEND-20):**
