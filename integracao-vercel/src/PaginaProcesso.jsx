@@ -20,6 +20,7 @@ import { acessoCRM, statusAtualCRM } from './crm-regras.js';
 import { contexto, ativo, ehPJ, cnpjValido, cpfValido, so, unidadesDe, ETAPAS, pendencias, TOTAL, requisitosEtapa, preenchido, checklistDoMunicipio, itemRespondido, parseNum, codigoUnidade, MIN_MEMORIAL, letraUnidade } from './requisitos-moradores.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import { errosDigitacaoFicha } from './ficha-validacao.js';
+import { avisoDocumentoGravado } from './validadores.js';
 import { alteracoesFicha, caminhoPlano, ROTULO_CODIGO_HISTORICO } from './ficha-historico.js';
 import { confirmacaoDocumentoRepetido } from './documento-repetido.js';
 import { useAtualizacoesAdiadas, adiadaParaFicha, conferirFichaNoServidor } from './atualizacoes-adiadas.js';
@@ -455,6 +456,12 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const irComCuidado = ir;
 
   const n = ctx.nucleo;
+  // PEND-17: documento gravado fora da regra do banco (um dos clientes antigos).
+  const avisoDocumento = avisoDocumentoGravado(p);
+  const irAoDocumento = () => {
+    if (aba !== "cadastro") { if (observacaoPendente && !window.confirm("Há uma observação não salva. Trocar de aba e descartar?")) return; setObservacaoPendente(false); setAba("cadastro"); }
+    setTimeout(() => { const campo = document.getElementById(avisoDocumento.campo); campo?.scrollIntoView?.({ block: "center" }); campo?.focus?.(); }, 0);
+  };
   return (
     <div className="contem" data-estado-edicao={confirmandoCadastro ? "enviando" : tentativaCadastro.current ? "pendente" : sujo ? "rascunho" : undefined}>
       <Migalhas itens={caminho(db, { municipioId: p.municipioId, remessaId: p.remessaId, nucleoId: p.nucleoId || null, semNucleo: p.nucleoId ? null : p.remessaId, final: p.codigo })} ir={irComCuidado} />
@@ -472,6 +479,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
         </div>
       </div>
       <AvisoRevisaoMunicipio p={p} podeMarcar={!cancelado && (perm.editarClientes || perm.cadastro)} onMarcar={marcarRevisaoMudanca} ui={{ Aviso }} />
+      {avisoDocumento && <div style={{ marginBottom: 12 }} data-documento-gravado="fora-da-regra"><Aviso acao={<button type="button" className="btn btn-sm" onClick={irAoDocumento}>Corrigir o documento</button>}>{avisoDocumento.mensagem}</Aviso></div>}
 
       <div className="card" style={{ padding: "22px 14px 18px" }}>
         <Trilha rotulo="Etapas da unidade" estacoes={[
