@@ -1,6 +1,7 @@
 import {chaveCopiaCampo,divergenciasArquivos} from './arquivos-intencoes.js';
 import {copy,eq,temSessao,conteudoStorage,requisicao} from './dados-compartilhados.js';
 import {guardarConteudo,lerConteudo,marcarIndice,podarConfirmados,resumoLocal} from './arquivos-locais.js';
+import {metadadosDoArquivo,valorDoObjeto} from './formato-arquivos.js';
 
 let context=null,geracao=0;
 // PEND-30: devolutiva attachments (`integracao-devolutiva-v1-`) are no longer
@@ -74,7 +75,7 @@ export async function abrirArquivos(actor,base,storage) {
   const importadas=Object.entries(legado).filter(([id,item])=>item&&typeof item==='object'&&(!Object.hasOwn(queue,id)||queue[id].version!==item.version));
   for(const [id,item] of importadas){queue[id]=item;delete ilegiveis[id];refs.delete(id);}
   if(gen!==geracao)throw sessaoAlterada();
-  const c={owner,rows:base.integracao_arquivos||[],queue,refs,ilegiveis,storage,copiasConferidas:new Map()};
+  const c={owner,rows:base.integracao_arquivos||[],queue,refs,ilegiveis,storage,copiasConferidas:new Map(),preEnviados:new Set()};
   context=c;
   if(Object.keys(legado).length){
    // Migration: content records and the new copy first, then empty the old key.
@@ -140,7 +141,9 @@ export async function obterArquivo(key) {
     // Pruned bytes (D6) read as "not on this device": downloaded again when online.
     if(cached?.path===row.dados.path&&local!==null)return local;
     if(!temSessao()||globalThis.navigator?.onLine===false){if(local!==null)return local;throw new Error('Conecte-se para baixar este arquivo neste aparelho.');}
-    const value=await conteudoStorage(row.dados.path);conferirContexto(c);
+    // PEND-30: a binary row (photo) is rebuilt into the same data URL; text as before.
+    const binario=row.dados.formato==='binario';
+    const value=valorDoObjeto(row.dados,await conteudoStorage(row.dados.path,undefined,{bruto:binario}));conferirContexto(c);
     await guardarCache(c,key,row.dados.path,value);conferirContexto(c);return value;
   }
   if(cached)return cached.path?null:local;
@@ -224,10 +227,8 @@ export async function prepararArmazenamento(state,after,selecionados=null) {
       else if(Array.isArray(state.base?.integracao_arquivos)&&!atual.length)identicos[id]={version:item.version,motivo:'remocao_sem_registro'};
       continue;
     }
-    const bytes=new TextEncoder().encode(item.value);
-    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-    const path=`${c.owner}/${hash}`;
-    const dados={chave:item.key,path,hash,bytes:bytes.length};
+    // PEND-30: photos go as binary; everything else keeps the text format.
+    const {dados,corpo}=await metadadosDoArquivo(c.owner,item.key,item.value),bytes=corpo.bytes,path=dados.path;
     if(linhaCampoIdentica(state.base?.integracao_arquivos,c.owner,id,item,dados)){
       const igual=await arquivoCampoIdentico(state.base.integracao_arquivos,c.owner,id,item,dados,bytes,conteudoStorage,()=>conferirContexto(c));
       conferirContexto(c);
@@ -238,7 +239,10 @@ export async function prepararArmazenamento(state,after,selecionados=null) {
         throw Object.assign(Error('Não foi possível comprovar a versão atual da cópia de Campo. O rascunho foi preservado.'),{code:'CAMPO_COPIA_LEITURA_INCONCLUSIVA'});
       identicos[id]={version:item.version,dados};continue;
     }
-    conferirContexto(c);await conteudoStorage(path,bytes);conferirContexto(c);
+    conferirContexto(c);
+    // Already stored this session by the parallel pre-upload: same path, same bytes.
+    if(!c.preEnviados.delete(path))await conteudoStorage(path,bytes,{tipo:corpo.tipo});
+    conferirContexto(c);
     if(eq(dados,item.expected)){
       // Same content as the captured base and as the pointer read now; the
       // immutable object was just stored (or already existed) at this path.
@@ -334,3 +338,37 @@ export async function ligarArquivosSemReferencia(state,{limite=20,chamar=null}={
  return ligadas;
 }
 export function reiniciarLigacaoReferencias(){tentadasReferencia.clear();referenciaIndisponivel=false;}
+
+// PEND-30: up to `limite` uploads at the same time for files of independent
+// requests still waiting in the journal. Only the immutable object goes ahead
+// (same content, same path; repeating is harmless); the metadata write keeps
+// the journal's order. A failure here is ignored: the request uploads again
+// when its turn comes, with the normal error handling.
+const ESPERANDO=new Set(['pendente_local','falha_transitoria']);
+export async function preEnviarArquivos(itens,{limite=3,maximo=12,agora=Date.now(),enviar=conteudoStorage}={}){
+ const c=context;if(!c)return 0;
+ const vistos=new Set(),tarefas=[];
+ for(const item of itens||[]){
+  if(tarefas.length>=maximo)break;
+  if(!ESPERANDO.has(item?.estado)||item.conta!==c.owner||item.payload||item.preparado||item.leaseAte>agora||item.proximaTentativa>agora)continue;
+  for(const a of Object.values(item.original?.intencao?.arquivos||{})){
+   if(typeof a?.value!=='string'||typeof a.key!=='string'||tarefas.length>=maximo)continue;
+   tarefas.push(a);
+  }
+ }
+ let enviados=0,i=0;
+ const trabalhador=async()=>{
+  while(i<tarefas.length){
+   const a=tarefas[i++];
+   try{
+    const {dados,corpo}=await metadadosDoArquivo(c.owner,a.key,a.value);conferirContexto(c);
+    if(vistos.has(dados.path)||c.preEnviados.has(dados.path))continue;
+    vistos.add(dados.path);
+    await enviar(dados.path,corpo.bytes,{tipo:corpo.tipo});conferirContexto(c);
+    c.preEnviados.add(dados.path);enviados++;
+   }catch(e){if(e.code==='SESSAO_ALTERADA'||context!==c)return;}
+  }
+ };
+ await Promise.all(Array.from({length:Math.max(1,Math.min(limite,tarefas.length))},trabalhador));
+ return enviados;
+}

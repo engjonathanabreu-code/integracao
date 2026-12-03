@@ -885,10 +885,17 @@ export async function lerArquivoERP(chave) {
 // Immutable objects: replacing a template creates a new object and CAS-updates its pointer.
 // PEND-08: the upload time limit follows the bytes actually sent (base64 text),
 // without the 10 min ceiling meant for the binary uploads of `documentos`.
-export async function conteudoStorage(path,bytes,{bruto=false}={}) {
+// PEND-30: `tipo` is the content type of the bytes (binary photos send their own);
+// above ENVIO_RETOMAVEL_BYTES the upload is resumable (TUS) when the server offers it.
+export async function conteudoStorage(path,bytes,{bruto=false,tipo='text/plain;charset=utf-8'}={}) {
   const scope=capturarSessao();scope.conferir();
   await requisicao('rpc/erp_collab_directory',{method:'POST',body:'{}'});
-  scope.conferir();const response=await fetch(`${configERP.url}/storage/v1/object/${bytes?'':'authenticated/'}integracao/${path.split('/').map(encodeURIComponent).join('/')}`,{method:bytes?'POST':'GET',headers:{apikey:configERP.chave,Authorization:`Bearer ${session.access_token}`,...(bytes?{'Content-Type':'text/plain;charset=utf-8','x-upsert':'false'}:{})},...(bytes?{body:bytes,signal:AbortSignal.any([scope.signal,AbortSignal.timeout(tempoLimiteEnvioMs(bytes.byteLength??bytes.length,Infinity))])}:{})}).catch(e=>{scope.conferir();throw e;});
+  const tamanho=bytes?(bytes.byteLength??bytes.length):0;
+  if(bytes&&tamanho>ENVIO_RETOMAVEL_BYTES){
+    try{return await enviarRetomavel(scope,'integracao',path,bytes,tipo);}
+    catch(e){if(e.code!=='RETOMAVEL_INDISPONIVEL')throw e;}
+  }
+  scope.conferir();const response=await fetch(`${configERP.url}/storage/v1/object/${bytes?'':'authenticated/'}integracao/${path.split('/').map(encodeURIComponent).join('/')}`,{method:bytes?'POST':'GET',headers:{apikey:configERP.chave,Authorization:`Bearer ${session.access_token}`,...(bytes?{'Content-Type':tipo,'x-upsert':'false'}:{})},...(bytes?{body:bytes,signal:AbortSignal.any([scope.signal,AbortSignal.timeout(tempoLimiteEnvioMs(tamanho,Infinity))])}:{})}).catch(e=>{scope.conferir();throw e;});
   scope.conferir();if(bytes) {
     const result=await response.json().catch(()=>({}));scope.conferir();
     if(!response.ok && !['Duplicate','409'].includes(String(result.error||result.statusCode)))throw Object.assign(new Error(result.message||'Não foi possível guardar o arquivo no Supabase.'),{status:response.status,code:String(result.code||result.error||'STORAGE_UPLOAD')});
@@ -896,6 +903,52 @@ export async function conteudoStorage(path,bytes,{bruto=false}={}) {
   }
   if(!response.ok)throw Object.assign(new Error('Arquivo indisponível para esta conta.'),{status:response.status,code:'STORAGE_READ'});
   const value=await (bruto?response.arrayBuffer():response.text());scope.conferir();return value;
+}
+
+// PEND-30: resumable upload (TUS 1.0.0, Supabase Storage `/storage/v1/upload/resumable`)
+// in 6 MB chunks, the size Supabase requires. The upload URL is kept on this device
+// for 24 h, so a retry after a dropped connection continues from the server's
+// offset (HEAD) instead of starting over. A server without the endpoint (404/405/501
+// on creation) falls back to the single POST; 409 on creation means the object
+// already exists (same content, same path), which is success as with the POST.
+export const ENVIO_RETOMAVEL_BYTES=6*1024*1024;
+const PEDACO_RETOMAVEL=6*1024*1024,VALIDADE_RETOMAVEL_MS=24*60*60*1000;
+const chaveRetomavel=(bucket,path)=>`integracao-envio-retomavel-v1:${bucket}/${path}`;
+const guardaLocal=()=>{try{return globalThis.localStorage||null;}catch{return null;}};
+const b64=t=>btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+export async function enviarRetomavel(scope,bucket,path,bytes,tipo){
+  const corpo=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),total=corpo.length,ls=guardaLocal(),chave=chaveRetomavel(bucket,path);
+  const cab=()=>({apikey:configERP.chave,Authorization:`Bearer ${session.access_token}`,'Tus-Resumable':'1.0.0'});
+  const falha=(r,msg)=>Object.assign(new Error(msg),{status:r.status,code:'STORAGE_UPLOAD'});
+  let url=null,offset=0;
+  try{const salvo=JSON.parse(ls?.getItem(chave)||'null');if(salvo?.url&&Date.now()-salvo.em<VALIDADE_RETOMAVEL_MS&&salvo.total===total)url=salvo.url;}catch{/* sem retomada */}
+  if(url){
+    scope.conferir();const r=await fetch(url,{method:'HEAD',headers:cab(),signal:AbortSignal.any([scope.signal,AbortSignal.timeout(30000)])}).catch(()=>null);scope.conferir();
+    const o=Number(r?.headers.get('Upload-Offset'));
+    if(r?.ok&&Number.isSafeInteger(o)&&o>=0&&o<=total)offset=o;else{url=null;try{ls?.removeItem(chave);}catch{/* idem */}}
+  }
+  if(!url){
+    const meta=[['bucketName',bucket],['objectName',path],['contentType',tipo],['cacheControl','3600']].map(([k,v])=>`${k} ${b64(v)}`).join(',');
+    scope.conferir();const r=await fetch(`${configERP.url}/storage/v1/upload/resumable`,{method:'POST',headers:{...cab(),'Upload-Length':String(total),'Upload-Metadata':meta,'x-upsert':'false'},signal:AbortSignal.any([scope.signal,AbortSignal.timeout(30000)])}).catch(e=>{scope.conferir();throw e;});
+    scope.conferir();
+    if(r.status===409)return path;
+    if([404,405,501].includes(r.status))throw Object.assign(new Error('Envio retomável indisponível.'),{code:'RETOMAVEL_INDISPONIVEL'});
+    const local=r.headers.get('Location');
+    if(!r.ok||!local)throw falha(r,'Não foi possível iniciar o envio do arquivo.');
+    url=new URL(local,configERP.url).href;
+    try{ls?.setItem(chave,JSON.stringify({url,em:Date.now(),total}));}catch{/* só otimização */}
+  }
+  while(offset<total){
+    const pedaco=corpo.subarray(offset,Math.min(total,offset+PEDACO_RETOMAVEL));
+    scope.conferir();const r=await fetch(url,{method:'PATCH',headers:{...cab(),'Upload-Offset':String(offset),'Content-Type':'application/offset+octet-stream'},body:pedaco,signal:AbortSignal.any([scope.signal,AbortSignal.timeout(tempoLimiteEnvioMs(pedaco.length))])}).catch(e=>{scope.conferir();throw e;});
+    scope.conferir();
+    if(r.status===409){const atual=await fetch(url,{method:'HEAD',headers:cab()}).catch(()=>null);const o=Number(atual?.headers.get('Upload-Offset'));if(atual?.ok&&Number.isSafeInteger(o)&&o>offset&&o<=total){offset=o;continue;}}
+    const novo=Number(r.headers.get('Upload-Offset'));
+    if(!r.ok||!Number.isSafeInteger(novo)||novo<=offset||novo>total)throw falha(r,'O envio do arquivo foi interrompido. Ele continua de onde parou na próxima tentativa.');
+    offset=novo;
+  }
+  try{ls?.removeItem(chave);}catch{/* idem */}
+  return path;
 }
 
 // Only files explicitly attached after loading are uploaded. Existing ERP files stay in place.
@@ -912,9 +965,14 @@ export async function prepararArquivos(before,after,storage,actor) {
     // SYNC-M2: bytes already stored by an earlier attempt are not sent again.
     if(!anexoJaEnviado(path)){
     scope.conferir();await requisicao('rpc/erp_collab_directory',{method:'POST',body:'{}'});
+    // PEND-30: above 6 MB the attachment goes resumable; without the endpoint, single POST.
+    let retomado=false;
+    if(blob.size>ENVIO_RETOMAVEL_BYTES){try{await enviarRetomavel(scope,'documentos',path,new Uint8Array(await blob.arrayBuffer()),a.tipo||'application/octet-stream');retomado=true;}catch(e){if(e.code!=='RETOMAVEL_INDISPONIVEL')throw e;}}
+    if(!retomado){
     scope.conferir();const response=await fetch(`${configERP.url}/storage/v1/object/documentos/${path}`,{method:'POST',headers:{apikey:configERP.chave,Authorization:`Bearer ${session.access_token}`,'Content-Type':a.tipo||'application/octet-stream','x-upsert':'false'},body:blob,signal:AbortSignal.any([scope.signal,AbortSignal.timeout(tempoLimiteEnvioMs(blob.size))])}).catch(e=>{scope.conferir();throw e;});
     const result=await response.json().catch(()=>({}));scope.conferir();
     if(!response.ok && !['Duplicate','409'].includes(String(result.error||result.statusCode)))throw Object.assign(new Error(result.message||'Não foi possível enviar o arquivo.'),{status:response.status,code:String(result.code||result.error||'STORAGE_UPLOAD')});
+    }
     registrarAnexoEnviado(path);}
     operations.push({table:'meta_arquivos',key:{id:a.id},insert:true,changes:{meta_id:m.id,nome:a.nome,caminho_storage:path,mime_type:a.tipo||null,tamanho_bytes:blob.size,enviado_por:actor.erpRef}});
   }

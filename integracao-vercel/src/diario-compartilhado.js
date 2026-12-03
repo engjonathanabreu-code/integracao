@@ -21,6 +21,7 @@ import {edicaoSomenteLocal} from './intencoes-locais.js';
 import {recursosComAnexosMetas} from './anexos-metas-fila.js';
 import {arquivosDaIntencao,arquivoEmConflito,conflitoArquivoReconciliavel} from './arquivos-intencoes.js';
 import {arquivoPresenteIdentico,confirmarArquivos} from './arquivos-compartilhados.js';
+import {bytesGuardados} from './formato-arquivos.js';
 import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.js';
 import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js';
 import {composicoesPendentes} from './composicao-intencoes.js';
@@ -216,7 +217,8 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(!arquivoEmConflito(item))return null;
   const [id,arquivo]=Object.entries(item.original.intencao.arquivos)[0],dados=item.payload[0].changes.dados;
   const {remoto}=await lerItem(item);
-  if(!await conferirArquivo(remoto.base?.integracao_arquivos,id,dados,new TextEncoder().encode(arquivo.value)))return null;
+  const guardados=bytesGuardados(dados,arquivo.value);
+  if(!guardados||!await conferirArquivo(remoto.base?.integracao_arquivos,id,dados,guardados))return null;
   conferir();
   return {prova:{tipo:'arquivo_ja_presente_no_servidor',id,version:arquivo.version,dados:structuredClone(dados)},aposConfirmar:()=>encerrarArquivos({[id]:arquivo},remoto)};
  }

@@ -80,7 +80,7 @@ test('PEND-28: migração que falha mantém a chave antiga intacta; registro aus
 
 test('PEND-28 (D6): bytes de arquivo confirmado saem depois de 30 dias; o registro fica e o arquivo volta pelo servidor',async()=>{
  const original=globalThis.fetch;let baixou=0;
- globalThis.fetch=async(url,op={})=>{if(String(url).includes('/storage/v1/object/authenticated/')){baixou++;return new Response(FOTO);}return Response.json({});};
+ globalThis.fetch=async(url,op={})=>{if(String(url).includes('/storage/v1/object/authenticated/')){baixou++;return new Response(separarDataUrl(FOTO).bytes);}return Response.json({});};
  definirSessao({access_token:'fixture',expires_in:3600});
  const s=memoria(),key='integracao-foto-v4-p',agora=Date.now();
  try{
@@ -90,6 +90,7 @@ test('PEND-28 (D6): bytes de arquivo confirmado saem depois de 30 dias; o regist
   const sent={[key]:capturarArquivos()[key]};
   const st={base:{integracao_arquivos:[]},bindings:[],db:{}};
   const {operations}=await prepararArmazenamento(st,{},sent);const dados=operations[0].changes.dados;
+  assert.equal(dados.formato,'binario','foto sobe em binário (PEND-30)');
   const base={integracao_arquivos:[{colecao:'arquivos',registro_id:key,dados}]};
   await confirmarArquivos(sent,base);
   fecharArquivos();await abrirArquivos({erpRef:'conta'},base,s);
