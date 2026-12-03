@@ -685,3 +685,14 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
   data da separação; "SSP/SC" vira órgão "SSP" + UF "SC"; regras no pedido para arquivos combinados e escrita à mão;
   raciocínio médio na leitura (`OPENAI_DOCUMENT_EFFORT` troca na Vercel; a transcrição segue leve); versão
   `documentos-cliente-v3` (análises guardadas na sessão da versão anterior não são reaproveitadas).
+- **Abas internas (Fase 3, parte 2; pedido do dono de 03/12):** no computador (a partir de 1100 px), uma barra de abas
+  abaixo do topo: "+ Nova aba" ou Ctrl/⌘+clique em qualquer item que navega abre a tela numa aba nova (até 6). Cada
+  aba fica montada o tempo todo, então a leitura da IA e o rascunho da ficha continuam quando se troca de aba; a barra
+  marca a aba com leitura da IA em andamento e a com alterações não salvas. Para não gerar pendências: cada tela (a
+  mesma ficha, núcleo, remessa, CRM...) abre em uma aba só — pedir de novo leva para a aba onde ela está, então nunca
+  há dois rascunhos da mesma ficha; não há caminho novo de gravação (tudo segue por `mutar` e o diário). A aba fora
+  de vista fica num nó fora da página (portal do React): não repete identificadores de campos nem entra nas
+  conferências de saída da aba ativa. Voltar é de cada aba. Fechar uma aba com rascunho, observação ou leitura da IA
+  em andamento pergunta antes; sair do sistema e o encerramento por inatividade conferem todas as abas. No celular
+  segue a navegação numa tela só. Regras em `src/abas-internas.js`; telas em `src/AbasInternas.jsx` e
+  `src/abas-internas-dom.js`; testes em `tests/abas-internas.test.js` e `tests/abas-internas.browser.cjs`.

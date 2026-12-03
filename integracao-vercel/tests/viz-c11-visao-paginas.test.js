@@ -50,5 +50,5 @@ test('VIZ-C11: redesenhos do App sem mudança nos dados não refiltram a base', 
 test('VIZ-C11: o App entrega às páginas a visão guardada', () => {
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.match(app, /import \{ visaoDasPaginas \} from "\.\/visao-paginas\.js";/);
-  assert.match(app, /const props = \{[^\n]*db: visaoDasPaginas\(db\), usuario,/);
+  assert.match(app, /const propsBase = \{[^\n]*db: visaoDasPaginas\(db\), usuario,/);
 });

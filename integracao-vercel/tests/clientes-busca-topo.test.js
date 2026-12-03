@@ -17,7 +17,7 @@ test('aba Clientes tem a busca de clientes no topo, em todos os municípios', ()
 });
 
 test('a aba recebe a mesma abertura de ficha usada na busca do Início', () => {
-  assert.match(fonte, /const props = \{[^}]*\babrirCliente\b/);
+  assert.match(fonte, /const propsBase = \{[^}]*\babrirCliente\b/);
   assert.match(fonte, /rota\.pag === "municipios" && <PaginaMunicipios \{\.\.\.props\} \/>/);
   assert.match(pagina, /aria-label="Buscar município"/);
 });

@@ -10,13 +10,15 @@ import { podeGerarTermosMunicipais } from './termos-municipais.js';
 import { Fingerprint, Check, X, Upload, FileText, Loader2, Sparkles, AlertTriangle, AlertCircle, Database } from "lucide-react";
 import { podeSimularAnalise } from './interface-regras.js';
 import { cpfValido, DOC_TIPOS, temConjuge, docBloqueado, unidadesDe, codigoUnidade } from './requisitos-moradores.js';
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useContext } from "react";
+import { AbasContext } from './AbasInternas.jsx';
 import { URL_IA, cabecalhosIA, TIPOS_ACEITOS, EXTENSOES_ACEITAS, DOC_CATEGORIA, CATEGORIAS, uid, fmtCPF, dataBR, impressaoDigital, analisarDocumentoIA, simularAnalise, montarLinhas, PreviaDocumento, baixarDocumentoCliente, municipioDe, nucleoDe, nomeNucleo, Tag, Secao, Modal, ModalMotivo, regrasDoMunicipio, useTimbrado, AMBIENTE } from './App.jsx';
 
 const MAX_LOTE = 12;
 
 function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplicarIA, cancelado, onEdicaoPendente, recarregar }) {
   const timbradoTermo = useTimbrado(db, p.municipioId);
+  const abas = useContext(AbasContext);
   const regrasMun = regrasDoMunicipio(db, p.municipioId);
   const [tipoEsperado, setTipoEsperado] = useState("auto");
   const [pessoaEscolhida, setPessoaEscolhida] = useState("");
@@ -240,7 +242,7 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-ia-analisando={estado === "analisando" ? "true" : undefined}>
       <Secao titulo="Analisar documento" nota="A IA lê o documento, confere as regras da Integral e compara com o cadastro. Depois da análise o arquivo é descartado: fica só o resultado.">
         {!podeEnviar ? <p style={{ margin: 0, color: "var(--muted)" }}>Seu perfil não envia documentos.</p> : (
           <>
@@ -291,7 +293,9 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
               </button>
               {podeSimularAnalise(AMBIENTE.DEMO) && <button className="btn" disabled={estado === "analisando"} onClick={simular} title="Mostra o fluxo sem enviar arquivo à IA">Rodar simulação</button>}
             </div>
-            {fila && <div className="ajuda" style={{ marginTop: 8 }}>Lendo "{fila.nome}". Não feche a tela até terminar.</div>}
+            {estado === "analisando" && (abas.abrirNova
+              ? <div className="ajuda flex flex-wrap items-center gap-2" style={{ marginTop: 8 }}><span>{fila ? `Lendo "${fila.nome}". ` : ""}A leitura continua nesta aba enquanto você trabalha em outra.</span><button type="button" className="btn btn-sm" onClick={() => abas.abrirNova()}>Abrir nova aba</button></div>
+              : fila && <div className="ajuda" style={{ marginTop: 8 }}>Lendo "{fila.nome}". Não feche a tela até terminar.</div>)}
             {lote.length > 0 && (
               <div className="resumo-lote">
                 <strong style={{ color: "var(--titulo)", fontSize: 13.5 }}>Lote analisado</strong>

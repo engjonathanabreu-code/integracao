@@ -48,7 +48,8 @@ test('texto do aviso diz quanto falta',()=>{
 test('App mostra o aviso com Continuar e usa a regra para encerrar',()=>{
   const fonte=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
   assert.match(fonte,/import \{situacaoInatividade, textoAvisoInatividade\} from '\.\/sessao-inatividade\.js';/);
-  assert.match(fonte,/rascunho = !!document\.querySelector\('\[data-estado-edicao="rascunho"\]'\);/);
+  // Abas internas: o rascunho de qualquer aba aberta também segura a sessão.
+  assert.match(fonte,/rascunho = existeEm\(todasAsRaizes\(\), '\[data-estado-edicao="rascunho"\]'\);/);
   assert.match(fonte,/situacaoInatividade\(\{ agora: Date\.now\(\), ultimoUso: ultimoUso\.current, limite: LIMITE_OCIOSO_MS, edicao, rascunho \}\)/);
   assert.match(fonte,/if \(fase === "adiado"\) \{ ultimoUso\.current = Date\.now\(\);/,'enquanto há rascunho a contagem fica parada');
   assert.match(fonte,/if \(fase === "encerrar"\) \{/);
