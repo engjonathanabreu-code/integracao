@@ -29,14 +29,17 @@ export async function arquivosPendentesGravados(){
  let gravada;try{gravada=await c.storage.get(queueKey(c.owner));}catch{return false;}
  return context===c&&(gravada||'{}')===JSON.stringify(c.queue);
 }
-export async function agendarArquivo(key,value) {
+// PEND-27: `ficha` is the id of the record (processos) that will cite this file,
+// known at capture time. Upload may run before that record is saved; the hint
+// lets the insert carry the record's reference so other readers see the file.
+export async function agendarArquivo(key,value,{ficha=null}={}) {
   const c=context;if(!c||!recognized.test(key))return;
   return serializar(c,async()=>{
   const id=recordId(c.owner,key),row=c.rows.find(r=>r.registro_id===id);
   const prior=c.queue[id];
   if(prior && prior.value===value)return;
   const esperado=copiaConferida(c,id,prior)?c.copiasConferidas.get(id).dados:prior?prior.expected:row?.dados||null;
-  c.queue[id]={key,value,version:crypto.randomUUID(),expected:copy(esperado)};
+  c.queue[id]={key,value,version:crypto.randomUUID(),expected:copy(esperado),...(typeof ficha==='string'&&ficha&&!privateKey(key)?{ficha}:{})};
   await c.storage.set(cacheKey(c.owner,key),JSON.stringify({value}));
   await c.storage.set(queueKey(c.owner),JSON.stringify(c.queue));if(context===c)notify(id,c.queue[id]);
   });
@@ -60,9 +63,13 @@ export async function obterArquivo(key) {
   }
   return undefined;
 }
-function referencia(key,state,after) {
+function referencia(key,state,after,ficha=null) {
   if(/^integracao-(prf-modelo|timbrado)/.test(key))return {referencia_tabela:'integracao_config',referencia_id:null};
   if(privateKey(key))return {referencia_tabela:null,referencia_id:null};
+  if(ficha){
+    const b=(state.bindings||[]).find(x=>!x.parent&&x.collection==='processos'&&x.id===ficha);
+    if(b?.table&&b.row?.id)return {referencia_tabela:b.table,referencia_id:b.row.id};
+  }
   const nucleus=key.startsWith('integracao-kml-v1-')?key.slice('integracao-kml-v1-'.length):null;
   const contains=v=>v && typeof v==='object' && Object.values(v).some(x=>x===key||contains(x));
   for(const collection of ['nucleos','processos','metas','planos','ordensServico']) {
@@ -143,7 +150,7 @@ export async function prepararArmazenamento(state,after,selecionados=null) {
       if(atual.length===1&&atual[0].colecao==='arquivos'&&eq(atual[0].dados,dados))identicos[id]={version:item.version,motivo:'conteudo_identico',dados};
       continue;
     }
-    operations.push(item.expected?{table:'integracao_arquivos',key,expected:{dados:item.expected},changes:{dados,updated_at:new Date().toISOString()}}:{table:'integracao_arquivos',key,insert:true,changes:{dados,criado_por:c.owner,...referencia(item.key,state,after)}});
+    operations.push(item.expected?{table:'integracao_arquivos',key,expected:{dados:item.expected},changes:{dados,updated_at:new Date().toISOString()}}:{table:'integracao_arquivos',key,insert:true,changes:{dados,criado_por:c.owner,...referencia(item.key,state,after,item.ficha)}});
   }
   return {operations,sent,identicos};
 }
@@ -197,3 +204,36 @@ export function visualizarCopiaCampoConferida(prova,arquivo){
  const atual=c.queue[prova.id];
  if(atual?.version===prova.version&&atual.value===arquivo.value)c.copiasConferidas.set(prova.id,{version:prova.version,value:arquivo.value,dados:copy(prova.dados)});
 }
+
+// PEND-27: a file of this account that reached the server without a reference
+// (uploaded before its record cited it, or the record was created offline) is
+// linked once its record is on the server. The server accepts only a null
+// reference set by the author (integracao_arquivo_referenciar); before that SQL
+// exists the call fails as a missing function and this stays off for the session.
+// Idempotent metadata, never a business edit: a failure is retried next pass.
+const tentadasReferencia=new Set();let referenciaIndisponivel=false;
+export async function ligarArquivosSemReferencia(state,{limite=20,chamar=null}={}){
+ const c=context;if(!c||referenciaIndisponivel||!state?.db||!Array.isArray(state.base?.integracao_arquivos))return 0;
+ const enviar=chamar||(corpo=>requisicao('rpc/integracao_arquivo_referenciar',{method:'POST',body:JSON.stringify(corpo)}));
+ let ligadas=0;
+ for(const row of state.base.integracao_arquivos){
+  if(limite<=0)break;
+  const id=row?.registro_id;
+  if(typeof id!=='string'||row.criado_por!==c.owner||row.referencia_tabela!=null||row.referencia_id!=null||
+     privateKey(id)||id.includes('|')||!recognized.test(id)||tentadasReferencia.has(c.owner+'|'+id))continue;
+  const r=referencia(id,state,state.db);
+  if(!r.referencia_tabela||r.referencia_tabela==='integracao_config'||!r.referencia_id)continue;
+  tentadasReferencia.add(c.owner+'|'+id);limite--;
+  try{
+   const ok=await enviar({p_registro_id:id,p_tabela:r.referencia_tabela,p_referencia:r.referencia_id});
+   conferirContexto(c);
+   if(ok===true){ligadas++;Object.assign(row,r);}
+  }catch(e){
+   if(e.code==='SESSAO_ALTERADA')throw e;
+   if(e.code==='PGRST202'||e.code==='42883'||e.status===404){referenciaIndisponivel=true;break;}
+   if(e.code==='SESSAO_EXPIRADA'||e.status===401){tentadasReferencia.delete(c.owner+'|'+id);break;}
+  }
+ }
+ return ligadas;
+}
+export function reiniciarLigacaoReferencias(){tentadasReferencia.clear();referenciaIndisponivel=false;}

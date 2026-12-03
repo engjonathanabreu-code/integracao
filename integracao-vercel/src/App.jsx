@@ -322,10 +322,11 @@ const armazenamento = {
     try { if (typeof window !== "undefined" && window.storage) { const r = await window.storage.get(chave, false); if (r && r.value !== undefined) return r.value; } } catch (e) { if(e.message!=="chave não encontrada")throw e; }
     return memoriaLocal.has(chave) ? memoriaLocal.get(chave) : null;
   },
-  async set(chave, valor) {
+  // opcoes.ficha (PEND-27): ficha que vai citar o arquivo, informada na captura.
+  async set(chave, valor, opcoes) {
     memoriaLocal.set(chave, valor);
     try { if (typeof window !== "undefined" && window.storage) await window.storage.set(chave, valor, false); } catch (e) { console.error("Falha ao salvar", chave, e); throw e; }
-    await agendarArquivo(chave,valor);
+    await agendarArquivo(chave,valor,opcoes);
   },
   async del(chave) {
     memoriaLocal.delete(chave);
@@ -2741,7 +2742,7 @@ function FormCampo({ db, p, n, usuario, pode, mutar, setToast, onSujo, onSalvo, 
     try {
       const finais = [];
       for (const f of fotos) {
-        if (f.dataUrl) { const chave = `${PREFIXO_FOTO}${f.id}`; await armazenamento.set(chave, f.dataUrl); const { dataUrl, ...resto } = f; finais.push({ ...resto, chave }); }
+        if (f.dataUrl) { const chave = `${PREFIXO_FOTO}${f.id}`; await armazenamento.set(chave, f.dataUrl, { ficha: p.id }); const { dataUrl, ...resto } = f; finais.push({ ...resto, chave }); }
         else finais.push(f);
       }
       const completo = finais.some((f) => f.tipo === "fachada") && obrig.every((i) => itemRespondido(i, resp[i.id])) && !faltamConfrontantes.length;
