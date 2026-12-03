@@ -28,6 +28,7 @@ test('datas de união e separação são as do registro', () => {
 test('o estado civil declarado prevalece sobre certidão de casamento sem averbação', () => {
   assert.match(instrucao, /estado civil declarado do requerente: \$\{pessoas\.estadoCivil\}/);
   assert.match(instrucao, /Estado civil declarado prevalece: .*não preencha estadoCivil, regimeBens, dataUniao nem nomeConjuge/);
+  assert.match(instrucao, /cônjuge ou companheiro citado só em formulário ou declaração, sem certidão nem escritura, não vai em "outrasPessoas"/);
   assert.match(docs, /estadoCivil: rascunho\.requerente\.estadoCivil \|\| ""/);
 });
 
