@@ -130,11 +130,11 @@ test('fila existente: conflito de exclusão anterior ao envio ganha uma nova pre
   await f.fila.fechar();
   return {...f,pedido,original};
  };
- assert.equal(VERSAO_REGRAS_CONFIRMACAO,3);
+ assert.equal(VERSAO_REGRAS_CONFIRMACAO,4);
  // Campo sem relação alterado por outro: agora a exclusão é enviada, com o mesmo pedido.
  const a=await parada(),enviados=[],preparos={n:0};let fila=a.abrir();await fila.listar(CONTA);
  let item=await a.ler(a.pedido);
- assert.deepEqual([item.estado,item.conflitoRegrasVersao,item.pedido],['pendente_local',3,a.pedido]);
+ assert.deepEqual([item.estado,item.conflitoRegrasVersao,item.pedido],['pendente_local',4,a.pedido]);
  assert.deepEqual(item.original,a.original,'o original não muda');
  const pronto=await processarIntencao(fila,{...sessao,preparar:prepararCom(outra,preparos),consultarRecibo:async()=>null,enviar:async i=>{enviados.push(i);return {aliases:{}};},reler:async()=>{}});
  assert.equal(pronto.estado,'confirmado');assert.equal(preparos.n,1);
@@ -147,7 +147,7 @@ test('fila existente: conflito de exclusão anterior ao envio ganha uma nova pre
   assert.equal(await fila.reservar(CONTA,{dono:'teste'}),null);
  }
  item=await b.ler(b.pedido);
- assert.deepEqual([item.estado,item.conflitoRegrasVersao,item.payload,item.enviadoEm,tentativas.n],['bloqueado_conflito',3,undefined,undefined,1]);
+ assert.deepEqual([item.estado,item.conflitoRegrasVersao,item.payload,item.enviadoEm,tentativas.n],['bloqueado_conflito',4,undefined,undefined,1]);
  assert.deepEqual(item.original,b.original);
 });
 

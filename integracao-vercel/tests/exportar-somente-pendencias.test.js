@@ -25,7 +25,8 @@ test('exportação local inclui só delta permitido e ativo; não contexto, arqu
   {caminho:['metas',{id:id(1)},'status'],acao:'substituir',valor:'Cancelado'},
   {caminho:['metas',{id:id(1)},'historico',{id:id(3)}],acao:'incluir',valor:{id:id(3),acao:'Editada'},posicao:1}
  ]);
- assert.doesNotMatch(JSON.stringify(arquivo),/INCLUSAO|recibo|cpf|Em andamento|base64|privateContext|apiKey|credenciais|Uint8Array|000000000002/);
+ // Fase 3: a orientação fixa pode citar a palavra recibo; o campo recibo nunca sai.
+ assert.doesNotMatch(JSON.stringify(arquivo),/INCLUSAO|"recibo"|cpf|Em andamento|base64|privateContext|apiKey|credenciais|Uint8Array|000000000002/);
 });
 
 test('recusa tipos e IDs malformados em campos nominalmente permitidos e preserva aprovação estruturada',()=>{
@@ -52,4 +53,15 @@ test('edição de responsáveis não repete identidades não afetadas',()=>{
   {caminho:['metas',{id:id(1)},'responsaveis',{id:id(4)}],acao:'incluir',valor:id(4),posicao:1},
  ]);
  assert.doesNotMatch(JSON.stringify(json),/000000000002/);
+});
+
+test('Fase 3: cada pendência leva código, regra, orientação fixa e datas, nunca a mensagem do servidor',()=>{
+ const o={modulo:'processos',intencao:{edicoes:[],arquivos:{}}};
+ const recusa={id:id(30),pedido:id(30),estado:'bloqueado_validacao',checksum:'b'.repeat(64),criadoEm:Date.UTC(2026,11,1,12),atualizadoEm:Date.UTC(2026,11,2,9),enviadoEm:Date.UTC(2026,11,1,12,1),falhouEm:Date.UTC(2026,11,1,12,2),
+  erro:{codigo:'23514',status:400,categoria:'validacao',fase:'envio',rejeicaoConfirmada:true,regra:'INCLUSAO_PROIBIDA',mensagem:'Fulano INCLUSAO_PROIBIDA cpf 123'},original:o};
+ const [p]=somentePendencias({intencoes:[recusa]}).pendencias;
+ assert.equal(p.motivo.codigo,'23514');assert.equal(p.motivo.fase,'envio');assert.equal(p.motivo.situacao,'recusado');assert.equal(p.motivo.regra,null,'regra fora do registro não sai');
+ assert.equal(typeof p.motivo.mensagem,'string');
+ assert.deepEqual(p.datas,{criadoEm:'2026-12-01T12:00:00.000Z',atualizadoEm:'2026-12-02T09:00:00.000Z',enviadoEm:'2026-12-01T12:01:00.000Z',falhouEm:'2026-12-01T12:02:00.000Z'});
+ assert.doesNotMatch(JSON.stringify(p),/INCLUSAO|Fulano|cpf/);
 });

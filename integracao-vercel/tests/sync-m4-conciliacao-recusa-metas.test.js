@@ -5,7 +5,7 @@
 // relógio simulado estão em pend11-juncao-automatica.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {podeConciliarRecusaAutomaticamente,requerRevisaoFila,LIMITE_CONCILIACOES_AUTOMATICAS,ESPERAS_CONCILIACAO_MS} from '../src/estado-sincronizacao.js';
+import {podeConciliarRecusaAutomaticamente,requerRevisaoFila,LIMITE_CONCILIACOES_AUTOMATICAS,ESPERAS_CONCILIACAO_MS,VERSAO_REGRAS_CONFIRMACAO} from '../src/estado-sincronizacao.js';
 import {ambienteConciliacao} from './apoio-conciliacao-recusa.js';
 import {novaFila,enfileirarMeta,CONTA,uuid} from './apoio-sync-fila.js';
 
@@ -25,7 +25,7 @@ test('SYNC-M4: duas pessoas em campos diferentes — a recusa é conciliada sozi
   assert.equal(a.chamadas.recusas,1);
   assert.equal(recusado.estado,'substituido');assert.equal(recusado.substituidaPor,novo.id);
   assert.ok(recusado.conciliacaoAutomatica?.em>0,'marcador durável da tentativa');assert.equal(recusado.conciliacaoAutomatica.tentativas,1);
-  assert.deepEqual(novo.conciliacaoAutomatica,{em:recusado.conciliacaoAutomatica.em,tentativas:1,de:original.id},'o pedido novo herda a contagem');
+  assert.deepEqual(novo.conciliacaoAutomatica,{em:recusado.conciliacaoAutomatica.em,tentativas:1,de:original.id,regras:VERSAO_REGRAS_CONFIRMACAO},'o pedido novo herda a contagem');
   // O original recusado fica preservado inteiro (payload, erro e intenção).
   assert.equal(recusado.erro.codigo,'PT409');assert.equal(recusado.payload[0].changes.titulo,'Meu título');
   assert.deepEqual(recusado.original.intencao.edicoes[0].depois.valor,{...META,titulo:'Meu título'});
@@ -118,7 +118,7 @@ test('SYNC-M4: a regra só vale para recusa comprovada no envio, sem recibo e se
  sem(i=>{i.recibo={aliases:{}};},'com recibo');
  sem(i=>{i.leaseAte=t+1000;},'reservado por outra aba');
  sem(i=>{i.conciliacaoAutomatica={em:t,tentativas:1};},'tentada agora: a espera ainda não passou');
- sem(i=>{i.conciliacaoAutomatica={em:1,tentativas:LIMITE_CONCILIACOES_AUTOMATICAS};},'teto de tentativas');
+ sem(i=>{i.conciliacaoAutomatica={em:1,tentativas:LIMITE_CONCILIACOES_AUTOMATICAS,regras:VERSAO_REGRAS_CONFIRMACAO};},'teto de tentativas');
  sem(i=>{i.original.substitui='outro';},'substituição feita na revisão');
  sem(i=>{i.original.substitui='outro';i.conciliacaoAutomatica={em:1,tentativas:1,de:'mais-um'};},'contagem herdada de outro pedido');
  const com=(mudanca,motivo)=>{const i=structuredClone(base);mudanca(i);assert.equal(podeConciliarRecusaAutomaticamente(i,t),true,motivo);};
@@ -136,12 +136,12 @@ test('SYNC-M4: a regra só vale para recusa comprovada no envio, sem recibo e se
  sem(i=>{i.payload=null;},'sem payload');
  // O marcador é gravado em transação, antes de cada tentativa: conta as tentativas e segura a espera.
  const marcado=await fila.marcarConciliacaoAutomatica(CONTA,item.id);
- assert.deepEqual(marcado.conciliacaoAutomatica,{em:t,tentativas:1});assert.equal(marcado.estado,'bloqueado_conflito');
+ assert.deepEqual(marcado.conciliacaoAutomatica,{em:t,tentativas:1,regras:VERSAO_REGRAS_CONFIRMACAO});assert.equal(marcado.estado,'bloqueado_conflito');
  assert.equal(marcado.erro.codigo,'PT409');assert.deepEqual(marcado.payload,recusa.payload);
  assert.equal(await fila.marcarConciliacaoAutomatica(CONTA,item.id),null,'antes da espera');
  for(let n=1;n<LIMITE_CONCILIACOES_AUTOMATICAS;n++){
   relogio.agora+=ESPERAS_CONCILIACAO_MS[n]-1;assert.equal(await fila.marcarConciliacaoAutomatica(CONTA,item.id),null,'um instante antes do fim da espera');
-  relogio.agora+=1;assert.deepEqual((await fila.marcarConciliacaoAutomatica(CONTA,item.id)).conciliacaoAutomatica,{em:relogio.agora,tentativas:n+1});
+  relogio.agora+=1;assert.deepEqual((await fila.marcarConciliacaoAutomatica(CONTA,item.id)).conciliacaoAutomatica,{em:relogio.agora,tentativas:n+1,regras:VERSAO_REGRAS_CONFIRMACAO});
  }
  relogio.agora+=365*86400000;
  assert.equal(await fila.marcarConciliacaoAutomatica(CONTA,item.id),null,'depois do teto, nunca mais');

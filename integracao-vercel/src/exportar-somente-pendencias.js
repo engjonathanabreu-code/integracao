@@ -1,6 +1,9 @@
 import {igualSemantico} from './igualdade-semantica.js';
 import {terminal} from './estado-sincronizacao.js';
 import {ETAPAS_PROCESSO} from './processo-etapas.js';
+import {diagnosticoOperacao} from './diagnostico-sincronizacao.js';
+import {orientacaoPendencia} from './estado-sincronizacao.js';
+import {orientacaoRegra} from './diagnostico-validacao.js';
 
 const padraoUUID='[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const rexUUID=new RegExp('^'+padraoUUID+'$','i');
@@ -104,6 +107,18 @@ function mudar(a,b,caminho,t,mudancas,contagem){
  mudancas.push({caminho,acao:a===undefined?'incluir':'substituir',valor:limpo});
 }
 
+// Fase 3: why it is pending and since when, only from closed sets and fixed
+// texts of the code (public 5-character code, validator rule key, server
+// restriction key, orientation text). Never the server's message or a value.
+const instanteIso=n=>Number.isFinite(n)&&n>0?new Date(n).toISOString():null;
+function motivoDaPendencia(i){
+ let d;try{d=diagnosticoOperacao(i);}catch{d={};}
+ let mensagem=null;try{mensagem=orientacaoPendencia(i)||null;}catch{mensagem=null;}
+ return {codigo:typeof d.codigo==='string'?d.codigo:null,fase:d.fase??null,situacao:d.situacao??null,
+  regra:orientacaoRegra(i.erro?.regra)?i.erro.regra:null,restricao:d.restricao||null,validacao:Array.isArray(d.validacao)?d.validacao:[],
+  mensagem:typeof mensagem==='string'?mensagem:null};
+}
+const datasDaPendencia=i=>({criadoEm:instanteIso(i.criadoEm),atualizadoEm:instanteIso(i.atualizadoEm),enviadoEm:instanteIso(i.enviadoEm),falhouEm:instanteIso(i.falhouEm)});
 export function somentePendencias({intencoes=[],naoPersistidas=[]}={}){
  const pendencias=[],contagem={camposOmitidos:0,edicoesOmitidas:0,originaisOpacos:0,arquivosOmitidos:0};
  for(const i of [...intencoes,...naoPersistidas.map(o=>({id:o.id,estado:'persistencia_falhou',original:o}))]){
@@ -125,7 +140,8 @@ export function somentePendencias({intencoes=[],naoPersistidas=[]}={}){
   }
   pendencias.push({pedido:uuid(i.pedido||i.id)?i.pedido||i.id:null,estado:estadoAtivo.has(i.estado)?i.estado:'desconhecido',
    modulo:possui(tipos,o.modulo)?o.modulo:arquivos.length?'arquivos':'outros',
-   versao:typeof i.checksum==='string'&&/^[0-9a-f]{64}$/i.test(i.checksum)?i.checksum:null,mudancas,arquivos});
+   versao:typeof i.checksum==='string'&&/^[0-9a-f]{64}$/i.test(i.checksum)?i.checksum:null,mudancas,arquivos,
+   motivo:motivoDaPendencia(i),datas:datasDaPendencia(i)});
  }
- return {versao:1,tipo:'somente_pendencias',incluiArquivos:false,...contagem,pendencias};
+ return {versao:2,tipo:'somente_pendencias',incluiArquivos:false,...contagem,pendencias};
 }

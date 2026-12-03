@@ -108,7 +108,7 @@ import { avisoPersistente } from './interface-regras-onda2.js';
 import { pendencias, campoCompleto, ativo, TOTAL, ETAPAS, contexto, checklistDoMunicipio, requisitosPadrao, itemRespondido, ajustesDoMunicipio, preenchido, so, ehPJ, documentoValido, faltantesPessoa, temConjuge, DOC_TIPOS, docOk, docStatusTexto, parseNum, criterioNucleo, unidadesDe, codigoUnidade, MIN_MEMORIAL, campoPreenchido, normalizar, cnpjValido, cpfValido, COM_CONJUGE } from './requisitos-moradores.js';
 import {prazosDoCalendario,eventoDoFiltro,gestaoCalendario,podeVerEventoCalendario} from './calendario-prazos.js';
 import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
-import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal} from './dados-compartilhados.js';
+import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, estadoSessao, guardarSessaoAtual, esquecerSessaoGuardada, restaurarSessaoGuardada, lerSessaoGuardada} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
 import { textoAlteracao } from './ficha-historico.js';
@@ -3280,8 +3280,8 @@ const LETRAS_LOGIN = (() => {
   return Array.from({ length: 46 }, (_, i) => ({ id: i, texto: palavras[Math.floor(rnd() * palavras.length)], x: Math.floor(rnd() * 100), y: Math.floor(rnd() * 100), atraso: -Math.floor(rnd() * 16), duracao: 12 + Math.floor(rnd() * 10) }));
 })();
 
-// Entrada pela conta do ERP: o Supabase confere a senha e devolve o perfil
-async function entrarPeloERP(email, senha) {
+// Entrada pela conta do ERP: o Supabase confere a senha e devolve a sessão
+async function pedirEntradaERP(email, senha) {
   const resp = await fetch(`${ERP_SUPABASE.url}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: ERP_SUPABASE.chave },
@@ -3294,7 +3294,16 @@ async function entrarPeloERP(email, senha) {
     if (msg.includes("confirm")) throw new Error("Esta conta ainda não foi confirmada no ERP");
     throw new Error(dados.error_description || dados.msg || `o ERP respondeu com código ${resp.status}`);
   }
+  return dados;
+}
+async function entrarPeloERP(email, senha) {
+  const dados = await pedirEntradaERP(email, senha);
   definirSessao(dados);
+  return perfilDaSessaoERP(dados, email);
+}
+// Perfil da conta da sessão atual. PEND-24 (D7): conta confirmada e ativa,
+// a sessão fica guardada no aparelho; inativa, a sessão guardada é esquecida.
+async function perfilDaSessaoERP(dados, email = "") {
   const token = dados.access_token;
   const idAuth = dados.user?.id;
   const perfis = await fetch(`${ERP_SUPABASE.url}/rest/v1/profiles?select=id,nome,email,tipo,setor,ativo&id=eq.${idAuth}`, {
@@ -3302,7 +3311,8 @@ async function entrarPeloERP(email, senha) {
   }).then((r) => r.json()).catch(() => []);
   const p = Array.isArray(perfis) ? perfis[0] : null;
   if (!p) { definirSessao(null); throw new Error("Não foi possível confirmar seu perfil no ERP. Tente novamente."); }
-  if (p.ativo === false) { definirSessao(null); throw new Error("Este usuário está inativo no ERP"); }
+  if (p.ativo === false) { esquecerSessaoGuardada(); definirSessao(null); throw new Error("Este usuário está inativo no ERP"); }
+  guardarSessaoAtual();
   return {
     id: `erp_${p.id}`, erpRef: p.id, nome: p.nome || email, email: p.email || email,
     setor: setorDoPerfilERP(p, SETOR_POR_TIPO_ERP), setorERP: p.setor || "", funcao: FUNCAO_POR_TIPO_ERP[p.tipo] || "Analista",
@@ -3311,7 +3321,63 @@ async function entrarPeloERP(email, senha) {
   };
 }
 
-function Login({ usuarios, onEntrar, aviso, progresso, guardadas }) {
+function useEstadoSessao() {
+  const [estado, setEstado] = useState(() => estadoSessao());
+  useEffect(() => {
+    const ouvir = (e) => setEstado(e?.detail?.estado || estadoSessao());
+    window.addEventListener("integracao:sessao", ouvir);
+    return () => window.removeEventListener("integracao:sessao", ouvir);
+  }, []);
+  return estado;
+}
+
+// PEND-24: sessão recusada com a tela aberta. Primeiro tenta a sessão guardada
+// neste aparelho (outra aba pode ter entrado de novo); senão pede só a senha,
+// por cima da tela atual: a tela, o rascunho e a fila ficam como estão.
+function ReentradaSessao({ usuario }) {
+  const estado = useEstadoSessao(), conta = usuario?.erpRef;
+  const [email, setEmail] = useState(usuario?.email || "");
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [entrando, setEntrando] = useState(false);
+  const [conferindo, setConferindo] = useState(false);
+  const [adiada, setAdiada] = useState(false);
+  useEffect(() => {
+    if (estado !== "invalida" || !conta) return undefined;
+    let vivo = true;
+    setAdiada(false); setErro(""); setConferindo(true);
+    restaurarSessaoGuardada({ conta }).catch(() => null).finally(() => { if (vivo) setConferindo(false); });
+    const outraAba = (e) => { if (e.key === "integracao-sessao-aparelho" && e.newValue) restaurarSessaoGuardada({ conta }).catch(() => null); };
+    window.addEventListener("storage", outraAba);
+    return () => { vivo = false; window.removeEventListener("storage", outraAba); };
+  }, [estado, conta]);
+  if (estado !== "invalida" || !conta || conferindo) return null;
+  if (adiada) return <div className="toast toast-erro" role="status" style={{ bottom: 150, alignItems: "center" }}><span style={{ flex: 1 }}>Sessão expirada. Suas alterações estão guardadas.</span><button className="btn btn-primario" onClick={() => setAdiada(false)}>Entrar novamente</button></div>;
+  const entrar = async () => {
+    if (!senha) { setErro("Informe a senha."); return; }
+    setEntrando(true); setErro("");
+    try {
+      const dados = await pedirEntradaERP(email, senha);
+      if (dados.user?.id !== conta) throw new Error("Entre com a mesma conta desta tela. Para trocar de conta, use Sair.");
+      definirSessao(dados); guardarSessaoAtual(); setSenha("");
+    } catch (e) { setErro(/failed|fetch|network/i.test(e.message) ? "Sem conexão com o servidor. Tente de novo quando a internet voltar." : e.message); }
+    finally { setEntrando(false); }
+  };
+  return (
+    <Modal titulo="Entre novamente" onFechar={() => setAdiada(true)} rodape={<><button className="btn" onClick={() => setAdiada(true)}>Agora não</button><button className="btn btn-primario" disabled={entrando} onClick={entrar}>{entrando ? "Entrando" : "Entrar"}</button></>}>
+      <p style={{ margin: "0 0 12px", color: "var(--muted)" }}>Sua sessão expirou. Digite a senha para continuar nesta mesma tela. Nada do que você fez se perde.</p>
+      <div onKeyDown={(e) => { if (e.key === "Enter") entrar(); }}>
+        <label className="rot" htmlFor="reentrada-email">E-mail</label>
+        <input id="reentrada-email" className="inp" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErro(""); }} />
+        <label className="rot" htmlFor="reentrada-senha">Senha</label>
+        <input id="reentrada-senha" className="inp" type="password" autoComplete="current-password" value={senha} onChange={(e) => { setSenha(e.target.value); setErro(""); }} />
+      </div>
+      {erro && <div className="msg-erro" role="alert" style={{ marginTop: 8 }}>{erro}</div>}
+    </Modal>
+  );
+}
+
+function Login({ usuarios, onEntrar, aviso, progresso, guardadas, reabrindo }) {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -3356,6 +3422,7 @@ function Login({ usuarios, onEntrar, aviso, progresso, guardadas }) {
           {erro && <div className="msg-erro" role="alert" style={{ marginTop: -4, marginBottom: 8 }}>{erro}</div>}
           <button className="login-botao" disabled={entrando} onClick={entrar}>{entrando ? "Entrando" : "Entrar"}</button>
           {entrando && <p role="status" style={{fontSize:13,margin:'10px 0 0'}}>{progresso||'Confirmando acesso…'}</p>}
+          {reabrindo && !entrando && <p role="status" style={{fontSize:13,margin:'10px 0 0'}}>Reabrindo sua sessão neste aparelho…</p>}
         </div>
       </div>
       <div className="login-rodape">
@@ -6408,12 +6475,23 @@ export default function App() {
         clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso("");
         if(!AMBIENTE.DEMO && temSessao()){try{await registrarAcesso("logout","inatividade");}catch{ /* A ausência do evento permanece explícita no relatório. */ }}
         mutar((d) => d, "Sessão encerrada por inatividade");
-        compartilhado.close(); setUsuarioId(null); setAviso("Sessão encerrada depois de 2 horas sem uso. Entre de novo.");
+        esquecerSessaoGuardada(); compartilhado.close(); setUsuarioId(null); setAviso("Sessão encerrada depois de 2 horas sem uso. Entre de novo.");
       }
     }, 20000);
     return () => { eventos.forEach((e) => window.removeEventListener(e, marcar)); clearInterval(iv); avisoOciosoVisivel.current = false; setAvisoOcioso(""); };
   }, [usuarioId]); // eslint-disable-line
 
+  // PEND-24 (D7): ao abrir conectado, entra sozinho com a sessão guardada neste aparelho.
+  const [reabrindo, setReabrindo] = useState(false), tentouReabrir = useRef(false);
+  useEffect(() => {
+    if (AMBIENTE.DEMO || usuarioId || !db || tentouReabrir.current || navigator.onLine === false || !lerSessaoGuardada()) return;
+    tentouReabrir.current = true; setReabrindo(true);
+    (async () => {
+      try { const dados = await restaurarSessaoGuardada(); if (dados) await entrar(await perfilDaSessaoERP(dados)); }
+      catch { /* A tela de entrada continua; a sessão guardada só é esquecida quando o servidor a recusa. */ }
+      finally { setReabrindo(false); }
+    })();
+  }, [usuarioId, !db]); // eslint-disable-line react-hooks/exhaustive-deps
   // SYNC-M8: na tela de entrada, quantas alterações cada conta guarda aqui.
   const [guardadasLogin, setGuardadasLogin] = useState("");
   useEffect(() => {
@@ -6486,7 +6564,7 @@ export default function App() {
     if(!AMBIENTE.DEMO && temSessao()) {try{await registrarAcesso("logout","manual");}catch{falhaRegistro=true;}}
     const id = usuarioRef.current?.id;
     mutar((d) => { const q = d.usuarios.find((x) => x.id === id); if (q) { q.online = false; q.ultimaAtividade = new Date().toISOString(); } return d; }, "Saiu do sistema");
-    compartilhado.close();
+    esquecerSessaoGuardada(); compartilhado.close();
     setUsuarioId(null); setMenuAberto(false); setJanela(null);
     if(falhaRegistro)setAviso("Você saiu do sistema, mas não foi possível confirmar o registro da saída por falha de conexão.");
   };
@@ -6523,7 +6601,7 @@ export default function App() {
   const comercial = useComercialOffline({ db, usuario, mutar, setToast, carregarMunicipio });
   if (db) sincronizarTiposDocumento([...(db.tiposDocumento||[]),...Object.values(db.ajustesMunicipio||{}).flatMap(a=>a?.tiposDocumento||[])]);
   if (!db) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><style>{CSS}{UI_GUIDE_CSS}</style><Loader2 size={18} className="girando" />Carregando</div>;
-  if (!usuario) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`}><style>{CSS}{UI_GUIDE_CSS}</style><Login usuarios={db.usuarios} onEntrar={entrar} aviso={aviso} progresso={compartilhado.status} guardadas={guardadasLogin} /></div>;
+  if (!usuario) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`}><style>{CSS}{UI_GUIDE_CSS}</style><Login usuarios={db.usuarios} onEntrar={entrar} aviso={aviso} progresso={compartilhado.status} guardadas={guardadasLogin} reabrindo={reabrindo} /></div>;
 
   const perm = permissoes(usuario);
   const naHierarquia = ["municipios", "municipio", "remessa", "nucleo", "processo", "campo", "prf"].includes(rota.pag);
@@ -6663,6 +6741,7 @@ export default function App() {
       {respirar && <PausaRespirar onFechar={() => setRespirar(false)} />}
       {abrindoMunicipio && <div className="toast" role="status"><Loader2 size={16} className="girando" /> Carregando clientes de {abrindoMunicipio}…</div>}
       {toast && !abrindoMunicipio && (avisoPersistente(toast) ? <div className="toast toast-erro" role="alert"><span>{toast}</span><button type="button" className="toast-fechar" onClick={() => setToast("")} aria-label="Fechar aviso"><X size={16} /></button></div> : <div className="toast" role="alert">{toast}</div>)}
+      {!AMBIENTE.DEMO && <ReentradaSessao usuario={usuario} />}
       {avisoOcioso && <div className="toast toast-erro" role="alertdialog" aria-label="Sessão prestes a encerrar" style={{ bottom: 150, alignItems: "center", width: "min(520px, calc(100vw - 32px))" }}><span style={{ flex: 1 }}>{avisoOcioso}</span><button type="button" className="btn btn-sm" onClick={() => { ultimoUso.current = Date.now(); avisoOciosoVisivel.current = false; setAvisoOcioso(""); }}>Continuar</button></div>}
       {!AMBIENTE.DEMO && <AvisoAtualizacoesAdiadas />}
     </div>

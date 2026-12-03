@@ -10,14 +10,14 @@ import {classificarFalha,revisaoDeRecusa,podeRearmarCadastro,podeVerificarPrepar
 const PISO_RETOMADA_MS=15000,PAUSA_SESSAO_MS=5000,LIMITE_ERRO_SERVIDOR_REPETIDO=5,JANELA_ERRO_SERVIDOR_REPETIDO_MS=600000;
 import {remapearIdentidades} from './aliases-tipados.js';
 import {VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
-import {validarReciboOperacoes,reciboSemGravacao} from './recibo-operacoes.js';
+import {validarReciboOperacoes,reciboSemGravacao,reciboLocalDescartavel} from './recibo-operacoes.js';
 import {provaParaDescartar,provaParaArquivarComCopia,marcaDoPedido,decisaoSemGravacao,SAIDAS_SEM_GRAVACAO,basesDescartadas,podeReprepararSobreBaseDescartada} from './saidas-pendencias.js';
 import {leituraDivergenteComRecibo,atrasoReleituraDivergente,releituraAntecipada} from './estado-sincronizacao.js';
 import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
 import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
-import {conciliacoesFeitas,conciliacaoAutomaticaPendente,podeReavaliarConflito,marcarConflitoReavaliado} from './estado-sincronizacao.js';
+import {conciliacoesFeitas,conciliacaoAutomaticaPendente,podeReavaliarConflito,marcarConflitoReavaliado,marcadorConciliacao} from './estado-sincronizacao.js';
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 import {planoComposicao} from './composicao-intencoes.js';
@@ -377,6 +377,20 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   await requisicao(s.intencoes.add(novo));
   atual.estado='substituido';atual.substituidaPor=id;soltar(atual);
  });
+ // PEND-22: a legacy local receipt (no protocoloRecibo) that the request
+ // lookup answers with an explicit JSON null twice, in separate passes, was
+ // never issued by the server. Keep it aside and return the item to the normal
+ // unknown-result path: the next pass looks the same request up again and, on
+ // null, sends the same request and payload (compare-and-swap protected). A
+ // typed receipt always has its server row, so it is never discarded here.
+ const registrarReciboAusente=(item,ausencia)=>alterarReserva(item,atual=>{
+  if(ausencia!==null||!reciboLocalDescartavel(atual))throw erro('O recibo local mudou durante a consulta.','REVISAO_NECESSARIA');
+  atual.reciboAusenteServidor=(Number.isSafeInteger(atual.reciboAusenteServidor)?atual.reciboAusenteServidor:0)+1;
+  if(atual.reciboAusenteServidor<2)return;
+  atual.reciboLocalDescartado={recibo:atual.recibo,confirmadoEm:atual.confirmadoEm??null,em:agora()};
+  delete atual.recibo;delete atual.confirmadoEm;delete atual.erro;delete atual.reciboAusenteServidor;
+  atual.estado='resultado_desconhecido';atual.fase='recibo';atual.proximaTentativa=0;atual.divergencias=0;soltar(atual);
+ });
  const confirmarLeitura=item=>alterarReserva(item,atual=>{
   if(!atual.recibo)throw erro('A leitura não substitui o recibo de gravação.','RECIBO_AUSENTE');
   atual.estado='confirmado';atual.lidoEm=agora();soltar(atual);
@@ -625,7 +639,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   return transacao('readwrite',async s=>{
    const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
    if(!item||!podeConciliarRecusaAutomaticamente(item,tempo))return null;
-   item.conciliacaoAutomatica={...item.conciliacaoAutomatica,em:tempo,tentativas:conciliacoesFeitas(item)+1};item.atualizadoEm=tempo;
+   item.conciliacaoAutomatica=marcadorConciliacao(item,tempo);item.atualizadoEm=tempo;
    await requisicao(s.intencoes.put(item));return item;
   });
  }
@@ -639,7 +653,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    const novo=await requisicao(s.intencoes.get([conta,id]));
    const anterior=novo?.original?.substitui?await requisicao(s.intencoes.get([conta,novo.original.substitui])):null;
    if(!novo||novo.conciliacaoAutomatica||anterior?.estado!=='substituido'||anterior.substituidaPor!==id||!anterior.conciliacaoAutomatica)return null;
-   novo.conciliacaoAutomatica={em:anterior.conciliacaoAutomatica.em,tentativas:conciliacoesFeitas(anterior),de:anterior.id};
+   const {regras,extras}=anterior.conciliacaoAutomatica;
+   novo.conciliacaoAutomatica={em:anterior.conciliacaoAutomatica.em,tentativas:conciliacoesFeitas(anterior),de:anterior.id,...(regras!==undefined?{regras}:{}),...(extras!==undefined?{extras}:{})};
    await requisicao(s.intencoes.put(novo));return novo;
   });
  }
@@ -859,7 +874,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {registrarReciboAusente,contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.
@@ -987,6 +1002,10 @@ export async function processarIntencao(fila,opcoes){
    // the caller-token RPC before an automatic read-back can close it. A receipt
    // received from this pass's send or lookup needs no additional request.
    fase='recibo';const verificado=await passo(()=>consultarRecibo(item));conferir();
+   if(verificado===null&&reciboLocalDescartavel(item)&&typeof fila.registrarReciboAusente==='function'){
+    const atual=await fila.registrarReciboAusente(item,verificado);conferir();
+    if(!atual.recibo)return atual; // PEND-22: next pass takes the unknown-result path.
+   }
    if(!verificado||canonico(verificado)!==canonico(item.recibo))throw erro('O recibo antigo ainda não pôde ser verificado nesta conta. O original permanece preservado.','RECIBO_INCONCLUSIVO');
   }
   fase='releitura';await passo(()=>reler(item));conferir();return await fila.confirmarLeitura(item);

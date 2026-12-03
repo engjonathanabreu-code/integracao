@@ -11,6 +11,7 @@
 // dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {VERSAO_REGRAS_CONFIRMACAO} from '../src/estado-sincronizacao.js';
 import {podeConciliarRecusaAutomaticamente,conciliacaoAutomaticaPendente,proximaConciliacao,conciliacoesFeitas,requerRevisaoFila,orientacaoPendencia,
  LIMITE_CONCILIACOES_AUTOMATICAS,ESPERAS_CONCILIACAO_MS,podeReavaliarConflito,gruposDaIntencao,conflitoPreEnvio,
  LIMITE_REAVALIACOES_CONFLITO,PISO_REAVALIACAO_CONFLITO_MS} from '../src/estado-sincronizacao.js';
@@ -53,7 +54,7 @@ for(const colecao of MODULOS){
    let itens=await a.itens();
    const recusado=itens.find(i=>i.id===original.id),novo=itens.find(i=>i.original.substitui===original.id);
    assert.equal(recusado.estado,'substituido');assert.equal(recusado.erro.codigo,'PT409');
-   assert.deepEqual(recusado.conciliacaoAutomatica,{em:a.relogio.agora,tentativas:1});
+   assert.deepEqual(recusado.conciliacaoAutomatica,{em:a.relogio.agora,tentativas:1,regras:VERSAO_REGRAS_CONFIRMACAO});
    assert.deepEqual(a.chamadas.consultas,[original.pedido],'o pedido recusado foi consultado (null explícito) antes da substituição');
    assert.equal(a.chamadas.envios,1,'nada é reenviado na mesma passagem');
    assert.notEqual(novo.pedido,original.pedido);
@@ -110,7 +111,7 @@ test('PEND-11: teto de tentativas com relógio simulado — três junções, cad
   await passar(a);
   assert.deepEqual(await estados(a),['substituido','bloqueado_conflito'],'recusado de novo: a 2ª junção espera');
   let itens=await a.itens(),parado=itens.at(-1);
-  assert.deepEqual(parado.conciliacaoAutomatica,{em:t0,tentativas:1,de:original.id});
+  assert.deepEqual(parado.conciliacaoAutomatica,{em:t0,tentativas:1,de:original.id,regras:VERSAO_REGRAS_CONFIRMACAO});
   assert.equal(proximaConciliacao(parado),t0+ESPERAS_CONCILIACAO_MS[1]);
   // A fila agenda a passagem para o fim da espera, e não passa antes à toa.
   assert.equal(atrasoProximaPassagem(itens,a.relogio.agora),ESPERAS_CONCILIACAO_MS[1]);
@@ -122,7 +123,7 @@ test('PEND-11: teto de tentativas com relógio simulado — três junções, cad
   const t1=a.relogio.agora;
   await passar(a);
   itens=await a.itens();parado=itens.at(-1);
-  assert.equal(parado.estado,'bloqueado_conflito');assert.deepEqual(parado.conciliacaoAutomatica,{em:t1,tentativas:2,de:itens.at(-2).id});
+  assert.equal(parado.estado,'bloqueado_conflito');assert.deepEqual(parado.conciliacaoAutomatica,{em:t1,tentativas:2,de:itens.at(-2).id,regras:VERSAO_REGRAS_CONFIRMACAO});
   assert.equal(atrasoProximaPassagem(itens,a.relogio.agora),ESPERAS_CONCILIACAO_MS[2]);
   await passar(a,ESPERAS_CONCILIACAO_MS[2]-1);
   assert.equal((await a.itens()).length,3,'a 3ª espera é maior que a 2ª');
@@ -299,8 +300,8 @@ test('PEND-11: fila fictícia — o conflito de núcleo (antes fora da junção)
   const t1=f.relogio.agora;
   // Núcleo: substituído por um pedido novo, que herda a contagem.
   const recusado=alvo('conflito-envio-nucleo'),novo=(await f.fila.listar(CONTA_FICTICIA)).find(i=>i.original.substitui===recusado.id);
-  assert.equal(recusado.estado,'substituido');assert.deepEqual(recusado.conciliacaoAutomatica,{em:t1,tentativas:1});
-  assert.deepEqual(novo.conciliacaoAutomatica,{em:t1,tentativas:1,de:recusado.id});assert.equal(novo.estado,'pendente_local');
+  assert.equal(recusado.estado,'substituido');assert.deepEqual(recusado.conciliacaoAutomatica,{em:t1,tentativas:1,regras:VERSAO_REGRAS_CONFIRMACAO});
+  assert.deepEqual(novo.conciliacaoAutomatica,{em:t1,tentativas:1,de:recusado.id,regras:VERSAO_REGRAS_CONFIRMACAO});assert.equal(novo.estado,'pendente_local');
   // Ficha e meta: mesmo campo. Continuam em revisão, com a segunda tentativa contada.
   for(const n of ['conflito-envio-ficha','conflito-envio-meta']){
    assert.equal(alvo(n).estado,'bloqueado_conflito',n);assert.equal(alvo(n).conciliacaoAutomatica.tentativas,2,n);
@@ -457,7 +458,7 @@ test('PEND-11: a agenda marca uma passagem para o fim da espera da próxima jun�
  assert.equal(atrasoProximaPassagem([item({conciliacaoAutomatica:{em:agora-ESPERAS_CONCILIACAO_MS[1]+1,tentativas:1}})],agora),PISO_PASSAGEM_MS,'nunca abaixo do piso entre passagens');
  assert.equal(atrasoProximaPassagem([item({conciliacaoAutomatica:{em:agora,tentativas:1}})],agora),ESPERAS_CONCILIACAO_MS[1]);
  assert.equal(atrasoProximaPassagem([item({conciliacaoAutomatica:{em:agora-1000,tentativas:2}})],agora),ESPERAS_CONCILIACAO_MS[2]-1000);
- assert.equal(atrasoProximaPassagem([item({conciliacaoAutomatica:{em:agora,tentativas:LIMITE_CONCILIACOES_AUTOMATICAS}})],agora),null,'teto');
+ assert.equal(atrasoProximaPassagem([item({conciliacaoAutomatica:{em:agora,tentativas:LIMITE_CONCILIACOES_AUTOMATICAS,regras:VERSAO_REGRAS_CONFIRMACAO}})],agora),null,'teto');
  assert.equal(atrasoProximaPassagem([item({erro:{status:409,codigo:'PT409',categoria:'conflito',rejeicaoConfirmada:true,fase:'preparacao'}})],agora),null,'conflito da preparação espera sinal, não relógio');
  assert.equal(atrasoProximaPassagem([item({original:{...item().original,substitui:'outro'}})],agora),null,'substituição da revisão');
  assert.equal(atrasoProximaPassagem([item({recibo:{aliases:{}}})],agora),null);

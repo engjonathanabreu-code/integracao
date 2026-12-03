@@ -16,7 +16,11 @@ sem autorização explícita. A migration/PR 97 não é tocada.
 
 1. Um pedido (`id`) por intenção; reenvio nunca usa outra identidade.
 2. Resultado desconhecido após envio só se resolve com `integracao_consultar_pedido` (JSON `null` explícito = ausência).
-3. "Salvo"/confirmado exige recibo do servidor + releitura do efeito.
+3. "Salvo"/confirmado exige recibo do servidor. **PEND-21 (decisão D2, 03/12):** o recibo tipado
+   (`protocoloRecibo:1`) do mesmo pedido, válido para todas as operações, já é o comprovante; a releitura
+   seguinte só atualiza a tela e um valor mais novo ou canônico nela não segura o item
+   (`reciboComprovaGravacao`, `src/recibo-operacoes.js`). Recibo antigo (sem `protocoloRecibo`) continua
+   exigindo a releitura do efeito, campo a campo.
 4. O original da intenção é preservado até estado terminal; nada limpa IndexedDB/localStorage/filas reais.
 5. Recusa comprovada pelo servidor (status recebido) continua exigindo revisão.
 
@@ -625,3 +629,28 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
   as ocorrências com os eventos do aparelho.
 - **Nenhum campo novo em item antigo:** os campos novos (`vinculoReligadoRearmado`, a regra
   `codigo_cliente_repetido` em `erro`) só nascem em passagem nova. A fila fictícia abre igual (item (w)).
+
+## Adendo — Fase 3 (03/12/2026): confirmação, recibo local, grafias e sessão
+
+- **PEND-21 (decisão D2):** o recibo tipado (`protocoloRecibo:1`) do mesmo pedido, válido para todas as operações,
+  comprova a gravação (`reciboComprovaGravacao`, `src/recibo-operacoes.js`). A releitura seguinte só atualiza a
+  tela; um valor mais novo de outra pessoa ou a forma canônica do servidor não seguram mais o item como
+  `LEITURA_DIVERGENTE` (`confirmar` em `src/use-dados-compartilhados.js` e `confirmacoes.confirmar` com
+  `comprovado`). Arquivo lido diferente depois de gravação comprovada é reconhecido (`reconhecerArquivos`), sem
+  consumir versão local mais nova. Recibo antigo continua com a comparação campo a campo (garantia 3).
+- **PEND-22:** recibo antigo guardado só no aparelho (sem `protocoloRecibo`, com operações) que a consulta do pedido
+  responde com `null` explícito em duas passagens separadas é guardado à parte (`reciboLocalDescartado`) e o item
+  volta a `resultado_desconhecido`/fase `recibo`; a passagem seguinte consulta de novo e, com `null`, envia o mesmo
+  pedido e a mesma carga. Recibo tipado, consulta inconclusiva ou recibo diferente nunca descartam nada.
+- **PEND-23:** na preparação e na junção automática, grafias do status do CRM que diferem da atual só por
+  maiúsculas, acentos ou espaços ("Cliente Ativo") viram a grafia atual ("Cliente ativo") na cópia de comparação
+  (`src/status-crm-equivalente.js`). `VERSAO_REGRAS_CONFIRMACAO` passa a 4; a recusa que gastou as junções
+  automáticas com regras antigas ganha uma tentativa imediata, uma vez (`conciliacaoAutomatica.regras/extras`).
+  Situação da ficha: um codificador (`situacaoAtiva`) na criação e na edição.
+- **PEND-24 (decisão D7):** a sessão confirmada fica guardada no aparelho (`localStorage`,
+  `integracao-sessao-aparelho`: conta, token de acesso, token de renovação e validade), em todos os aparelhos.
+  Abas do mesmo aparelho renovam uma de cada vez (Web Locks) e adotam a sessão já renovada por outra, em vez de
+  reusar um token já trocado. Ao abrir conectado, o app entra sozinho; sessão recusada com a tela aberta mostra
+  "Entre novamente" por cima da mesma tela (só a mesma conta; tela, rascunho e fila ficam). Renovação recusada,
+  Sair, conta inativa e 2 horas sem uso esquecem a sessão guardada. Sem rede ao abrir, vale a entrada offline de
+  antes.
