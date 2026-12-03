@@ -1,5 +1,6 @@
 import {chaveCopiaCampo,divergenciasArquivos} from './arquivos-intencoes.js';
 import {copy,eq,temSessao,conteudoStorage,requisicao} from './dados-compartilhados.js';
+import {guardarConteudo,lerConteudo,marcarIndice,podarConfirmados,resumoLocal} from './arquivos-locais.js';
 
 let context=null,geracao=0;
 // PEND-30: devolutiva attachments (`integracao-devolutiva-v1-`) are no longer
@@ -8,18 +9,80 @@ let context=null,geracao=0;
 // Entries already queued in the old way still finish (the queue is not filtered).
 const recognized=/^integracao-(prf-modelo-(v4$|mun-v1-)|foto-v4-|timbrado-v1-|kml-v1-|campo-offline-v1$|comercial-offline-v1$|doc-offline-v1-)/;
 const privateKey=k=>/^integracao-(campo-offline|comercial-offline|doc-offline)/.test(k);
+// PEND-28: the stored queue keeps only references (`ref:{hash,tamanho}`) to one
+// local record per content (arquivos-locais.js), under a new key. The old key
+// (values inline) is still read: entries an older build writes there after the
+// migration are imported, and the migration empties it only after the new copy
+// and every content record are stored. In memory the queue keeps the values,
+// so capturarArquivos/obterArquivo and the journal see the same entries as before.
 const queueKey=owner=>`integracao-fila-arquivos-${owner}`;
+const queueKeyV2=owner=>`integracao-fila-arquivos-v2-${owner}`;
 const cacheKey=(owner,key)=>`integracao-cache-arquivo-${owner}-${key}`;
 const recordId=(owner,key)=>privateKey(key)?`${owner}|${key}`:key;
-const conferirContexto=c=>{if(context!==c)throw Object.assign(new Error('Sessão de arquivos alterada.'),{code:'SESSAO_ALTERADA'});};
+const sessaoAlterada=()=>Object.assign(new Error('Sessão de arquivos alterada.'),{code:'SESSAO_ALTERADA'});
+const conferirContexto=c=>{if(context!==c)throw sessaoAlterada();};
 const notify=(id,item)=>{const evento=new Event('integracao:arquivo-pendente');evento.detail={arquivos:{[id]:copy(item)}};globalThis.window?.dispatchEvent(evento);};
 const serializar=(c,fn)=>{const job=(c.corrente||Promise.resolve()).catch(()=>{}).then(fn);c.corrente=job;return job;};
+const lerJSON=v=>{if(v==null||v==='')return null;return typeof v==='string'?JSON.parse(v):v;};
+// Stored form of the queue: a reference per string value; null (a removal) as is.
+// Null when some value has no stored record yet (the stored copy proves nothing).
+function filaGravavel(c,queue=c.queue){
+ const out=copy(c.ilegiveis);
+ for(const [id,item] of Object.entries(queue)){
+  if(typeof item.value!=='string'){out[id]=copy(item);continue;}
+  const ref=c.refs.get(id);
+  if(ref?.version!==item.version)return null;
+  const {value,...resto}=item;out[id]={...copy(resto),ref:{hash:ref.hash,tamanho:ref.tamanho}};
+ }
+ return out;
+}
+async function referenciar(c,id,item){
+ if(typeof item.value!=='string')return;
+ const ref=await guardarConteudo(c.storage,c.owner,item.value);
+ await marcarIndice(c.storage,c.owner,ref.hash,{tamanho:ref.tamanho,criadoEm:Date.now()});
+ c.refs.set(id,{version:item.version,...ref});
+}
+async function persistirFila(c,queue=c.queue){
+ for(const [id,item] of Object.entries(queue))if(typeof item.value==='string'&&c.refs.get(id)?.version!==item.version)await referenciar(c,id,item);
+ await c.storage.set(queueKeyV2(c.owner),JSON.stringify(filaGravavel(c,queue)));
+}
+// A confirmed (or decided) version leaves the queue: its content record is
+// marked with the date, which starts the D6 count. Bytes stay until then.
+async function encerrarReferencia(c,id,item,campos){
+ const ref=c.refs.get(id);
+ if(ref?.version===item.version){await marcarIndice(c.storage,c.owner,ref.hash,campos);c.refs.delete(id);}
+}
 export async function abrirArquivos(actor,base,storage) {
   const owner=actor.erpRef,gen=++geracao;
   if(context?.owner===owner){context.rows=base.integracao_arquivos||[];return;}
-  const queue=JSON.parse(await storage.get(queueKey(owner))||'{}');
-  if(gen!==geracao)throw Object.assign(new Error('Sessão de arquivos alterada.'),{code:'SESSAO_ALTERADA'});
-  context={owner,rows:base.integracao_arquivos||[],queue,storage,copiasConferidas:new Map()};
+  const gravada=lerJSON(await storage.get(queueKeyV2(owner)))||{};
+  if(gen!==geracao)throw sessaoAlterada();
+  const legado=lerJSON(await storage.get(queueKey(owner)))||{};
+  if(gen!==geracao)throw sessaoAlterada();
+  const queue={},refs=new Map(),ilegiveis={};
+  for(const [id,item] of Object.entries(gravada)){
+   if(!item?.ref){queue[id]=item;continue;}
+   const {ref,...resto}=item;
+   const value=await lerConteudo(storage,owner,ref.hash).catch(()=>null);
+   // A missing record never becomes an empty or removed file: the stored entry
+   // is kept as is (and rewritten as is) until a newer version replaces it.
+   if(value===null)ilegiveis[id]=item;
+   else{queue[id]={...resto,value};refs.set(id,{version:item.version,hash:ref.hash,tamanho:ref.tamanho});}
+  }
+  // Old format: values inline. Anything there that the new copy does not have
+  // in that version was written later (by an older build) and wins.
+  const importadas=Object.entries(legado).filter(([id,item])=>item&&typeof item==='object'&&(!Object.hasOwn(queue,id)||queue[id].version!==item.version));
+  for(const [id,item] of importadas){queue[id]=item;delete ilegiveis[id];refs.delete(id);}
+  if(gen!==geracao)throw sessaoAlterada();
+  const c={owner,rows:base.integracao_arquivos||[],queue,refs,ilegiveis,storage,copiasConferidas:new Map()};
+  context=c;
+  if(Object.keys(legado).length){
+   // Migration: content records and the new copy first, then empty the old key.
+   // Any failure keeps the old key untouched (nothing is lost; retried next open).
+   await serializar(c,async()=>{
+    try{await persistirFila(c);conferirContexto(c);await storage.set(queueKey(owner),'{}');}catch{/* old key kept */}
+   });
+  }
 }
 export function fecharArquivos(){geracao++;context=null;}
 const copiaConferida=(c,id,arquivo)=>!!arquivo&&c.copiasConferidas.get(id)?.version===arquivo.version&&c.copiasConferidas.get(id)?.value===arquivo.value;
@@ -30,8 +93,12 @@ export const arquivosPendentes=()=>!!context&&Object.entries(context.queue).some
 export async function arquivosPendentesGravados(){
  const c=context;if(!c)return true;
  await (c.corrente||Promise.resolve()).catch(()=>{});
- let gravada;try{gravada=await c.storage.get(queueKey(c.owner));}catch{return false;}
- return context===c&&(gravada||'{}')===JSON.stringify(c.queue);
+ let gravada,legado;try{gravada=await c.storage.get(queueKeyV2(c.owner));legado=await c.storage.get(queueKey(c.owner));}catch{return false;}
+ if(context!==c)return false;
+ // Before the migration finished the old key is the stored copy.
+ if(gravada==null&&legado!=null&&legado!=='{}')return legado===JSON.stringify(c.queue);
+ const esperada=filaGravavel(c);
+ return !!esperada&&(gravada||'{}')===JSON.stringify(esperada);
 }
 // PEND-27: `ficha` is the id of the record (processos) that will cite this file,
 // known at capture time. Upload may run before that record is saved; the hint
@@ -44,22 +111,39 @@ export async function agendarArquivo(key,value,{ficha=null}={}) {
   if(prior && prior.value===value)return;
   const esperado=copiaConferida(c,id,prior)?c.copiasConferidas.get(id).dados:prior?prior.expected:row?.dados||null;
   c.queue[id]={key,value,version:crypto.randomUUID(),expected:copy(esperado),...(typeof ficha==='string'&&ficha&&!privateKey(key)?{ficha}:{})};
-  await c.storage.set(cacheKey(c.owner,key),JSON.stringify({value}));
-  await c.storage.set(queueKey(c.owner),JSON.stringify(c.queue));if(context===c)notify(id,c.queue[id]);
+  delete c.ilegiveis[id];
+  await referenciar(c,id,c.queue[id]);
+  const ref=c.refs.get(id);
+  await c.storage.set(cacheKey(c.owner,key),JSON.stringify(typeof value==='string'?{ref:{hash:ref.hash,tamanho:ref.tamanho}}:{value}));
+  await persistirFila(c);if(context===c)notify(id,c.queue[id]);
   });
+}
+// Cached text of a file: the content record, or the old inline value.
+async function valorDoCache(c,cached){
+ if(!cached)return null;
+ if(cached.ref?.hash){const v=await lerConteudo(c.storage,c.owner,cached.ref.hash).catch(()=>null);conferirContexto(c);return v;}
+ return cached.value??null;
+}
+async function guardarCache(c,key,path,value){
+ if(typeof value!=='string'){await c.storage.set(cacheKey(c.owner,key),JSON.stringify({path,value}));return null;}
+ const ref=await guardarConteudo(c.storage,c.owner,value);conferirContexto(c);
+ await c.storage.set(cacheKey(c.owner,key),JSON.stringify({path,ref:{hash:ref.hash,tamanho:ref.tamanho}}));
+ return ref;
 }
 export async function obterArquivo(key) {
   const c=context;if(!c||!recognized.test(key))return undefined;
   const id=recordId(c.owner,key),queued=c.queue[id];if(queued)return queued.value;
   const row=c.rows.find(r=>r.registro_id===id);
-  const cached=JSON.parse(await c.storage.get(cacheKey(c.owner,key))||'null');conferirContexto(c);
+  const cached=lerJSON(await c.storage.get(cacheKey(c.owner,key)));conferirContexto(c);
+  const local=await valorDoCache(c,cached);
   if(row) {
-    if(cached?.path===row.dados.path)return cached.value;
-    if(!temSessao()||globalThis.navigator?.onLine===false){if(cached)return cached.value;throw new Error('Conecte-se para baixar este arquivo neste aparelho.');}
+    // Pruned bytes (D6) read as "not on this device": downloaded again when online.
+    if(cached?.path===row.dados.path&&local!==null)return local;
+    if(!temSessao()||globalThis.navigator?.onLine===false){if(local!==null)return local;throw new Error('Conecte-se para baixar este arquivo neste aparelho.');}
     const value=await conteudoStorage(row.dados.path);conferirContexto(c);
-    await c.storage.set(cacheKey(c.owner,key),JSON.stringify({path:row.dados.path,value}));conferirContexto(c);return value;
+    await guardarCache(c,key,row.dados.path,value);conferirContexto(c);return value;
   }
-  if(cached)return cached.path?null:cached.value;
+  if(cached)return cached.path?null:local;
   // A previous account's private field package must never become this user's draft.
   if(privateKey(key)) {
     const legacyOwner=await c.storage.get('integracao-dono-base-local');conferirContexto(c);
@@ -67,6 +151,13 @@ export async function obterArquivo(key) {
   }
   return undefined;
 }
+// PEND-28 (D6): drops the local bytes of files confirmed at least 30 days ago
+// that no queued version still uses. Records, receipts and decisions stay.
+export async function podarArquivosLocais(opcoes={}){
+ const c=context;if(!c)return [];
+ return serializar(c,async()=>{conferirContexto(c);return podarConfirmados(c.storage,c.owner,new Set([...c.refs.values()].map(r=>r.hash)),opcoes);});
+}
+export async function resumoArquivosLocais(){const c=context;if(!c)return null;return resumoLocal(c.storage,c.owner);}
 function referencia(key,state,after,ficha=null) {
   if(/^integracao-(prf-modelo|timbrado)/.test(key))return {referencia_tabela:'integracao_config',referencia_id:null};
   if(privateKey(key))return {referencia_tabela:null,referencia_id:null};
@@ -171,11 +262,12 @@ export async function confirmarArquivos(sent,base) {
     const row=c.rows.find(r=>r.registro_id===id);
     if(next[id]?.version===item.version) {
       delete next[id];
-      await c.storage.set(cacheKey(c.owner,item.key),JSON.stringify({path:row?.dados.path,value:item.value}));
+      await guardarCache(c,item.key,row?.dados.path,item.value);conferirContexto(c);
+      await encerrarReferencia(c,id,item,{confirmadoEm:Date.now()});
     } else if(next[id]) next[id].expected=copy(row?.dados||null);
     conferirContexto(c);
   }
-  await c.storage.set(queueKey(c.owner),JSON.stringify(next));conferirContexto(c);c.queue=next;
+  await persistirFila(c,next);conferirContexto(c);c.queue=next;
   });
 }
 
@@ -192,9 +284,10 @@ export async function reconhecerArquivos(sent,base) {
    // Invalidate bytes instead of associating the submitted local value with a
    // different remote path. obterArquivo will fetch the authorized current file.
    await c.storage.set(cacheKey(c.owner,item.key),JSON.stringify({value:null}));conferirContexto(c);
+   await encerrarReferencia(c,id,item,{confirmadoEm:Date.now(),decisao:true});
    delete next[id];
   }
-  await c.storage.set(queueKey(c.owner),JSON.stringify(next));conferirContexto(c);
+  await persistirFila(c,next);conferirContexto(c);
   c.rows=rows;c.queue=next;
  });
 }
