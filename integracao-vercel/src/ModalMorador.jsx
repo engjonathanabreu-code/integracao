@@ -15,8 +15,9 @@ import { confirmacaoSaidaNovoMorador } from './interface-regras-onda2.js';
 import { exigirAnaliseReal, motivosBotaoBloqueado, podeSimularAnalise } from './interface-regras.js';
 import { so, cpfValido, DOC_TIPOS, COM_CONJUGE, preenchido, unidadesDe } from './requisitos-moradores.js';
 import { descreverCadastros } from './documento-repetido.js';
+import { aplicarNovaUnidade, ehOrigemDaNovaUnidade, mesmoCadastro, remessasParaNovaUnidade, textoNovaUnidade } from './nova-unidade.js';
 import { useState, useRef, useEffect } from "react";
-import { TIPOS_ACEITOS, ROTULOS, clone, uid, fmtCPF, dataBR, setPath, impressaoDigital, processoVazio, extrair, regrasAplicaveis, analisarDocumentoIA, simularAnalise, montarLinhas, municipioDe, nomeRemessa, codigoCliente, Tag, Modal, ModalConfirmar, procurarDocumentoRepetido, ondeCadastro, regrasDoMunicipio, AMBIENTE } from './App.jsx';
+import { TIPOS_ACEITOS, ROTULOS, clone, uid, fmtCPF, dataBR, setPath, impressaoDigital, processoVazio, extrair, regrasAplicaveis, analisarDocumentoIA, simularAnalise, montarLinhas, municipioDe, nomeRemessa, codigoCliente, Tag, Modal, ModalConfirmar, procurarDocumentoRepetido, ondeCadastro, regrasDoMunicipio, AMBIENTE, DOC_CATEGORIA } from './App.jsx';
 
 function montarMorador(db, municipioId, dados) {
   const numero = proximoNumeroCliente(db, dados.remessaId);
@@ -41,13 +42,16 @@ function montarMorador(db, municipioId, dados) {
 
 function proximoNumeroCliente(db, remessaId) { return proximoNumeroLivreMorador((db._baseArquivo || db).processos, remessaId, (n) => codigoCliente(db, remessaId, n)); }
 
-function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFechar, onAdicionarUnidade }) {
-  const remessas = db.remessas.filter((r) => r.municipioId === municipio.id).sort((a, b) => a.numero - b.numero);
+function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFechar, onAdicionarUnidade, copiarDe = null }) {
+  // Nova unidade do mesmo cliente (Fase 3): o cadastro novo é uma cópia do de origem, em outra remessa.
+  const [origem, setOrigem] = useState(copiarDe);
+  const todasRemessas = db.remessas.filter((r) => r.municipioId === municipio.id).sort((a, b) => a.numero - b.numero);
+  const remessas = origem ? remessasParaNovaUnidade(todasRemessas, origem) : todasRemessas;
   const [passo, setPasso] = useState(1);
-  const [remessaId, setRemessaId] = useState(remessaPadrao || remessas[0]?.id || "");
-  const [nome, setNome] = useState("");
-  const [telefone, setTelefone] = useState("");
-  const [cpf, setCpf] = useState("");
+  const [remessaId, setRemessaId] = useState(() => (remessas.some((r) => r.id === remessaPadrao) ? remessaPadrao : remessas[0]?.id || ""));
+  const [nome, setNome] = useState(copiarDe?.requerente?.nome || "");
+  const [telefone, setTelefone] = useState(copiarDe?.requerente?.telefone ? formatarTelefone(copiarDe.requerente.telefone) : "");
+  const [cpf, setCpf] = useState(copiarDe?.requerente?.cpf ? fmtCPF(copiarDe.requerente.cpf) : "");
   const [tocouCpf, setTocouCpf] = useState(false);
   const [confirmaDup, setConfirmaDup] = useState(false);
   const [qtdUnidades, setQtdUnidades] = useState(1);
@@ -86,13 +90,18 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
     return () => { vivo = false; clearTimeout(t); };
   }, [cpf]); // eslint-disable-line react-hooks/exhaustive-deps
   const docAtual = docRepetido.cpf === so(cpf) ? docRepetido : { outros: [], conferindo: cpfValido(cpf) };
-  const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup, documentoRepetido: docAtual.outros.length, confirmaDocumentoRepetido: confirmaDocRepetido, conferindoDocumento: docAtual.conferindo }, db.processos, (db._baseArquivo || db).processos);
-  const docFora = cpfOk && !cpfDup ? docAtual.outros : [];
+  // A origem da nova unidade não conta como CPF repetido: é a mesma pessoa, de propósito.
+  const outrosDoc = docAtual.outros.filter((o) => !ehOrigemDaNovaUnidade(o, origem));
+  const { cpfOk, cpfDup, nomeDup, codigoDuplicado, erros } = conferirNovoMorador({ remessaId, prefixoMunicipio, codigoGerado, nome, cpf, confirmaDup, documentoRepetido: outrosDoc.length, confirmaDocumentoRepetido: confirmaDocRepetido, conferindoDocumento: docAtual.conferindo }, db.processos, (db._baseArquivo || db).processos);
+  const docFora = cpfOk && !cpfDup ? outrosDoc : [];
+  // Cadastro do mesmo CPF em outra remessa deste município, já aberto neste aparelho: pode virar a origem da nova unidade.
+  const fichaCompleta = (o) => (db.processos || []).find((p) => mesmoCadastro(p, o) && !p._resumo);
+  const copiavel = !origem ? docFora.map(fichaCompleta).find((p) => p && p.municipioId === municipio.id && p.remessaId !== remessaId) : null;
 
   if (!remessas.length) {
     return (
-      <Modal titulo="Novo cliente" onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Entendi</button>}>
-        <p style={{ margin: 0 }}>{municipio.nome} ainda não tem remessa. Todo cliente precisa estar em uma remessa: crie a remessa primeiro.</p>
+      <Modal titulo={origem ? `Nova unidade de ${origem.codigo}` : "Novo cliente"} onFechar={onFechar} rodape={<button className="btn" onClick={onFechar}>Entendi</button>}>
+        <p style={{ margin: 0 }}>{origem ? `${municipio.nome} não tem outra remessa além da de ${origem.codigo}. Crie a remessa da nova unidade primeiro; outra unidade na mesma remessa é adicionada como letra no código do cliente.` : `${municipio.nome} ainda não tem remessa. Todo cliente precisa estar em uma remessa: crie a remessa primeiro.`}</p>
       </Modal>
     );
   }
@@ -103,6 +112,7 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
     const semContato = alertaSemContatoMorador(telefone);
     if (semContato && !window.confirm(semContato)) return;
     const np = montarMorador(db, municipio.id, { remessaId, nome, telefone, cpf, qtdUnidades }); // nasce sem núcleo; ele é escolhido depois, na ficha
+    if (origem) Object.assign(np, aplicarNovaUnidade(np, origem, { categorias: DOC_CATEGORIA, manterDoNovo: true })); // nome, CPF e telefone ficam os digitados aqui
     np.id = idMorador.current;
     definirRascunho(np);
     setPasso(2);
@@ -217,9 +227,10 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
   if (passo === 1) {
     return (
       <>
-      <Modal titulo="Novo cliente" largura={560} onFechar={fechar}
+      <Modal titulo={origem ? `Nova unidade de ${origem.codigo}` : "Novo cliente"} largura={560} onFechar={fechar}
         rodape={<>{erros.length > 0 && <span id="mmotivos" className="ajuda" role="status" style={{ flex: "1 1 100%", margin: 0, textAlign: "right" }}>{motivosBotaoBloqueado(erros)}</span>}<button className="btn" onClick={fechar}>Voltar</button><button className="btn btn-primario" disabled={erros.length > 0} aria-describedby={erros.length > 0 ? "mmotivos" : undefined} onClick={avancar}>Continuar para os documentos<ChevronRight size={15} /></button></>}>
         {etapas}
+        {origem && <div className="tag tag-ok" data-nova-unidade={origem.codigo} style={{ marginBottom: 12, borderRadius: 10, padding: "10px 12px", whiteSpace: "normal", display: "block" }}>{textoNovaUnidade(origem)}</div>}
         <div className="fg" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <div>
             <span className="rot">Município</span>
@@ -269,7 +280,8 @@ function ModalMorador({ db, usuario, municipio, remessaPadrao, onSalvar, onFecha
         )}
         {docFora.length > 0 && (
           <div className="tag tag-pend" style={{ marginTop: 12, borderRadius: 10, padding: "10px 12px", whiteSpace: "normal", display: "block" }}>
-            <div style={{ marginBottom: 8 }}>Este CPF já está em {descreverCadastros(docFora, (o) => ondeCadastro(db, o))}. Se for outra unidade da mesma pessoa, abra o cadastro existente e adicione a unidade por lá.</div>
+            <div style={{ marginBottom: 8 }}>Este CPF já está em {descreverCadastros(docFora, (o) => ondeCadastro(db, o))}. {copiavel ? `Se for outra unidade da mesma pessoa, em outro lote, crie a nova unidade nesta remessa: o cadastro de ${copiavel.codigo} é copiado, com código novo.` : "Se for outra unidade da mesma pessoa, abra o cadastro existente e use Nova unidade em outra remessa."}</div>
+            {copiavel && perm.criarMoradores && <button className="btn btn-sm btn-primario" style={{ marginBottom: 8 }} onClick={() => { setOrigem(copiavel); setNome(copiavel.requerente?.nome || nome); if (copiavel.requerente?.telefone && !telefone) setTelefone(formatarTelefone(copiavel.requerente.telefone)); }}><Plus size={14} />Nova unidade: copiar o cadastro de {copiavel.codigo}</button>}
             <label className="flex items-center gap-2" style={{ fontWeight: 500, color: "var(--text)" }}><input type="checkbox" checked={confirmaDocRepetido} onChange={(e) => setConfirmaDocRepetido(e.target.checked)} style={{ accentColor: "#0F5F5B" }} />Cadastrar como outro cliente mesmo assim</label>
           </div>
         )}

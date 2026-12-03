@@ -136,7 +136,7 @@ test('UI-C5: fechar o Novo morador pergunta antes sempre que houver algo digitad
  const morador=declaracoes('ModalMorador.jsx','ModalMorador');
  assert.match(morador,/const fechar = \(\) => \{ const saida = confirmacaoSaidaNovoMorador\(\{ passo, nome, telefone, cpf, documentosAnalisados: fila\.filter\(\(i\) => i\.estado === "ok"\)\.length \}\); if \(saida\) setConfirmarSaida\(saida\); else \{ descartarTudo\(\); onFechar\(\); \} \};/);
  const passo1=morador.slice(morador.indexOf('if (passo === 1) {'),morador.indexOf('  return (\n    <Modal titulo={`Documentos de'));
- assert.match(passo1,/<Modal titulo="Novo cliente" largura=\{560\} onFechar=\{fechar\}/,'X e Esc passam pela pergunta');
+ assert.match(passo1,/<Modal titulo=\{origem \? `Nova unidade de \$\{origem\.codigo\}` : "Novo cliente"\} largura=\{560\} onFechar=\{fechar\}/,'X e Esc passam pela pergunta');
  assert.match(passo1,/<button className="btn" onClick=\{fechar\}>Voltar<\/button>/,'Voltar também');
  assert.match(passo1,/\{confirmarSaida && <ModalConfirmar \{\.\.\.confirmarSaida\} onFechar=\{\(\) => setConfirmarSaida\(null\)\} onConfirmar=\{\(\) => \{ setConfirmarSaida\(null\); descartarTudo\(\); onFechar\(\); \}\} \/>\}\n      <\/>/,'a pergunta existe no primeiro passo');
  assert.equal(morador.split('<ModalConfirmar {...confirmarSaida}').length,3,'e continua no segundo');

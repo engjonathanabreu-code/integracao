@@ -70,7 +70,9 @@ test('COD-C4: Novo morador confere o CPF em outras remessas e municípios antes 
  const mesmaRemessa=conferirNovoMorador({...entrada,documentoRepetido:1},[{remessaId:'r1',codigo:'CAM_001',requerente:{nome:'X',cpf:CPF}}],[]);
  assert.deepEqual(mesmaRemessa.erros,['Confirme o cadastro com CPF repetido'],'na mesma remessa vale o aviso que já existia');
  assert.match(novo,/procurarDocumentoRepetido\(db, \{ id: idMorador\.current \}, d\)/);
- assert.match(novo,/documentoRepetido: docAtual\.outros\.length, confirmaDocumentoRepetido: confirmaDocRepetido, conferindoDocumento: docAtual\.conferindo/);
+ // Fase 3 (nova unidade): o cadastro de origem da cópia não conta como CPF repetido.
+ assert.match(novo,/const outrosDoc = docAtual\.outros\.filter\(\(o\) => !ehOrigemDaNovaUnidade\(o, origem\)\);/);
+ assert.match(novo,/documentoRepetido: outrosDoc\.length, confirmaDocumentoRepetido: confirmaDocRepetido, conferindoDocumento: docAtual\.conferindo/);
  assert.match(novo,/Este CPF já está em \{descreverCadastros\(docFora, \(o\) => ondeCadastro\(db, o\)\)\}/);
 });
 

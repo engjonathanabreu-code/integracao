@@ -65,7 +65,7 @@ function FichaCliente({titulo,fechar,children,compacta=false,ocupado=false,later
  // lateral: só a ficha completa. Continua um <dialog> modal (mesmo foco, Esc e backdrop); o CSS o posiciona como gaveta à direita (folha inferior no celular).
  return <dialog ref={ref} className={`crm-ficha-dialogo${compacta?' crm-lead-dialogo':''}${lateral?' crm-ficha-lateral':''}`} aria-label={titulo} onCancel={e=>{e.preventDefault();if(!ocupado)fechar();}}><button className="btn crm-ficha-fechar" aria-label={compacta?"Fechar cadastro":"Fechar ficha"} disabled={ocupado} onClick={fechar}><X size={20}/></button>{lateral?<div className="crm-ficha-corpo">{children}</div>:children}</dialog>;
 }
-export default function CRM({usuario,db,ir,mutar,abrirCliente,pedidoAgente,onRegistroAgente}) {
+export default function CRM({usuario,db,ir,mutar,abrirCliente,pedidoAgente,onRegistroAgente,copiarNovaUnidade}) {
   const chaveVisao=`integracao-crm-visao-v1:${usuario.erpRef||usuario.id}`;
   const [preferenciaVisao,setPreferenciaVisao]=useState(()=>({chave:chaveVisao,modo:lerVisaoFunil(chaveVisao)}));
   const visao=preferenciaVisao.chave===chaveVisao?preferenciaVisao.modo:lerVisaoFunil(chaveVisao);
@@ -136,7 +136,9 @@ export default function CRM({usuario,db,ir,mutar,abrirCliente,pedidoAgente,onReg
   const followupCard=c=><ResumoFollowUp pendente={m.dados?.followups.find(f=>f.card_id===c.id)} abrir={()=>abrirFicha(c,'followup')}/>;
   const chatwootCard=c=>!resumoAtual?<p className="crm-chatwoot-resumo">Carregando resumo do Chatwoot…</p>:resumoAtual.erro?<p className="crm-chatwoot-resumo">Resumo do Chatwoot indisponível.</p>:<ResumoChatwoot resumo={resumoAtual.linhas.find(r=>r.card_id===c.id)}/>;
   const ativado=(c,status,ok)=>{if(ok&&status==='Cliente ativo'){setSelecionado(null);setForm(null);setAvisoLead(`${nomeCard(c)} passou a Cliente ativo e saiu do funil. O registro fica nos relatórios de clientes ativados.`);}return ok;};
-  const statusCard=(c,ficha=false)=>{const sug=ficha&&sugestao?.id===c.id?sugestao.etapa:null;return <NegociacaoCRM key={c.id+(sug||'')} statusSugerido={sug} card={c} ocupado={m.ocupado} onSalvar={async(dados,anterior,concluir)=>m.executar(()=>salvarNegociacaoCRM(c.id,dados,anterior),resultado=>{const salvo=Array.isArray(resultado)?resultado[0]:resultado;concluir?.(salvo);ativado(c,salvo.status,true);})} onConverter={async(fn,status)=>ativado(c,status,await m.executar(fn))}/>;};
+  const novaUnidadeCopiada=async pedido=>{const falhou='A venda foi registrada com um cadastro novo, mas as fichas não puderam ser abertas agora para copiar os dados do cliente. Abra o cadastro novo e confira os dados.';
+   try{const r=await copiarNovaUnidade(pedido);setAvisoLead(r?`Cadastro ${r.novo} criado como nova unidade de ${r.origem}: os dados do cliente foram copiados e seguem independentes.`:falhou);}catch{setAvisoLead(falhou);}};
+  const statusCard=(c,ficha=false)=>{const sug=ficha&&sugestao?.id===c.id?sugestao.etapa:null;return <NegociacaoCRM key={c.id+(sug||'')} statusSugerido={sug} card={c} ocupado={m.ocupado} onSalvar={async(dados,anterior,concluir)=>m.executar(()=>salvarNegociacaoCRM(c.id,dados,anterior),resultado=>{const salvo=Array.isArray(resultado)?resultado[0]:resultado;concluir?.(salvo);ativado(c,salvo.status,true);})} onConverter={async(fn,status)=>ativado(c,status,await m.executar(fn))} onNovaUnidade={copiarNovaUnidade?novaUnidadeCopiada:null}/>;};
   // Único código novo que grava ao mover etapa (arrastar ou Avançar): mesma função, mesmo m.executar e mesma validação da ficha. Sem atualização otimista.
   // Quando falta dado (município e remessa do lead, CPF, forma de negociação) nada é gravado: a ficha abre com a etapa pré-selecionada.
   const moverItem=async(item,destino,{confirmado=false}={})=>{

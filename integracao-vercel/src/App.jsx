@@ -16,6 +16,7 @@ import {metaArquivada,metasAtivas} from './metas-arquivo.js';
 import Mailing from './Mailing.jsx';
 import {useMailingCount} from './use-mailing-count.js';
 import { proximoNumeroMorador, codigoMoradorAoGravar } from "./codigo-morador.js";
+import { aplicarNovaUnidade } from "./nova-unidade.js";
 import { useRenumeracaoCodigoCliente } from "./renumeracao-codigo-cliente.js";
 import {escopoRegrasMunicipio,alterarRegrasMunicipio} from './regras-municipio.js';
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
@@ -1923,7 +1924,8 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     const codigoPrevisto = info.codigoPrevisto || np.codigo, renumerado = recodificar(db) || codigoPrevisto !== np.codigo;
     const nomeR = nomeRemessa(db, remessaDe(db, np.remessaId));
     const textoDocs = info.docs ? `. ${info.docs} ${info.docs === 1 ? "documento analisado" : "documentos analisados"}${info.simulados ? ` (${info.simulados} em simulação)` : ""}, ${info.campos} ${info.campos === 1 ? "campo preenchido" : "campos preenchidos"} pela IA, arquivos descartados` : ". Sem documentos no cadastro";
-    mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoDocs}` });
+    const textoCopia = np.novaUnidadeDe ? `. Nova unidade de ${np.novaUnidadeDe.codigo}: cadastro copiado${np.docs?.length ? `, com ${np.docs.length} ${np.docs.length === 1 ? "documento pessoal" : "documentos pessoais"}` : ""}` : "";
+    mutar((d) => { if (d.processos.some((p) => p.id === np.id)) return d; recodificar(d); d.processos.push(np); return d; }, "Morador cadastrado", { ...(info.idOperacao ? { id: info.idOperacao } : {}), municipioId: municipio.id, remessaId: np.remessaId, processoId: np.id, detalhe: `${np.codigo} em ${nomeR}, sem núcleo${textoCopia}${textoDocs}` });
     const aviso = renumerado ? `O código ${codigoPrevisto} já estava em uso; o cliente recebeu ${np.codigo}. ` : "";
     // The record is queued on this device; the sync bar reports the server confirmation (SYNC-C5).
     if (info.proximo) { setModal({ tipo: "morador", municipio, remessaId: np.remessaId, chave: uid("cad") }); setToast(`${aviso}${np.codigo} guardado neste aparelho; enviando ao servidor. Digite o próximo cliente.`); return; }
@@ -1946,7 +1948,7 @@ function useCadastros({ db, usuario, ir, mutar, setToast }) {
     : modal.tipo === "remessa" ? <ModalRemessa db={db} municipio={modal.municipio} inicial={modal.inicial} onSalvar={salvarRemessa(modal.municipio, modal.inicial)} onFechar={fechar} />
     : modal.tipo === "criterio" ? <Modal titulo={`Critério REURB-S — ${modal.municipio.nome}`} largura={900} onFechar={fechar}><AbaRegrasMunicipio db={db} municipio={modal.municipio} usuario={usuario} mutar={mutar} setToast={setToast} abaInicial="criterio" /></Modal>
     : modal.tipo === "nucleo" ? <ModalNucleo db={db} municipio={modal.municipio} inicial={modal.inicial} remessaPadrao={modal.remessaId} perm={perm} onSalvar={salvarNucleo(modal.municipio, modal.inicial)} onFechar={fechar} />
-    : modal.tipo === "morador" ? <ModalMorador key={modal.chave || "morador"} db={db} usuario={usuario} municipio={modal.municipio} remessaPadrao={modal.remessaId} onSalvar={salvarMorador(modal.municipio)} onFechar={fechar} onAdicionarUnidade={adicionarUnidade} />
+    : modal.tipo === "morador" ? <ModalMorador key={modal.chave || "morador"} db={db} usuario={usuario} municipio={modal.municipio} remessaPadrao={modal.remessaId} copiarDe={modal.copiarDe || null} onSalvar={salvarMorador(modal.municipio)} onFechar={fechar} onAdicionarUnidade={adicionarUnidade} />
     : modal.tipo === "vincular" ? <ModalVincular db={db} nucleo={modal.nucleo} onSalvar={vincular(modal.nucleo)} onFechar={fechar} />
     : modal.tipo === "trazer" ? <ModalTrazer db={db} remessa={modal.remessa} onSalvar={(nuc) => vincular(nuc)(modal.remessa.id)} onFechar={fechar} />
     : null;
@@ -6615,6 +6617,16 @@ export default function App() {
     if (!ficha || ficha._resumo) throw new Error('Não foi possível carregar a ficha deste cliente. Tente novamente.');
     await ir({ pag: "processo", id: ficha.id, aba: "cadastro" });
   };
+  // Nova unidade vendida no CRM (Fase 3): a conversão criou o cadastro novo na remessa escolhida;
+  // os dados pessoais do cliente de origem são copiados para ele por uma gravação comum da ficha.
+  const copiarNovaUnidade = async ({ origem, novo, municipio }) => {
+    const carga = await carregarMunicipio(municipio);
+    const achar = (id) => (carga?.processos || []).find((p) => (p.financeiroRef === id || p.id === id) && !p._resumo);
+    const o = achar(origem), n = achar(novo);
+    if (!o || !n || o.id === n.id) return null;
+    await mutar((d) => { const q = d.processos.find((x) => x.id === n.id); if (q) Object.assign(q, aplicarNovaUnidade(q, o, { categorias: DOC_CATEGORIA, manterDoNovo: true })); return d; }, "Nova unidade do cliente", { municipioId: n.municipioId, remessaId: n.remessaId, processoId: n.id, detalhe: `${n.codigo}: cadastro copiado de ${o.codigo} (venda no CRM)` });
+    return { origem: o.codigo, novo: n.codigo };
+  };
   const executarAgente=async(task)=>{
     if(!usuario||usuario.ativo===false)throw Error('Usuário inativo');
     if(['CRM','Lead'].includes(task.tipo)){if(!podeUsarAgenteComercial(usuario)){setToast('Seu usuário não tem acesso comercial ao CRM.');return;}await ir({pag:'crm',agente:true,pedido:task.pedido,tipo:task.tipo,id:task.id,modo:task.modo,conteudo:task.conteudo,ajustes:task.ajustes,preenchimento:task.preenchimento,nonce:task.nonce||crypto.randomUUID()});return;}
@@ -6705,7 +6717,7 @@ export default function App() {
           {rota.pag === "campoOffline" && <PaginaCampoOffline key={`${rota.aba || "topografia"}_${rota.nucleoId || "lista"}`} {...props} nucleoId={rota.nucleoId} aba={rota.aba} />}
           {["processos","andamentos","semanal"].includes(rota.pag) && <div className="crm-nav" style={{padding:"12px 18px"}}><button className="btn" onClick={()=>ir({pag:"processos"})}><Columns3 size={17} aria-hidden="true"/>Processos</button><button className="btn" onClick={()=>ir({pag:"andamentos"})}><History size={17} aria-hidden="true"/>Andamentos</button>{acessoCRM(usuario).pos&&<button className="btn" onClick={()=>ir({pag:"semanal"})}><CalendarDays size={17} aria-hidden="true"/>Gestão Semanal</button>}</div>}
           {rota.pag === "processos" && <PaginaProcessos {...props} />}
-          {rota.pag === "crm" && <CRM key={rota.agente?rota.nonce:undefined} pedidoAgente={rota.agente?rota:null} onRegistroAgente={(action,before,after)=>registrarAcaoNativa(usuario,action,'CRM',before,after,{status:'confirmada pelo CRM'})} {...props} />}
+          {rota.pag === "crm" && <CRM key={rota.agente?rota.nonce:undefined} copiarNovaUnidade={copiarNovaUnidade} pedidoAgente={rota.agente?rota:null} onRegistroAgente={(action,before,after)=>registrarAcaoNativa(usuario,action,'CRM',before,after,{status:'confirmada pelo CRM'})} {...props} />}
           {rota.pag === "marketing" && <Marketing {...props} />}
           {rota.pag === "andamentos" && <Andamentos {...props} />}
           {rota.pag === "semanal" && <GestaoSemanal {...props} />}
