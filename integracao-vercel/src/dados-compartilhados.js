@@ -15,13 +15,15 @@ import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNo
 import {FILTRO_HISTORICO_RESUMO,juntarHistoricoMetas} from './historico-metas.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
 import {tempoLimiteEnvioMs,anexoJaEnviado,registrarAnexoEnviado} from './envio-anexos.js';
+import {esperadoNaExclusao,esperadoComplementoNaExclusao} from './exclusao-sem-disputa.js';
 // PEND-23 (C-confirmacao #14): one encoder of the ficha's situação for both
 // creation and edit. Only "Ativo" is active; the projection (situacao===
 // 'Ativo')===ativo then reads back the same situação that was saved.
 export const situacaoAtiva=v=>v==='Ativo';
-import {esperadoNaExclusao,esperadoComplementoNaExclusao} from './exclusao-sem-disputa.js';
 // Canonical ERP rows are read in place. Only explicit user edits produce writes.
-// Tokens stay in memory; local storage contains drafts, never credentials.
+// PEND-24 (decisão D7, 03/12): the device keeps the session (sessao-aparelho
+// below) so it renews by itself after a reload; leaving the system, or 2 hours
+// without use, forgets it. Other local storage holds drafts, never credentials.
 export const configERP = {
   url: import.meta.env?.VITE_ERP_SUPABASE_URL || 'https://ycdsyilyvaxslkwbkxyo.supabase.co',
   chave: import.meta.env?.VITE_ERP_SUPABASE_KEY || 'sb_publishable_A7fw5Et4_bfUnqohpGajCw_nfhT-3a4',
@@ -83,20 +85,70 @@ export function definirSessao(dados) {
   if (!dados || !session || !dados.user?.id || dados.user.id !== session.user?.id) { indiceSessao++; indiceJob = null; indiceAnterior = null; invalidarIndiceClientes(); }
   session = dados ? { ...dados, expires_at: expiracaoSessao(dados) } : null;
   mudarEstadoSessao(dados?'valida':'ausente',undefined,!!dados); }
+// PEND-24 (D7): the session kept on this device, shared by its tabs. One
+// refresh at a time across tabs (Web Locks): a tab whose refresh token was
+// already rotated by another adopts the newer session instead of reusing the
+// old token, which the server could treat as reuse and end every session.
+const CHAVE_SESSAO_APARELHO='integracao-sessao-aparelho';
+const TRAVA_SESSAO='integracao-sessao-renovacao';
+export function lerSessaoGuardada(){
+  try{
+    const g=JSON.parse(globalThis.localStorage?.getItem(CHAVE_SESSAO_APARELHO)||'null');
+    return g&&typeof g.conta==='string'&&typeof g.refresh_token==='string'&&g.refresh_token&&typeof g.access_token==='string'&&Number.isFinite(g.expires_at)?g:null;
+  }catch{return null;}
+}
+function gravarSessaoGuardada(s){
+  try{globalThis.localStorage?.setItem(CHAVE_SESSAO_APARELHO,JSON.stringify({conta:s.user.id,access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at,em:Date.now()}));}catch{/* Sem armazenamento: a sessão continua só nesta aba. */}
+}
+export function esquecerSessaoGuardada(){try{globalThis.localStorage?.removeItem(CHAVE_SESSAO_APARELHO);}catch{/* Nada guardado para apagar. */}}
+// Called once the account was confirmed (active profile): keep this session on the device.
+export function guardarSessaoAtual(){if(session?.user?.id&&session.refresh_token)gravarSessaoGuardada(session);}
+const comTravaSessao=fn=>{const travas=globalThis.navigator?.locks;return travas?.request?travas.request(TRAVA_SESSAO,fn):fn();};
+const pedirRenovacao=(refresh_token,signal)=>fetch(`${configERP.url}/auth/v1/token?grant_type=refresh_token`,{method:'POST',headers:{apikey:configERP.chave,'Content-Type':'application/json'},body:JSON.stringify({refresh_token}),signal});
+// Opening the app, or a session refused while the screen stays open: reuse the
+// session kept on this device for the same account (conta = profile id). Null
+// when there is none, it belongs to another account or the server refused it
+// (then it is forgotten). A network failure throws and keeps it.
+export function restaurarSessaoGuardada({conta=null}={}){
+  return comTravaSessao(async()=>{
+    const g=lerSessaoGuardada();
+    if(!g||conta&&g.conta!==conta)return null;
+    let dados;
+    if(g.expires_at>Date.now()+MARGEM_RENOVACAO_MS)dados={access_token:g.access_token,refresh_token:g.refresh_token,expires_in:(g.expires_at-Date.now())/1000,user:{id:g.conta}};
+    else{
+      const r=await pedirRenovacao(g.refresh_token,AbortSignal.timeout(25000));
+      if(!r.ok){if([400,401,403].includes(r.status)&&lerSessaoGuardada()?.refresh_token===g.refresh_token)esquecerSessaoGuardada();if([400,401,403].includes(r.status))return null;throw Object.assign(new Error('Não foi possível reabrir a sessão agora.'),{status:r.status});}
+      dados=await r.json();
+      if(dados.user?.id!==g.conta){esquecerSessaoGuardada();return null;}
+    }
+    definirSessao(dados);gravarSessaoGuardada(session);
+    return dados;
+  });
+}
 export function temSessao() { return !!session&&(estadoAtual==='valida'||estadoAtual==='renovando'); }
 async function renovarSessao(scope){
   if (!refreshing) {
     const original=session,epoch=sessaoEpoch;
     mudarEstadoSessao('renovando');
     const job=(async()=>{
-      try{
-        const r=await fetch(`${configERP.url}/auth/v1/token?grant_type=refresh_token`,{method:'POST',headers:{apikey:configERP.chave,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:original.refresh_token}),signal:AbortSignal.any([scope.signal,AbortSignal.timeout(25000)])});
+      try{await comTravaSessao(async()=>{
         scope.conferir();
-        if(!r.ok){if([400,401,403].includes(r.status)){invalidarSessao('renovacao_recusada');throw erroSessaoExpirada();}throw Object.assign(new Error('Não foi possível renovar a sessão agora. Tente novamente; suas alterações locais foram preservadas.'),{status:r.status});}
+        // PEND-24: another tab of this device may have renewed already.
+        const g=lerSessaoGuardada(),daConta=g?.conta===scope.owner;
+        if(daConta&&g.refresh_token!==original.refresh_token&&g.expires_at>Date.now()+MARGEM_RENOVACAO_MS){
+          session={...session,access_token:g.access_token,refresh_token:g.refresh_token,expires_at:g.expires_at};
+          mudarEstadoSessao('valida');return;
+        }
+        const token=daConta?g.refresh_token:original.refresh_token;
+        const r=await pedirRenovacao(token,AbortSignal.any([scope.signal,AbortSignal.timeout(25000)]));
+        scope.conferir();
+        if(!r.ok){if([400,401,403].includes(r.status)){if(daConta&&lerSessaoGuardada()?.refresh_token===token)esquecerSessaoGuardada();invalidarSessao('renovacao_recusada');throw erroSessaoExpirada();}throw Object.assign(new Error('Não foi possível renovar a sessão agora. Tente novamente; suas alterações locais foram preservadas.'),{status:r.status});}
         const dados=await r.json();scope.conferir();
         if(dados.user?.id!==scope.owner)throw new Error('Resposta de sessão incompatível. Entre novamente.');
         session={...dados,expires_at:expiracaoSessao(dados)};
+        if(daConta)gravarSessaoGuardada(session);
         mudarEstadoSessao('valida');
+      });
       }catch(e){
         // Falha transitória da renovação: a sessão continua utilizável para nova tentativa.
         // Sem evento: nada foi restaurado, e um aviso de sessão válida faria a fila tentar de novo em laço.
