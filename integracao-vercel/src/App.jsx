@@ -136,6 +136,8 @@ import { ModalMetaERP } from './ModalMetaERP.jsx';
 import { ModalAnaliseDevolutiva } from './ModalAnaliseDevolutiva.jsx';
 import { PaginaMetas } from './PaginaMetas.jsx';
 import { CSS } from './estilos-app.js';
+import { MAX_ABAS, LARGURA_MINIMA_ABAS, estadoInicial as abasIniciais, abaAtiva, ativarAba, abrirAba, fecharAba, navegarNaAba, descartarUltimoVoltar, destinoDaNavegacao, mesmaRota, tituloDaRota } from './abas-internas.js';
+import { AbasContext, BarraAbas, AreaAbas, NOS_ABAS, estadoEdicaoEm, existeEm, todasAsRaizes, podeDeixarTela, guardarRolagem } from './AbasInternas.jsx';
 import { PaginaNucleo } from './PaginaNucleo.jsx';
 import { ModalMorador } from './ModalMorador.jsx';
 import { PaginaCalendario } from './PaginaCalendario.jsx';
@@ -1619,9 +1621,21 @@ function confirmarSaidaEdicao(estado) {
   return true;
 }
 
+// Todas as telas abertas, inclusive as abas internas que não estão à vista.
 function estadoEdicaoAtual() {
-  const estados = [...document.querySelectorAll('[data-estado-edicao]')].map(el => el.dataset.estadoEdicao);
-  return ["enviando", "pendente", "rascunho"].find(estado => estados.includes(estado));
+  return estadoEdicaoEm(todasAsRaizes());
+}
+
+function useLarguraMinima(px) {
+  const consulta = `(min-width: ${px}px)`;
+  const [ok, setOk] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(consulta).matches);
+  useEffect(() => {
+    const m = window.matchMedia?.(consulta); if (!m) return undefined;
+    const mudar = () => setOk(m.matches); mudar();
+    m.addEventListener?.("change", mudar);
+    return () => m.removeEventListener?.("change", mudar);
+  }, [consulta]);
+  return ok;
 }
 
 function Modal({ titulo, children, onFechar, largura = 480, rodape }) {
@@ -6396,10 +6410,21 @@ export default function App() {
   const [usuarioId, setUsuarioId] = useState(null);
   const compartilhado = useDadosCompartilhados({setDb, storage: armazenamento, baseLimpa});
   const [aviso, setAviso] = useState("");
-  const [rota, setRota] = useState({ pag: "home" });
-  const [historicoNavegacao, setHistoricoNavegacao] = useState([]);
+  // Abas internas (03/12/2026): cada aba tem a sua rota e o seu Voltar. abas-internas.js.
+  const [abas, setAbasEstado] = useState(abasIniciais);
+  const abasAtual = useRef(abas);
+  const mudarAbas = (fn) => { const novo = fn(abasAtual.current); if (!novo || novo === abasAtual.current) return; abasAtual.current = novo; setAbasEstado(novo); };
+  const reiniciarAbas = () => { abasAtual.current = abasIniciais(); setAbasEstado(abasAtual.current); };
+  const { rota, historico: historicoNavegacao } = abaAtiva(abas);
+  const telaComAbas = useLarguraMinima(LARGURA_MINIMA_ABAS);
+  // Ctrl/⌘+clique em qualquer item que navega abre a tela numa aba nova.
+  const ultimoClique = useRef({ nova: false, em: 0 });
+  useEffect(() => {
+    const marcar = (e) => { ultimoClique.current = { nova: !!(e.ctrlKey || e.metaKey), em: Date.now() }; };
+    window.addEventListener("click", marcar, true);
+    return () => window.removeEventListener("click", marcar, true);
+  }, []);
   const [atualizandoDados, setAtualizandoDados] = useState(false);
-  const rotaAtual = useRef(rota);
   const [abrindoMunicipio,setAbrindoMunicipio]=useState('');
   const navegacao=useRef(0);
   useEffect(() => {
@@ -6468,7 +6493,7 @@ export default function App() {
     const eventos = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
     const iv = setInterval(async () => {
-      const edicao = estadoEdicaoAtual(), rascunho = !!document.querySelector('[data-estado-edicao="rascunho"]');
+      const edicao = estadoEdicaoAtual(), rascunho = existeEm(todasAsRaizes(), '[data-estado-edicao="rascunho"]');
       const { fase, restanteMs } = situacaoInatividade({ agora: Date.now(), ultimoUso: ultimoUso.current, limite: LIMITE_OCIOSO_MS, edicao, rascunho });
       if (fase === "adiado") { ultimoUso.current = Date.now(); if (avisoOciosoVisivel.current) { avisoOciosoVisivel.current = false; setAvisoOcioso(""); } }
       if (fase === "aviso") { avisoOciosoVisivel.current = true; setAvisoOcioso(textoAvisoInatividade(restanteMs)); }
@@ -6511,24 +6536,66 @@ export default function App() {
   };
 
   const carregarMunicipio=async(id)=>{if(AMBIENTE.DEMO)return db;return compartilhado.loadMunicipio(id);};
-  const ir = async (r, voltando = false) => {
-    if (JSON.stringify(rotaAtual.current) !== JSON.stringify(r) && !confirmarSaidaEdicao(estadoEdicaoAtual())) return;
-    if (document.querySelector('[data-observacao-pendente="true"], .obs-doc[data-edicao-pendente="true"]') && !window.confirm("Há uma observação não salva. Sair e descartar o texto?")) return;
+  const municipioAtivoDa = (r) => (r.pag !== "municipio" ? municipioDaRota(db, r) : null);
+  const ativarAbaInterna = (id) => {
+    const estado = abasAtual.current, aba = estado.abas.find((a) => a.id === id);
+    if (!aba || estado.ativa === id) return;
+    guardarRolagem(estado.ativa); setMenuAberto(false);
+    compartilhado.definirMunicipioAtivo(municipioAtivoDa(aba.rota));
+    mudarAbas((e) => ativarAba(e, id));
+  };
+  // A aba à vista confere também o que está fora dela (janelas do agente); as outras, só o próprio conteúdo.
+  const raizesDaAba = (id) => (id === abasAtual.current.ativa ? [document, NOS_ABAS.get(id)] : [NOS_ABAS.get(id)]);
+  const irNaAba = async (abaId, r, { voltando = false, novaAba = false } = {}) => {
+    if (!abasAtual.current.abas.some((a) => a.id === abaId)) return; // aba fechada durante um carregamento
+    const destino = destinoDaNavegacao(abasAtual.current, abaId, r, { novaAba });
+    if (destino.tipo === "limite") { setToast(`Feche uma aba para abrir outra (máximo ${MAX_ABAS}).`); return; }
+    if (destino.tipo === "outra") {
+      // A tela já está aberta em outra aba: vai para lá em vez de abrir uma segunda cópia.
+      if (voltando) mudarAbas((e) => descartarUltimoVoltar(e, abaId));
+      ativarAbaInterna(destino.abaId);
+      const outra = abasAtual.current.abas.find((a) => a.id === destino.abaId);
+      if (voltando || mesmaRota(outra.rota, r)) return;
+      abaId = destino.abaId;
+    }
+    const nova = destino.tipo === "nova", aba = abasAtual.current.abas.find((a) => a.id === abaId);
+    if (!nova && !mesmaRota(aba.rota, r) && !podeDeixarTela(raizesDaAba(abaId), confirmarSaidaEdicao)) return;
     const vez=++navegacao.current;setMenuAberto(false);setAbrindoMunicipio('');
     const municipio=municipioDaRota(db,r);
     try {
       if(municipio&&r.pag!=="municipio"&&!AMBIENTE.DEMO){setAbrindoMunicipio(db.municipios.find(m=>m.id===municipio)?.nome||'município');await carregarMunicipio(municipio);}
       if(vez!==navegacao.current)return;
-      compartilhado.definirMunicipioAtivo(r.pag!=="municipio"?municipio:null);
-      if (JSON.stringify(rotaAtual.current) !== JSON.stringify(r)) {
-        const anterior = rotaAtual.current;
-        setHistoricoNavegacao((h) => voltando ? h.slice(0, -1) : [...h, anterior]);
-        rotaAtual.current = r;
-        setRota(r);
+      if (nova) {
+        const aberto = abrirAba(abasAtual.current, r);
+        if (!aberto) { setToast(`Feche uma aba para abrir outra (máximo ${MAX_ABAS}).`); return; }
+        guardarRolagem(abasAtual.current.ativa);
+        compartilhado.definirMunicipioAtivo(r.pag!=="municipio"?municipio:null);
+        mudarAbas(() => aberto);
+        return;
       }
-      window.scrollTo(0,0);
+      if (!abasAtual.current.abas.some((a) => a.id === abaId)) return;
+      const visivel = abasAtual.current.ativa === abaId;
+      if (visivel) compartilhado.definirMunicipioAtivo(r.pag!=="municipio"?municipio:null);
+      mudarAbas((e) => navegarNaAba(e, abaId, r, { voltando }));
+      if (visivel) window.scrollTo(0,0);
     }catch(e){if(vez===navegacao.current)setToast(e.message);}
     finally{if(vez===navegacao.current)setAbrindoMunicipio('');}
+  };
+  const pediuNovaAba = () => {
+    const c = ultimoClique.current, nova = telaComAbas && c.nova && Date.now() - c.em < 8000;
+    if (nova) ultimoClique.current = { nova: false, em: 0 };
+    return nova;
+  };
+  const irDaAba = (abaId) => (r, voltando = false) => irNaAba(abaId, r, { voltando, novaAba: !voltando && pediuNovaAba() });
+  const ir = (r, voltando = false) => irDaAba(abasAtual.current.ativa)(r, voltando);
+  const abrirNovaAba = (r = { pag: "home" }) => irNaAba(abasAtual.current.ativa, r, { novaAba: true });
+  const fecharAbaInterna = (id) => {
+    const no = NOS_ABAS.get(id);
+    if (!podeDeixarTela(id === abasAtual.current.ativa ? [document, no] : [no], confirmarSaidaEdicao, { fechando: true })) return;
+    const antes = abasAtual.current, depois = fecharAba(antes, id);
+    if (depois === antes) return;
+    if (depois.ativa !== antes.ativa) compartilhado.definirMunicipioAtivo(municipioAtivoDa(abaAtiva(depois).rota));
+    mudarAbas(() => depois);
   };
   const atualizarDados = async () => {
     if (atualizandoDados) return;
@@ -6545,7 +6612,7 @@ export default function App() {
       u = await compartilhado.open(u, db);
       if(temSessao()) await registrarAcesso("login", "autenticacao");
     }
-    usuarioRef.current = u; setUsuarioId(u.id); setAviso(""); setRota({ pag: "home" }); rotaAtual.current = { pag: "home" }; setHistoricoNavegacao([]);
+    usuarioRef.current = u; setUsuarioId(u.id); setAviso(""); reiniciarAbas();
     // Quem entra pela conta do ERP e ainda não existe aqui é cadastrado na hora
     mutar((d) => {
       // PEND-20: quem já está ligado ao perfil muda só a presença (usuarios-perfil.js).
@@ -6560,7 +6627,8 @@ export default function App() {
     if(compartilhado.pendencias?.some(i=>i.estado==='persistencia_falhou')&&!window.confirm("Há alterações que o navegador não conseguiu guardar. Baixe uma cópia em Pendências antes de sair. Sair mesmo assim?"))return;
     const naoEnviadas=(compartilhado.pendencias||[]).filter(i=>i.estado!=='persistencia_falhou').length;
     if(naoEnviadas&&!AMBIENTE.DEMO&&!window.confirm(textoSairComPendencias(naoEnviadas)))return;
-    if(document.querySelector('.obs-doc[data-edicao-pendente="true"]')&&!window.confirm("Há uma observação não salva. Sair do sistema e descartar o texto?"))return;
+    if(existeEm(todasAsRaizes(),'.obs-doc[data-edicao-pendente="true"]')&&!window.confirm("Há uma observação não salva. Sair do sistema e descartar o texto?"))return;
+    if(existeEm(todasAsRaizes(),'[data-ia-analisando="true"]')&&!window.confirm("A IA ainda está lendo um documento. Sair do sistema cancela a leitura. Sair mesmo assim?"))return;
     let falhaRegistro=false;
     if(!AMBIENTE.DEMO && temSessao()) {try{await registrarAcesso("logout","manual");}catch{falhaRegistro=true;}}
     const id = usuarioRef.current?.id;
@@ -6576,7 +6644,7 @@ export default function App() {
     const novo = criarSeed();
     setDb({ ...novo, auditoria: [entrada("Dados de exemplo restaurados")] });
     if (!novo.usuarios.some((u) => u.id === usuarioId)) setUsuarioId(null);
-    setRota({ pag: "home" }); rotaAtual.current = { pag: "home" }; setHistoricoNavegacao([]); setToast("Dados de exemplo restaurados.");
+    reiniciarAbas(); setToast("Dados de exemplo restaurados.");
   };
 
   const [janela, setJanela] = useState(null);
@@ -6651,7 +6719,50 @@ export default function App() {
   };
   const mutarAgente=(fn,acao,extra={})=>salvarPorAgente(mutar,fn,acao,extra);
   mutarAgente.confirmado=(fn,acao,extra={},opcoes)=>salvarPorAgente(mutar.confirmado,fn,acao,extra,opcoes);
-  const props = { onAcao:executarAgente, carregarMunicipio, abrirCliente, db: visaoDasPaginas(db), usuario, ir, mutar, setToast, offline:{...offline,pacotes:pacotesVisiveis(offline.pacotes,mapaArquivo)}, conexao, comercial:{...comercial,pacotes:pacotesVisiveis(comercial.pacotes,mapaArquivo,true)}, recarregar: compartilhado.refresh };
+  const propsBase = { onAcao:executarAgente, carregarMunicipio, abrirCliente, db: visaoDasPaginas(db), usuario, ir, mutar, setToast, offline:{...offline,pacotes:pacotesVisiveis(offline.pacotes,mapaArquivo)}, conexao, comercial:{...comercial,pacotes:pacotesVisiveis(comercial.pacotes,mapaArquivo,true)}, recarregar: compartilhado.refresh };
+  const props = { ...propsBase, ir };
+  // Uma aba: a mesma tela de sempre, com o ir da própria aba (abas-internas.js).
+  const paginaDaAba = (aba) => {
+    const rota = aba.rota, ir = irDaAba(aba.id), props = { ...propsBase, ir };
+    const naHierarquia = ["municipios", "municipio", "remessa", "nucleo", "processo", "campo", "prf"].includes(rota.pag);
+    return (
+      <>
+            {naHierarquia && <div style={{ padding:"8px 18px", display:"flex", justifyContent:"flex-end" }}><BotaoArquivo geral /></div>}
+            <Protecao chave={`${aba.id}_${rota.pag}_${rota.id || rota.nucleoId || rota.aba || ""}`}>
+            {rota.pag === "home" && <PaginaHome {...props} />}
+            {rota.pag === "mailing" && <Mailing key={usuario.id} db={db} usuario={{...usuario,id:`erp_${usuario.erpRef}`}} ir={ir} itensMailing={{eventos:(db.eventos||[]).filter(e=>podeVerEventoCalendario(e,db,usuario)),metas:metasAtivas(db.metas).filter(m=>podeVerMeta(m,usuario)),planos:db.planos||[]}} abrirAgente={()=>ir({pag:"pessoalIA"})} />}
+            {rota.pag === "pessoalIA" && <AgentePessoalTeste key={usuario.id} {...props} />}
+            {rota.pag === "campoOffline" && <PaginaCampoOffline key={`${rota.aba || "topografia"}_${rota.nucleoId || "lista"}`} {...props} nucleoId={rota.nucleoId} aba={rota.aba} />}
+            {["processos","andamentos","semanal"].includes(rota.pag) && <div className="crm-nav" style={{padding:"12px 18px"}}><button className="btn" onClick={()=>ir({pag:"processos"})}><Columns3 size={17} aria-hidden="true"/>Processos</button><button className="btn" onClick={()=>ir({pag:"andamentos"})}><History size={17} aria-hidden="true"/>Andamentos</button>{acessoCRM(usuario).pos&&<button className="btn" onClick={()=>ir({pag:"semanal"})}><CalendarDays size={17} aria-hidden="true"/>Gestão Semanal</button>}</div>}
+            {rota.pag === "processos" && <PaginaProcessos {...props} />}
+            {rota.pag === "crm" && <CRM key={rota.agente?rota.nonce:undefined} copiarNovaUnidade={copiarNovaUnidade} pedidoAgente={rota.agente?rota:null} onRegistroAgente={(action,before,after)=>registrarAcaoNativa(usuario,action,'CRM',before,after,{status:'confirmada pelo CRM'})} {...props} />}
+            {rota.pag === "marketing" && <Marketing {...props} />}
+            {rota.pag === "andamentos" && <Andamentos {...props} />}
+            {rota.pag === "semanal" && <GestaoSemanal {...props} />}
+            {rota.pag === "prefeitura" && <GestaoSemanal {...props} municipioId={rota.id} />}
+            {rota.pag === "metas" && <PaginaMetas key={rota.id||"metas"} {...props} ideiasPlanejamento={db.metas.filter(ideiaPlanejamento)} metasArquivadas={db.metas.filter(metaArquivada)} metaInicial={rota.id} />}
+            {rota.pag === "financeiro" && <Financeiro db={db} usuario={usuario} />}
+            {rota.pag === "planos" && <PaginaPlanos {...props} />}
+            {rota.pag === "plano" && <PaginaPlano key={rota.id} {...props} planoId={rota.id} />}
+            {rota.pag === "calendario" && <PaginaCalendario key={rota.id||"calendario"} {...props} eventoInicial={rota.id} />}
+            {rota.pag === "chat" && <PaginaChat key={rota.id || "chat"} {...props} conversaId={rota.id} abrirJanela={(id) => setJanela({ id, minimizada: false })} />}
+            {rota.pag === "agentes" && podeUsarAgentes(usuario) && <AgentesIA usuario={usuario} />}
+            {rota.pag === "municipios" && <PaginaMunicipios {...props} />}
+            {rota.pag === "municipio" && <PaginaMunicipio key={rota.id} {...props} municipioId={rota.id} />}
+            {rota.pag === "remessa" && <PaginaRemessa key={rota.id} {...props} remessaId={rota.id} aba={rota.aba || "nucleos"} />}
+            {rota.pag === "nucleo" && <><PaginaNucleo key={rota.id || `sem_${rota.semNucleo}`} {...props} nucleoId={rota.id} semNucleo={rota.semNucleo} aba={rota.aba} />{rota.aba === "historico" && <div className="contem"><BibliotecaTeste tipo="PRF" nucleoId={rota.id}/></div>}</>}
+            {rota.pag === "processo" && <PaginaProcesso key={`${rota.id}_${rota.aba || ""}`} {...props} processoId={rota.id} abaInicial={rota.aba} continuarPreenchendo={!!rota.continuar} pedidoAgente={rota.agente?{pedido:rota.pedido,conteudo:rota.conteudo,ajustes:rota.ajustes}:null} {...(rota.agente?{mutar:mutarAgente}:{})} />}
+            {rota.pag === "campo" && <PaginaCampo key={`${rota.nucleoId}_${rota.processoId || ""}`} {...props} nucleoId={rota.nucleoId} processoId={rota.processoId} />}
+            {rota.agente&&rota.pedido&&rota.pag!=="prf"&&<div className="contem"><Aviso tipo="info">Pedido ao agente: {rota.pedido}. Confira as informações no formulário oficial antes de salvar.</Aviso></div>}
+            {rota.pag === "prf" && <PaginaPRF key={rota.nucleoId} {...props} nucleoId={rota.nucleoId} pedidoAgente={rota.pedido} {...(rota.agente?{mutar:mutarAgente,onArquivoAgente:f=>registrarArquivoNativo(usuario,f)}: {})} />}
+            {rota.pag === "importar" && perm.importar && <PaginaConfig {...props} db={db} aba="importar" restaurar={restaurar} />}
+            {rota.pag === "config" && usuario.ativo !== false && <PaginaConfig {...props} db={db} aba={rota.aba} sub={rota.sub} restaurar={restaurar} trocarUsuario={(id) => setUsuarioId(id)} />}
+            </Protecao>
+      </>
+    );
+  };
+  const mostrarBarraAbas = telaComAbas || abas.abas.length > 1;
+  const contextoAbas = { abrirNova: telaComAbas && abas.abas.length < MAX_ABAS ? () => abrirNovaAba() : null };
   const telaLarga = ["mailing", "calendario", "processos", "metas", "chat", "home", "agentes"].includes(rota.pag);
 
   return (
@@ -6701,6 +6812,7 @@ export default function App() {
               <NotificacoesUsuario db={db} usuario={usuario} ir={ir} mutar={mutar} />
             </div>
           </header>
+          {mostrarBarraAbas && <BarraAbas estado={abas} titulo={(a) => tituloDaRota(a.rota, db)} ativar={ativarAbaInterna} fechar={fecharAbaInterna} abrirNova={() => abrirNovaAba()} podeAbrir={telaComAbas} />}
           {!AMBIENTE.DEMO && <AvisoSincronizacao sync={compartilhado} home={rota.pag==="home"}/>}
           {!AMBIENTE.DEMO && <AtualizacaoAplicativo usuario={usuario} sync={compartilhado}/>}
 
@@ -6708,37 +6820,9 @@ export default function App() {
           {!AMBIENTE.DEMO && compartilhado.reservasPreservadas>0 && <details className="ajuda" style={{padding:"8px 18px"}}><summary>Cópias históricas de reservas ({compartilhado.reservasPreservadas})</summary><p>Estas cópias estão arquivadas para consulta. Confira em Pendências se há alguma alteração ativa que ainda precisa de revisão.</p><button className="btn btn-sm" onClick={compartilhado.reopen}>Baixar cópia das reservas</button></details>}
           {!AMBIENTE.DEMO && compartilhado.conflitos.length>0 && <RevisaoConcorrencia dados={db} conflitos={compartilhado.conflitos} resolver={compartilhado.resolverConflitos}/> }
           <ArquivoCadastros db={db} usuario={usuario} mutar={mutar} carregarMunicipio={carregarMunicipio} etapaDoNucleo={etapaProcesso} pronto={AMBIENTE.DEMO || compartilhado.summaryReady} Modal={Modal} setToast={setToast}>
-          {naHierarquia && <div style={{ padding:"8px 18px", display:"flex", justifyContent:"flex-end" }}><BotaoArquivo geral /></div>}
-          <Protecao chave={`${rota.pag}_${rota.id || rota.nucleoId || rota.aba || ""}`}>
-          {rota.pag === "home" && <PaginaHome {...props} />}
-          {rota.pag === "mailing" && <Mailing key={usuario.id} db={db} usuario={{...usuario,id:`erp_${usuario.erpRef}`}} ir={ir} itensMailing={{eventos:(db.eventos||[]).filter(e=>podeVerEventoCalendario(e,db,usuario)),metas:metasAtivas(db.metas).filter(m=>podeVerMeta(m,usuario)),planos:db.planos||[]}} abrirAgente={()=>ir({pag:"pessoalIA"})} />}
-          {rota.pag === "pessoalIA" && <AgentePessoalTeste key={usuario.id} {...props} />}
-          {rota.pag === "campoOffline" && <PaginaCampoOffline key={`${rota.aba || "topografia"}_${rota.nucleoId || "lista"}`} {...props} nucleoId={rota.nucleoId} aba={rota.aba} />}
-          {["processos","andamentos","semanal"].includes(rota.pag) && <div className="crm-nav" style={{padding:"12px 18px"}}><button className="btn" onClick={()=>ir({pag:"processos"})}><Columns3 size={17} aria-hidden="true"/>Processos</button><button className="btn" onClick={()=>ir({pag:"andamentos"})}><History size={17} aria-hidden="true"/>Andamentos</button>{acessoCRM(usuario).pos&&<button className="btn" onClick={()=>ir({pag:"semanal"})}><CalendarDays size={17} aria-hidden="true"/>Gestão Semanal</button>}</div>}
-          {rota.pag === "processos" && <PaginaProcessos {...props} />}
-          {rota.pag === "crm" && <CRM key={rota.agente?rota.nonce:undefined} copiarNovaUnidade={copiarNovaUnidade} pedidoAgente={rota.agente?rota:null} onRegistroAgente={(action,before,after)=>registrarAcaoNativa(usuario,action,'CRM',before,after,{status:'confirmada pelo CRM'})} {...props} />}
-          {rota.pag === "marketing" && <Marketing {...props} />}
-          {rota.pag === "andamentos" && <Andamentos {...props} />}
-          {rota.pag === "semanal" && <GestaoSemanal {...props} />}
-          {rota.pag === "prefeitura" && <GestaoSemanal {...props} municipioId={rota.id} />}
-          {rota.pag === "metas" && <PaginaMetas key={rota.id||"metas"} {...props} ideiasPlanejamento={db.metas.filter(ideiaPlanejamento)} metasArquivadas={db.metas.filter(metaArquivada)} metaInicial={rota.id} />}
-          {rota.pag === "financeiro" && <Financeiro db={db} usuario={usuario} />}
-          {rota.pag === "planos" && <PaginaPlanos {...props} />}
-          {rota.pag === "plano" && <PaginaPlano key={rota.id} {...props} planoId={rota.id} />}
-          {rota.pag === "calendario" && <PaginaCalendario key={rota.id||"calendario"} {...props} eventoInicial={rota.id} />}
-          {rota.pag === "chat" && <PaginaChat key={rota.id || "chat"} {...props} conversaId={rota.id} abrirJanela={(id) => setJanela({ id, minimizada: false })} />}
-          {rota.pag === "agentes" && podeUsarAgentes(usuario) && <AgentesIA usuario={usuario} />}
-          {rota.pag === "municipios" && <PaginaMunicipios {...props} />}
-          {rota.pag === "municipio" && <PaginaMunicipio key={rota.id} {...props} municipioId={rota.id} />}
-          {rota.pag === "remessa" && <PaginaRemessa key={rota.id} {...props} remessaId={rota.id} aba={rota.aba || "nucleos"} />}
-          {rota.pag === "nucleo" && <><PaginaNucleo key={rota.id || `sem_${rota.semNucleo}`} {...props} nucleoId={rota.id} semNucleo={rota.semNucleo} aba={rota.aba} />{rota.aba === "historico" && <div className="contem"><BibliotecaTeste tipo="PRF" nucleoId={rota.id}/></div>}</>}
-          {rota.pag === "processo" && <PaginaProcesso key={`${rota.id}_${rota.aba || ""}`} {...props} processoId={rota.id} abaInicial={rota.aba} continuarPreenchendo={!!rota.continuar} pedidoAgente={rota.agente?{pedido:rota.pedido,conteudo:rota.conteudo,ajustes:rota.ajustes}:null} {...(rota.agente?{mutar:mutarAgente}:{})} />}
-          {rota.pag === "campo" && <PaginaCampo key={`${rota.nucleoId}_${rota.processoId || ""}`} {...props} nucleoId={rota.nucleoId} processoId={rota.processoId} />}
-          {rota.agente&&rota.pedido&&rota.pag!=="prf"&&<div className="contem"><Aviso tipo="info">Pedido ao agente: {rota.pedido}. Confira as informações no formulário oficial antes de salvar.</Aviso></div>}
-          {rota.pag === "prf" && <PaginaPRF key={rota.nucleoId} {...props} nucleoId={rota.nucleoId} pedidoAgente={rota.pedido} {...(rota.agente?{mutar:mutarAgente,onArquivoAgente:f=>registrarArquivoNativo(usuario,f)}: {})} />}
-          {rota.pag === "importar" && perm.importar && <PaginaConfig {...props} db={db} aba="importar" restaurar={restaurar} />}
-          {rota.pag === "config" && usuario.ativo !== false && <PaginaConfig {...props} db={db} aba={rota.aba} sub={rota.sub} restaurar={restaurar} trocarUsuario={(id) => setUsuarioId(id)} />}
-          </Protecao>
+          <AbasContext.Provider value={contextoAbas}>
+          <AreaAbas estado={abas} render={paginaDaAba} comBarra={mostrarBarraAbas} />
+          </AbasContext.Provider>
           </ArquivoCadastros>
         </div>
       </div>

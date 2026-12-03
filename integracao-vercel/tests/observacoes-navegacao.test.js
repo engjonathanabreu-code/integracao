@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
+import { estadoInicial, destinoDaNavegacao, mesmaRota, MAX_ABAS } from '../src/abas-internas.js';
+import { podeDeixarTela, existeEm } from '../src/abas-internas-dom.js';
 
 // Executa os handlers reais da composição, sem importar App (que abre serviços)
 // nem manter uma cópia da lógica de navegação no teste.
@@ -59,19 +61,26 @@ test('aplicar sugestões não altera cadastro nem abandona observação ao cance
 });
 
 test('navegação entre moradores e saída manual conservam sessão e editor ao cancelar', async () => {
-  for (const nome of ['ir', 'sair']) {
-    const chamadas = [];
-    const handler = executar(app, variavel(app, 'App', nome), {
-      document: { querySelector: seletor => { assert.ok(seletor.includes('.obs-doc[data-edicao-pendente="true"]')); return {}; } },
-      window: { confirm: () => { chamadas.push('confirmar'); return false; } },
-      rotaAtual: {current:{pag:"processo",id:"atual"}}, confirmarSaidaEdicao: () => true, estadoEdicaoAtual: () => undefined,
-      navegacao: { current: 0 }, setMenuAberto: () => chamadas.push('menu'), setAbrindoMunicipio: () => chamadas.push('carregar'),
-      mutar: () => chamadas.push('mutar'), compartilhado: { close: () => chamadas.push('fechar sessão') },
-      setUsuarioId: () => chamadas.push('usuário'), setJanela: () => chamadas.push('janela')
-    });
-    await handler({ pag: 'processo', id: 'outro' });
-    assert.deepEqual(chamadas, ['confirmar']);
-  }
+  // Abas internas: a navegação confere só a própria aba (irNaAba); sair confere todas.
+  const janela = globalThis.window;
+  try {
+    for (const nome of ['irNaAba', 'sair']) {
+      const chamadas = [];
+      globalThis.window = { confirm: () => { chamadas.push('confirmar'); return false; } };
+      const raiz = { querySelectorAll: () => [], querySelector: seletor => (seletor.includes('.obs-doc[data-edicao-pendente="true"]') ? {} : null) };
+      const handler = executar(app, variavel(app, 'App', nome), {
+        window: globalThis.window, abasAtual: { current: estadoInicial({ pag: 'processo', id: 'atual' }) }, destinoDaNavegacao, mesmaRota, podeDeixarTela,
+        raizesDaAba: () => [raiz], existeEm, todasAsRaizes: () => [raiz], MAX_ABAS, setToast: () => chamadas.push('aviso'),
+        mudarAbas: () => chamadas.push('abas'), ativarAbaInterna: () => chamadas.push('trocar aba'),
+        confirmarSaidaEdicao: () => true, estadoEdicaoAtual: () => undefined,
+        navegacao: { current: 0 }, setMenuAberto: () => chamadas.push('menu'), setAbrindoMunicipio: () => chamadas.push('carregar'),
+        mutar: () => chamadas.push('mutar'), compartilhado: { close: () => chamadas.push('fechar sessão') },
+        setUsuarioId: () => chamadas.push('usuário'), setJanela: () => chamadas.push('janela')
+      });
+      await (nome === 'irNaAba' ? handler('aba1', { pag: 'processo', id: 'outro' }) : handler());
+      assert.deepEqual(chamadas, ['confirmar'], nome);
+    }
+  } finally { globalThis.window = janela; }
 });
 
 test('arquivar com observação pendente exige descarte explícito antes de carregar ou mutar', async () => {

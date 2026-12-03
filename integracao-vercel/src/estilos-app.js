@@ -506,6 +506,20 @@ font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text
  .rb .trilha{grid-template-columns:1fr 1fr;gap:16px 8px}.rb .trilha .eixo,.rb .trilha .eixo-feito{display:none}}
 @media (max-width:640px){.rb .fg{grid-template-columns:1fr!important}.rb .fg>div{grid-column:auto!important}.rb .contem{padding:16px 14px 110px}.rb .topo{padding:12px 14px}
  .rb .trilha{grid-template-columns:1fr}.rb .estaca{flex-direction:row;gap:14px;text-align:left}.rb .estaca .nome{margin-top:0}}
+/* Abas internas (03/12/2026): abas-internas.js e AbasInternas.jsx */
+.rb .abas-internas{display:flex;align-items:flex-end;gap:8px;padding:8px 26px 0;background:var(--soft);border-bottom:1px solid var(--line);min-width:0}
+.rb .abas-internas-lista{display:flex;align-items:flex-end;gap:4px;min-width:0;flex:0 1 auto;overflow-x:auto;scrollbar-width:thin}
+.rb .aba-interna{display:flex;align-items:center;flex:0 1 auto;width:220px;min-width:110px;border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;background:transparent;color:var(--muted)}
+.rb .aba-interna.ativa{background:var(--card);color:var(--titulo);margin-bottom:-1px;padding-bottom:1px}
+.rb .aba-interna>button[role=tab]{display:flex;align-items:center;gap:6px;flex:1;min-width:0;min-height:36px;padding:6px 6px 6px 12px;border:none;background:transparent;color:inherit;font:inherit;font-size:14px;font-weight:600;cursor:pointer;text-align:left}
+.rb .aba-interna-nome{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rb .aba-interna-rascunho{color:var(--warning);font-size:20px;line-height:1}
+.rb .aba-interna-fechar{display:flex;align-items:center;justify-content:center;width:28px;height:28px;margin-right:4px;border:none;border-radius:8px;background:transparent;color:inherit;cursor:pointer;flex-shrink:0}
+.rb .aba-interna-fechar:hover,.rb .aba-interna>button[role=tab]:hover{color:var(--primary)}
+.rb .aba-interna-fechar:hover{background:var(--pill)}
+.rb .aba-interna-nova{display:flex;align-items:center;gap:4px;flex-shrink:0;min-height:32px;margin-bottom:4px;padding:4px 10px;border:1px dashed var(--line2);border-radius:8px;background:transparent;color:var(--primary);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.rb .aba-interna-nova:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:640px){.rb .abas-internas{padding:6px 12px 0}.rb .aba-interna{width:160px;min-width:96px}}
 @media (prefers-reduced-motion: reduce){.rb *{transition:none!important;animation:none!important}}
 `;
 
