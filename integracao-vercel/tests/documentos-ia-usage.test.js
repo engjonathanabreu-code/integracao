@@ -40,7 +40,7 @@ test('config documental mantém fallback global e permite overrides separados so
 });
 
 test('IA-C10: tela e servidor declaram a mesma versão da análise documental',()=>{
- assert.equal(VERSAO_DOCUMENTOS_CLIENTE,'documentos-cliente-v3');
+ assert.equal(VERSAO_DOCUMENTOS_CLIENTE,'documentos-cliente-v4');
  assert.equal(configuracaoDocumentosIA().version,VERSAO_DOCUMENTOS_CLIENTE);
 });
 
