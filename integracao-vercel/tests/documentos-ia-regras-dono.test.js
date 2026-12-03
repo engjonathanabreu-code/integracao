@@ -21,6 +21,7 @@ test('renda: líquido do holerite, sem bases de cálculo; sem holerite, a renda 
 test('datas de união e separação são as do registro', () => {
   assert.match(instrucao, /dataUniao é a data do registro do casamento no cartório \(não a do pacto antenupcial/);
   assert.match(instrucao, /dataSeparacao é a data da averbação/);
+  assert.match(instrucao, /declaração sem registro em cartório usa a data do reconhecimento de firma/);
 });
 
 test('o estado civil declarado prevalece sobre certidão de casamento sem averbação', () => {
