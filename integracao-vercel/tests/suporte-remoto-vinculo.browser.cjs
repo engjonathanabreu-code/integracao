@@ -29,6 +29,16 @@ const assert=require('node:assert/strict');
   let verificacoes=0;
   try{await obterVinculoSuporte(conta,{capturarSessao:()=>({owner:conta,signal:new AbortController().signal,conferir:()=>{if(++verificacoes>1)throw Object.assign(Error('sessão privada'),{code:'SESSAO_ALTERADA'});}})});}catch(e){return e.code;}
  });assert.equal(sessao,'SESSAO_ALTERADA');casos++;
+ // PEND-34: renovar troca a identidade recusada; a outra aba, com a identidade antiga, recebe a mesma nova.
+ const renovar=async(p,anterior)=>p.evaluate(async anterior=>{
+  const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),{renovarVinculoSuporte,obterVinculoSuporte}=await import('/src/suporte-remoto-vinculo.js');
+  const capturarSessao=()=>({owner:id(1),signal:new AbortController().signal,conferir:()=>{}});
+  const atual=await obterVinculoSuporte(id(1),{capturarSessao});
+  const base=anterior||atual,v=await renovarVinculoSuporte(id(1),base,{capturarSessao}),depois=await obterVinculoSuporte(id(1),{capturarSessao});
+  return {base,novo:v,depois};
+ },anterior);
+ const r1=await renovar(a);assert.equal(r1.novo.instalacao_id!==r1.base.instalacao_id&&r1.novo.prova_instalacao!==r1.base.prova_instalacao,true);assert.deepEqual(r1.depois,r1.novo);casos++;
+ const r2=await renovar(b,r1.base);assert.deepEqual(r2.novo,r1.novo,'aba com identidade antiga não gira de novo');casos++;
  await a.evaluate(()=>new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase('integracao-suporte-vinculo-v1');r.onsuccess=()=>resolve();r.onerror=()=>reject(Error('Não foi possível simular a perda no perfil de teste.'));}));
  const depoisDaPerda=await obter(a);assert.equal(depoisDaPerda.id!==x.id&&depoisDaPerda.hash!==x.hash,true,'perda do armazenamento cria identidade nova, sem reassociar a antiga');casos++;
  await contexto.close();await contextoB.close();console.log(JSON.stringify({ok:true,casos,indexedDBReal:true,duasAbas:true,duasContas:true,doisNavegadores:true,semFallbackVolatil:true}));
