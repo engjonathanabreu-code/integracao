@@ -15,6 +15,10 @@ import {LEITURA_INCREMENTAL,filtroIncremental,marcaDaLeitura,avancarMarca,paisNo
 import {FILTRO_HISTORICO_RESUMO,juntarHistoricoMetas} from './historico-metas.js';
 import {tabelasProprias,destinoComplemento,unirCampos,reunirComplementos} from './persistencia-modulos.js';
 import {tempoLimiteEnvioMs,anexoJaEnviado,registrarAnexoEnviado} from './envio-anexos.js';
+// PEND-23 (C-confirmacao #14): one encoder of the ficha's situação for both
+// creation and edit. Only "Ativo" is active; the projection (situacao===
+// 'Ativo')===ativo then reads back the same situação that was saved.
+export const situacaoAtiva=v=>v==='Ativo';
 import {esperadoNaExclusao,esperadoComplementoNaExclusao} from './exclusao-sem-disputa.js';
 // Canonical ERP rows are read in place. Only explicit user edits produce writes.
 // Tokens stay in memory; local storage contains drafts, never credentials.
@@ -391,7 +395,7 @@ export function projetar(base, local) {
       if(linha?linha.referencia_id!==r.id&&(ref||linha.referencia_id):ref&&found.id===r.id)found=ref?(db.processos||[]).find(p=>p.id===ref)||null:null;
     }
     const old=found?._resumo?{id:found.id}:found||{id:ref||r.id};
-    return bind('processos',r,{id:old?.id||r.id,financeiroRef:r.id,municipioId:r.municipio_id,remessaId:r.remessa_id,codigo:r.codigo,nucleoId:old?.nucleoId||'',etapa:old?.etapa||0,situacao:r.ativo?'Ativo':'Inativo',motivoSituacao:old?.motivoSituacao||'',requerente:{...pessoa(),...old?.requerente,nome:r.nome,cpf:r.cpf_cnpj||''},conjuge:old?.conjuge||pessoa(),endereco:old?.endereco||{logradouro:'',numero:'',complemento:'',bairro:'',municipio:'',uf:'',cep:''},imovel:old?.imovel||{area:'',comprovantePosse:''},social:old?.social||{ocupantes:'',rendaFamiliar:'',possuiImovel:'',modalidade:''},extras:old?.extras||{},docs:old?.docs||[],checks:old?.checks||{},campos:old?.campos||{},campo:old?.campo||{respostas:{},fotos:[],data:'',por:'',geo:null},numeroCliente:numeroDoCodigoMorador(r.codigo),unidades:old?.unidades||[{id:`unidade_${r.id}`,area:'',memorial:'',loteQuadra:''}]}, {codigo:'codigo',municipioId:'municipio_id',remessaId:'remessa_id','requerente.nome':'nome','requerente.cpf':'cpf_cnpj',situacao:{column:'ativo',encode:v=>v==='Ativo'}},'fin_receb_clientes');
+    return bind('processos',r,{id:old?.id||r.id,financeiroRef:r.id,municipioId:r.municipio_id,remessaId:r.remessa_id,codigo:r.codigo,nucleoId:old?.nucleoId||'',etapa:old?.etapa||0,situacao:r.ativo?'Ativo':'Inativo',motivoSituacao:old?.motivoSituacao||'',requerente:{...pessoa(),...old?.requerente,nome:r.nome,cpf:r.cpf_cnpj||''},conjuge:old?.conjuge||pessoa(),endereco:old?.endereco||{logradouro:'',numero:'',complemento:'',bairro:'',municipio:'',uf:'',cep:''},imovel:old?.imovel||{area:'',comprovantePosse:''},social:old?.social||{ocupantes:'',rendaFamiliar:'',possuiImovel:'',modalidade:''},extras:old?.extras||{},docs:old?.docs||[],checks:old?.checks||{},campos:old?.campos||{},campo:old?.campo||{respostas:{},fotos:[],data:'',por:'',geo:null},numeroCliente:numeroDoCodigoMorador(r.codigo),unidades:old?.unidades||[{id:`unidade_${r.id}`,area:'',memorial:'',loteQuadra:''}]}, {codigo:'codigo',municipioId:'municipio_id',remessaId:'remessa_id','requerente.nome':'nome','requerente.cpf':'cpf_cnpj',situacao:{column:'ativo',encode:situacaoAtiva}},'fin_receb_clientes');
   }));
   // Municípios sintéticos (criados só a partir do nome no kanban, id "municipio_...") são substituídos pelo registro real
   // do financeiro quando ele passa a existir, e tudo que apontava para o sintético é religado ao id real.
@@ -568,7 +572,7 @@ export function alteracoesCompartilhadas(before,after,state,actor) {
     const m=after.municipios.find(x=>x.id===r.municipioId);
     insert('fin_receb_remessas',requireUuid(r.id),{municipio_id:requireUuid(municipioReal(r.municipioId)),codigo:r.codigo||`${m?.prefixo||''}${String(r.numero).padStart(2,'0')}`,nome:r.titulo||'',data_emissao:nullText(r.criada)});
   }
-  for(const r of newItems(before.processos,after.processos)) insert('fin_receb_clientes',requireUuid(r.id),{municipio_id:requireUuid(municipioReal(r.municipioId)),remessa_id:r.remessaId?requireUuid(r.remessaId):null,codigo:r.codigo||null,nome:r.requerente?.nome||'',cpf_cnpj:nullText(r.requerente?.tipoPessoa==='juridica'?r.requerente?.cnpj:r.requerente?.cpf),ativo:r.situacao!=='Inativo',...Object.fromEntries(Object.entries(COLUNAS_FINANCEIRAS).filter(([k])=>r.comercial?.[k]!==undefined).map(([k,v])=>[v,numeroComercial(k,r.comercial[k])])),primeiro_vencimento:nullText(r.comercial?.primeiroVencimento)});
+  for(const r of newItems(before.processos,after.processos)) insert('fin_receb_clientes',requireUuid(r.id),{municipio_id:requireUuid(municipioReal(r.municipioId)),remessa_id:r.remessaId?requireUuid(r.remessaId):null,codigo:r.codigo||null,nome:r.requerente?.nome||'',cpf_cnpj:nullText(r.requerente?.tipoPessoa==='juridica'?r.requerente?.cnpj:r.requerente?.cpf),ativo:situacaoAtiva(r.situacao||'Ativo'),...Object.fromEntries(Object.entries(COLUNAS_FINANCEIRAS).filter(([k])=>r.comercial?.[k]!==undefined).map(([k,v])=>[v,numeroComercial(k,r.comercial[k])])),primeiro_vencimento:nullText(r.comercial?.primeiroVencimento)});
   for(const n of after.nucleos||[]) {
     const prev=(before.nucleos||[]).find(x=>x.id===n.id);
     const id=n.externo?.kanbanId || n.id;

@@ -5,6 +5,7 @@ import {motivoEspera} from './estado-sincronizacao.js';
 import {validarVinculoMoradoresDoEnvio,responsaveisIndisponiveis,semResponsaveisIndisponiveis} from './dados-compartilhados.js';
 import {provarMetasNoServidor,conflitoReconciliavelMetas} from './reconciliacao-metas.js';
 import {ajustarComparacaoFinanceira} from './contrato-financeiro.js';
+import {ajustarComparacaoStatusCrm} from './status-crm-equivalente.js';
 import {revisaoDeRecusa,classificarFalha,podeConciliarRecusaAutomaticamente} from './estado-sincronizacao.js';
 import {releituraAntecipada,leituraDivergenteComRecibo} from './estado-sincronizacao.js';
 import {podeReavaliarConflito} from './estado-sincronizacao.js';
@@ -182,7 +183,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   const vinculo=item.vinculoCanonicoReavaliado?vinculoConfirmadoParaRetomada(item,edicoes,remoto):null;
   if(item.vinculoCanonicoReavaliado&&!vinculo)
    throw Object.assign(Error('O vínculo da ficha ainda não pôde ser confirmado no servidor.'),{code:'CLIENTE_SEM_VINCULO_CANONICO',status:422});
-  const r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
+  const r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(ajustarComparacaoStatusCrm(edicoes),remoto));
   const prova=planejarMetas&&(r.conflitos.length||igualSemantico(recortarIntencao(r.dados,edicoes),recortarIntencao(remoto.db,edicoes)))&&verificarMetas(item,remoto,edicoes);
   if(prova)return {provaEstado:prova,aposConfirmar:()=>confirmarEstado(item,remoto,prova)};
   if(r.conflitos.length)throw Object.assign(Error('Há valores diferentes no servidor. Revise esta alteração.'),{code:'PT409',status:409});
@@ -242,7 +243,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     const ausencia=await consultarRecibo(item);
     if(ausencia!==null)continue;
     conferir();verificar();
-    const {remoto,edicoes}=await lerItem(item,{recusado:true}),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(edicoes,remoto));
+    const {remoto,edicoes}=await lerItem(item,{recusado:true}),r=aplicarIntencao(remoto.db,ajustarComparacaoFinanceira(ajustarComparacaoStatusCrm(edicoes),remoto));
     if(r.conflitos.length)continue;
     await validar();conferir();verificar();
     if(!extrairIntencao(remoto.db,r.dados).length){

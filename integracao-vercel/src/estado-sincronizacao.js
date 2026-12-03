@@ -306,7 +306,8 @@ export function podeRetomarReleituraDivergente(i,agora){
 // version. Bump it whenever those rules change: an entry that exhausted its
 // read-back or was blocked before any send under older rules gets exactly one
 // new evaluation per version, never a resend and never an automatic acceptance.
-export const VERSAO_REGRAS_CONFIRMACAO=3;
+// 4 (03/12): PEND-21 recibo tipado comprova; PEND-23 grafias equivalentes do status do CRM.
+export const VERSAO_REGRAS_CONFIRMACAO=4;
 const regrasAnteriores=v=>!(Number.isSafeInteger(v)&&v>=VERSAO_REGRAS_CONFIRMACAO);
 // Form of podeRetomarReleituraDivergente used by the automatic resumption.
 // PEND-04: no longer limited to one comparison per rules version. An entry
@@ -409,14 +410,26 @@ export function orientacaoPendencia(i){
 export const LIMITE_CONCILIACOES_AUTOMATICAS=3;
 export const ESPERAS_CONCILIACAO_MS=Object.freeze([0,60000,300000]);
 export const conciliacoesFeitas=i=>{const c=i?.conciliacaoAutomatica;return !c?0:Number.isSafeInteger(c.tentativas)&&c.tentativas>0?c.tentativas:1;};
+// PEND-23: a chain that spent its attempts under older comparison rules gets one
+// more attempt, at once, under the current rules (marker `regras`, the version
+// of its last attempt; `extras`, attempts granted this way). Never a loop: the
+// granted attempt records the current version.
+const regrasDaConciliacao=i=>Number.isSafeInteger(i?.conciliacaoAutomatica?.regras)?i.conciliacaoAutomatica.regras:0;
+export const limiteConciliacoes=i=>LIMITE_CONCILIACOES_AUTOMATICAS+(Number.isSafeInteger(i?.conciliacaoAutomatica?.extras)?i.conciliacaoAutomatica.extras:0);
+export const conciliacaoPorRegras=i=>conciliacoesFeitas(i)>=limiteConciliacoes(i)&&regrasDaConciliacao(i)<VERSAO_REGRAS_CONFIRMACAO;
 // Momento a partir do qual a próxima tentativa pode ser feita.
-export const proximaConciliacao=i=>{const n=conciliacoesFeitas(i);return n?(Number(i.conciliacaoAutomatica.em)||0)+(ESPERAS_CONCILIACAO_MS[n]??Number.MAX_SAFE_INTEGER):0;};
+export const proximaConciliacao=i=>{const n=conciliacoesFeitas(i);if(!n||conciliacaoPorRegras(i))return 0;return n>=limiteConciliacoes(i)?Number.MAX_SAFE_INTEGER:(Number(i.conciliacaoAutomatica.em)||0)+(ESPERAS_CONCILIACAO_MS[Math.min(n,ESPERAS_CONCILIACAO_MS.length-1)]);};
+// Marker of a new attempt, stamped with the current rules.
+export function marcadorConciliacao(i,em){
+ const c=i?.conciliacaoAutomatica,extra=conciliacaoPorRegras(i);
+ return {...c,em,tentativas:conciliacoesFeitas(i)+1,regras:VERSAO_REGRAS_CONFIRMACAO,...(extra?{extras:(Number.isSafeInteger(c?.extras)?c.extras:0)+1}:{})};
+}
 const idsAnexos=v=>Array.isArray(v?.arquivos)?v.arquivos.map(a=>a?.id).join('|'):'';
 // Ainda tem tentativa automática a fazer (agora ou depois da espera).
 export function conciliacaoAutomaticaPendente(i,agora){
  const o=i?.original,edicoes=o?.intencao?.edicoes;
  return !!i&&!!o&&i.estado==='bloqueado_conflito'&&i.erro?.codigo==='PT409'&&i.erro.fase==='envio'&&i.erro.rejeicaoConfirmada===true&&revisaoDeRecusa(i)&&
-  !i.recibo&&!(i.leaseAte>agora)&&conciliacoesFeitas(i)<LIMITE_CONCILIACOES_AUTOMATICAS&&!i.vinculoCanonicoReavaliado&&
+  !i.recibo&&!(i.leaseAte>agora)&&(conciliacoesFeitas(i)<limiteConciliacoes(i)||conciliacaoPorRegras(i))&&!i.vinculoCanonicoReavaliado&&
   (!o.substitui||i.conciliacaoAutomatica?.de===o.substitui)&&!o.legado&&o.preparar===true&&Array.isArray(i.payload)&&i.payload.length>0&&
   Array.isArray(edicoes)&&edicoes.length>0&&
   edicoes.every(e=>e&&typeof e.colecao==='string'&&!!e.colecao&&(e.id===undefined||typeof e.id==='string'&&!!e.id)&&

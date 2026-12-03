@@ -17,7 +17,7 @@ import {estruturaReleituraNotificacoesLegadas} from './confirmacao-mutacoes.js';
 import {pendenciaSomenteLocal} from './intencoes-locais.js';
 import {edicaoDerivada} from './projecoes-derivadas.js';
 import {atrasoFalhaVersao,podeRetomarFalhaVersao,marcarRetomadaVersao,tempoLimiteBanco,LIMITE_PAUSA_VERSAO_MS} from './estado-sincronizacao.js';
-import {conciliacoesFeitas,conciliacaoAutomaticaPendente,podeReavaliarConflito,marcarConflitoReavaliado} from './estado-sincronizacao.js';
+import {conciliacoesFeitas,conciliacaoAutomaticaPendente,podeReavaliarConflito,marcarConflitoReavaliado,marcadorConciliacao} from './estado-sincronizacao.js';
 // PEND-07: retry interval once the same database timeout reached its ceiling.
 const ESPERA_TEMPO_LIMITE_REPETIDO_MS=3600000;
 import {planoComposicao} from './composicao-intencoes.js';
@@ -639,7 +639,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
   return transacao('readwrite',async s=>{
    const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
    if(!item||!podeConciliarRecusaAutomaticamente(item,tempo))return null;
-   item.conciliacaoAutomatica={...item.conciliacaoAutomatica,em:tempo,tentativas:conciliacoesFeitas(item)+1};item.atualizadoEm=tempo;
+   item.conciliacaoAutomatica=marcadorConciliacao(item,tempo);item.atualizadoEm=tempo;
    await requisicao(s.intencoes.put(item));return item;
   });
  }
@@ -653,7 +653,8 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    const novo=await requisicao(s.intencoes.get([conta,id]));
    const anterior=novo?.original?.substitui?await requisicao(s.intencoes.get([conta,novo.original.substitui])):null;
    if(!novo||novo.conciliacaoAutomatica||anterior?.estado!=='substituido'||anterior.substituidaPor!==id||!anterior.conciliacaoAutomatica)return null;
-   novo.conciliacaoAutomatica={em:anterior.conciliacaoAutomatica.em,tentativas:conciliacoesFeitas(anterior),de:anterior.id};
+   const {regras,extras}=anterior.conciliacaoAutomatica;
+   novo.conciliacaoAutomatica={em:anterior.conciliacaoAutomatica.em,tentativas:conciliacoesFeitas(anterior),de:anterior.id,...(regras!==undefined?{regras}:{}),...(extras!==undefined?{extras}:{})};
    await requisicao(s.intencoes.put(novo));return novo;
   });
  }
