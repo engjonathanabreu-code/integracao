@@ -673,3 +673,15 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
   no CRM, cada candidato da conversão tem "É este cliente, em outro lote — nova unidade", que converte criando o
   cadastro novo na remessa escolhida e copia os dados por uma gravação comum da ficha. Outra unidade na MESMA remessa
   continua sendo a letra no código (Adicionar unidade).
+- **Leitura de documentos pela IA (Fase 3, parte 2; pedido do dono de 03/12):** a leitura estava em 4/10, com
+  naturalidade vinda do comprovante de posse. Causas achadas: a resposta tinha um único bloco de campos para o arquivo
+  inteiro (um PDF com união estável, renda e declarações escolares dos filhos punha o "natural de" do filho no
+  requerente); qualquer tipo de documento podia sugerir qualquer campo; o endereço do contrato de posse ia para o
+  endereço de residência; no documento do cônjuge, o "nome do cônjuge" (o próprio requerente) virava sugestão para o
+  cônjuge; e a leitura rodava com raciocínio mínimo. Correção (`src/documentos-ia-linhas.js`): cada tipo só sugere o
+  que comprova (naturalidade, filiação, nascimento e RG só de identidade ou certidão; posse só área, histórico e
+  endereço do imóvel; "outro" não sugere); a IA devolve `outrasPessoas` e o cônjuge lido na certidão vai para o
+  cônjuge (filhos, vendedores e testemunhas ficam de fora); campos novos sexo, nacionalidade, UF do RG, empregador e
+  data da separação; "SSP/SC" vira órgão "SSP" + UF "SC"; regras no pedido para arquivos combinados e escrita à mão;
+  raciocínio médio na leitura (`OPENAI_DOCUMENT_EFFORT` troca na Vercel; a transcrição segue leve); versão
+  `documentos-cliente-v3` (análises guardadas na sessão da versão anterior não são reaproveitadas).
