@@ -385,7 +385,8 @@ export function criarConfirmacoesMutacoes({ timeout = 45000, setTimer = setTimeo
       const ids = new Set((enviado?.auditoria || []).map(x => x.id));
       for (const [id, item] of registros) {
         if (!ids.has(id) || item.resultado) continue;
-        if (!conferir(item.mudancas, remoto, recibo.aliases || {}, recibo.operacoes || [])) {
+        // PEND-21: a typed receipt already proves the write; the read only refreshes.
+        if (!recibo.comprovado && !conferir(item.mudancas, remoto, recibo.aliases || {}, recibo.operacoes || [])) {
           concluir(id, erroConfirmacao('A leitura do servidor não confirmou todos os campos desta alteração. O rascunho foi preservado; confira a sincronização antes de continuar.', 'LEITURA_DIVERGENTE'));
         } else concluir(id, null, { confirmado: true, id, recibo });
       }

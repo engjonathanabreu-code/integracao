@@ -28,6 +28,7 @@ const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
 import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
+import {reciboComprovaGravacao} from './recibo-operacoes.js';
 import {podeRetomarLeituraAutomaticamente} from './estado-sincronizacao.js';
 import {pedeRevisao,auditoriasSemEnvio,TEXTO_NADA_A_ENVIAR} from './acoes-pendencias.js';
 import {atrasoProximaPassagem} from './agenda-passagem.js';
@@ -203,13 +204,24 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       enviar:(...args)=>{if(leituraPassagem.current)leituraPassagem.current.base=null;marcarEnvioProprio(args[0]);return gravarOperacoes(...args);},consultarRecibo:consultarReciboOperacao,
       confirmar:async(item,state)=>{
         conferirGeracao(gen);server.current=state;
-        if(item.preparado&&!alteracoesConfirmadas(item.preparado.antes,item.preparado.depois,state.db,item.recibo?.aliases||{},item.payload||[])){
+        // PEND-21 (D2): a typed receipt for this request proves the write. The
+        // read only refreshes the screen; a newer or canonical value there does
+        // not hold the item. Legacy receipts keep the exact comparison.
+        const comprovado=reciboComprovaGravacao(item.recibo,item.payload,item.pedido);
+        if(item.preparado&&!comprovado&&!alteracoesConfirmadas(item.preparado.antes,item.preparado.depois,state.db,item.recibo?.aliases||{},item.payload||[])){
           const reciboVerificado=await verificarReleituraNotificacoesLegadas(item,state.base,user.erpRef,consultarReciboOperacao);
           conferirGeracao(gen);
           if(!reciboVerificado)throw Object.assign(Error('O recibo existe, mas a leitura ainda diverge. Nenhuma gravação será repetida.'),{code:'LEITURA_DIVERGENTE',status:409});
         }
-        await confirmarArquivos(item.preparado?.sent,state.base);conferirGeracao(gen);
-        confirmacoes.current.confirmar(item.preparado?.depois||state.db,state.db,{...item.recibo,operacoes:item.payload||[]});
+        try{await confirmarArquivos(item.preparado?.sent,state.base);}
+        catch(e){
+          // A newer file read after a proven write: keep the local copy and its
+          // journal, accept the read for the screen (never consumes a newer version).
+          if(!comprovado||e.code!=='LEITURA_DIVERGENTE')throw e;
+          conferirGeracao(gen);await reconhecerArquivos(item.preparado?.sent,state.base);
+        }
+        conferirGeracao(gen);
+        confirmacoes.current.confirmar(item.preparado?.depois||state.db,state.db,{...item.recibo,operacoes:item.payload||[],comprovado});
       },
       aceitarLeitura:async(item,state)=>{
         conferirGeracao(gen);await reconhecerArquivos(item.preparado?.sent,state.base);conferirGeracao(gen);server.current=state;

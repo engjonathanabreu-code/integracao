@@ -16,7 +16,11 @@ sem autorização explícita. A migration/PR 97 não é tocada.
 
 1. Um pedido (`id`) por intenção; reenvio nunca usa outra identidade.
 2. Resultado desconhecido após envio só se resolve com `integracao_consultar_pedido` (JSON `null` explícito = ausência).
-3. "Salvo"/confirmado exige recibo do servidor + releitura do efeito.
+3. "Salvo"/confirmado exige recibo do servidor. **PEND-21 (decisão D2, 03/12):** o recibo tipado
+   (`protocoloRecibo:1`) do mesmo pedido, válido para todas as operações, já é o comprovante; a releitura
+   seguinte só atualiza a tela e um valor mais novo ou canônico nela não segura o item
+   (`reciboComprovaGravacao`, `src/recibo-operacoes.js`). Recibo antigo (sem `protocoloRecibo`) continua
+   exigindo a releitura do efeito, campo a campo.
 4. O original da intenção é preservado até estado terminal; nada limpa IndexedDB/localStorage/filas reais.
 5. Recusa comprovada pelo servidor (status recebido) continua exigindo revisão.
 
