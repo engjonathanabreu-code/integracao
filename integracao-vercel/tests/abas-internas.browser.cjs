@@ -11,7 +11,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const asse
  // A IA responde só quando o teste liberar: a leitura fica "em andamento" enquanto se navega.
  await page.evaluate(()=>{const original=window.fetch;let liberar;window.iaLiberada=new Promise(r=>{liberar=r;});window.liberarIA=()=>liberar();window.pedidosIA=0;
   window.fetch=async(input,options)=>{if(!/\/api\/ia$/.test(String(input)))return original(input,options);const body=JSON.parse(options?.body||'{}');
-   if(body.action==='documentos_config')return Response.json({model:'modelo-ficticio',ocr_model:'modelo-ficticio',version:'documentos-cliente-v3'});
+   if(body.action==='documentos_config')return Response.json({model:'modelo-ficticio',ocr_model:'modelo-ficticio',version:'documentos-cliente-v4'});
    window.pedidosIA++;await window.iaLiberada;
    return Response.json({model:'modelo-ficticio',content:[{type:'text',text:JSON.stringify({tipo:'outro',legivel:true,pessoa:'requerente',confianca:0.95,campos:{nome:'João da Silva',naturalidade:'Ilhota/SC'},regras:[],alertas:[]})}]});};});
  await page.getByLabel('E-mail',{exact:true}).fill('teste@example.invalid');await page.getByLabel('Senha',{exact:true}).fill('fixture');await page.getByRole('button',{name:'Entrar',exact:true}).click();

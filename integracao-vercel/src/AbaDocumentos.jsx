@@ -67,13 +67,17 @@ function AbaDocumentos({ p, db, usuario, perm, mutar, setToast, rascunho, aplica
   };
   const tirarDaLista = (k) => { if (!processandoRef.current) setArquivos((x) => x.filter((y, j) => j !== k)); };
   const contextoDoProcesso = () => {
+    const enderecoCurto = (e) => [e?.logradouro, e?.numero, e?.bairro].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
     const n = nucleoDe(db, p.nucleoId);
     const m = municipioDe(db, p.municipioId);
     return {
       requerente: rascunho.requerente.nome, conjuge: rascunho.conjuge.nome,
       // IA-C6: o CPF do requerente só vai quando o documento pode ser dele.
       cpf: (!pessoaEscolhida || pessoaEscolhida === "requerente") && cpfValido(rascunho.requerente.cpf) ? fmtCPF(rascunho.requerente.cpf) : "",
-      endereco: `${rascunho.endereco.logradouro || ""}${rascunho.endereco.numero ? `, ${rascunho.endereco.numero}` : ""}${rascunho.endereco.bairro ? `, ${rascunho.endereco.bairro}` : ""}`.replace(/^,\s*/, "").trim(),
+      // Residência e imóvel a regularizar vão separados: a conta do imóvel não comprova residência.
+      endereco: enderecoCurto(rascunho.endereco),
+      enderecoImovel: enderecoCurto(rascunho.enderecoImovel),
+      estadoCivil: rascunho.requerente.estadoCivil || "",
       municipio: m ? `${m.nome}/${m.uf}` : "",
       nucleo: n ? nomeNucleo(n) : "",
       pessoaEscolhida,

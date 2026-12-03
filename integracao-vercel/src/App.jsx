@@ -973,7 +973,9 @@ async function analisarDocumentoIA(arquivoBruto, tipoEsperado, regras, pessoas, 
     pessoas.requerente ? `requerente "${pessoas.requerente}"` : "requerente ainda sem nome no cadastro",
     pessoas.conjuge ? `cônjuge "${pessoas.conjuge}"` : "",
     pessoas.cpf ? `CPF do requerente ${pessoas.cpf}` : "",
-    pessoas.endereco ? `endereço do imóvel "${pessoas.endereco}"` : "",
+    pessoas.estadoCivil ? `estado civil declarado do requerente: ${pessoas.estadoCivil}` : "",
+    pessoas.endereco ? `endereço de residência "${pessoas.endereco}"` : "",
+    pessoas.enderecoImovel ? `endereço do imóvel a regularizar "${pessoas.enderecoImovel}"` : "",
     pessoas.municipio ? `município ${pessoas.municipio}` : "",
     pessoas.nucleo ? `núcleo ${pessoas.nucleo}` : "",
     pessoas.pessoas?.length ? `pessoas cadastradas (identificadores estáveis): ${JSON.stringify(pessoas.pessoas)}; pessoa selecionada pelo usuário: ${pessoas.pessoaEscolhida || "identificar sem presumir"}` : "",
@@ -1006,7 +1008,11 @@ Orientações:
 - Texto escrito à mão: só informe nome, CPF, RG ou datas quando cada letra e número estiver claramente legível; na dúvida, omita o campo e diga em "alertas" o que ficou ilegível. Prefira sempre o texto impresso ou datilografado.
 - Formatos: nome completo exatamente como impresso, sem abreviar; naturalidade como "Cidade/UF" (ex.: Itajaí/SC); rgOrgao só a sigla do órgão (SSP, SESP, PC, DETRAN) e rgUf só a sigla do estado; na CNH, o RG está no campo "doc. identidade / órg. emissor / UF"; sexo "Feminino" ou "Masculino" só quando estiver escrito, nunca deduzido pelo nome; nacionalidade só quando estiver escrita (brasileiro ou brasileira é "Brasileira"); datas por extenso (ex.: 21 de julho de 2011) convertidas para AAAA-MM-DD.
 - Certidão de casamento com averbação de divórcio, separação ou óbito: estadoCivil "Divorciado(a)" ou "Viúvo(a)" e a data da averbação em dataSeparacao. Certidão de nascimento sem averbação de casamento: "Solteiro(a)". regimeBens como escrito na certidão (ex.: Comunhão parcial de bens).
-- RG e CNH são "identidade". Certidões de nascimento ou casamento são "estado_civil". Contratos de compra e venda, cessões e declarações de posse são "comp_posse".
+- Datas de união e separação são as do registro: dataUniao é a data do registro do casamento no cartório (não a do pacto antenupcial, da habilitação nem da emissão da certidão); na união estável, a data do registro da escritura ou declaração. dataSeparacao é a data da averbação do divórcio, separação ou óbito. Se o documento trouxer outras datas (celebração, sentença, início da união), cite-as em "analise.encontrado".
+- Estado civil declarado prevalece: se o cadastro informa Divorciado(a), Separado(a) ou Viúvo(a) e a certidão de casamento não tem averbação, não preencha estadoCivil, regimeBens, dataUniao nem nomeConjuge, não ponha o cônjuge em "outrasPessoas" e diga em "alertas" que a certidão está desatualizada e precisa da averbação.
+- Renda: no holerite ou contracheque, use o valor líquido do mês mais recente; nunca bases de cálculo (base IRRF, base INSS, base FGTS). No extrato de benefício do INSS, o valor líquido do benefício. Declaração de renda do grupo familiar não é renda da pessoa. Diga em "analise.encontrado" o mês de referência e que o valor é líquido.
+- Comprovante de residência: confira se o endereço é o da residência ou o do imóvel a regularizar (veja o cadastro acima). Conta do imóvel a regularizar, quando a pessoa mora em outro lugar, não comprova residência: diga em "alertas" e não preencha o endereço. Diga também em "alertas" quando o titular da conta for outra pessoa. Informe a data de referência da conta em "emissao" (ou "vencimento"); entre comprovantes, vale o mais recente.
+- RG e CNH são "identidade". Certidões de nascimento ou casamento são "estado_civil". Contratos de compra e venda, cessões e declarações de posse são "comp_posse". Contrato de ligação ou de prestação de serviço com autarquia ou serviço municipal de água e esgoto (saneamento) também é "comp_posse": a autarquia é quem cede e o titular do contrato quem recebe a posse; a data do contrato é a data de posse.
 - Estado civil: Solteiro(a), Casado(a), União estável, Divorciado(a) ou Viúvo(a). Renda e área: só números, com ponto decimal.
 - Em documentos de posse (comp_posse, matricula_origem), preencha "historicoPosse": um parágrafo de até 80 palavras, em terceira pessoa, contando a cadeia da posse lida no documento: de quem o requerente adquiriu, por qual instrumento, em que data, por qual valor se houver, e se há transferências anteriores. Só com o que está escrito.
 - "alertas": frases curtas sobre problemas fora das regras (rasura, trecho ilegível, dados de terceiros).
