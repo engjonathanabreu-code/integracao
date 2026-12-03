@@ -1,4 +1,6 @@
--- PREPARADA em 03/12/2026. NÃO APLICADA. Aplicar só com autorização do dono.
+-- APLICADA em 03/12/2026 no Supabase de produção (versão 20261203123210), com autorização do dono.
+-- Depois: md5 do corpo de operar = 99a92b359d0e45bfc8209ae799d010cb; o aparelho recusado voltou a contatar às 09h32.
+-- Reversão: operacoes/varredura-20261203/suporte_reconhece_novo_diagnostico-reversao.sql
 -- PEND-34 (lado do servidor). O aparelho guarda o vínculo do suporte (instalação + prova) no IndexedDB e o
 -- identificador de diagnóstico no localStorage. Quando só o localStorage é apagado, o aparelho volta com a mesma
 -- instalação e a mesma prova, mas outro identificador de diagnóstico. O `contatar` exigia os dois iguais e recusava
