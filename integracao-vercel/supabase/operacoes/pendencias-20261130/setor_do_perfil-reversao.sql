@@ -1,4 +1,4 @@
--- Reversão de supabase/operacoes/pendencias-20261130/20261202080000_setor_do_perfil.sql (PEND-20).
+-- Reversão de supabase/migrations/20261202193520_setor_do_perfil.sql (PEND-20).
 --
 -- Devolve integracao_mailing_privado.setor, public.integracao_notificacao_visivel e a
 -- política "ler" de public.integracao_notificacoes às definições vigentes em produção em

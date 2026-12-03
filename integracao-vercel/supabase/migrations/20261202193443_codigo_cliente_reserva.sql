@@ -1,3 +1,4 @@
+-- APLICADA em 02/12/2026 no Supabase de produção (versão 20261202193443), com autorização do dono.
 -- PEND-18 (Fase 2 das pendências de sincronização, 02/12/2026): reserva do número do
 -- cliente no servidor, por município e remessa.
 --
@@ -44,7 +45,7 @@
 --      recusado (22023).
 --
 -- O QUE NÃO MUDA: nenhuma função existente é redefinida (nem as 12 do PEND-15 em
--- 20261202030000_recusa_com_identidade.sql, nem proteger_codigo, nem
+-- 20261202193249_recusa_com_identidade.sql, nem proteger_codigo, nem
 -- integracao_crm_privado.converter_lead/novo_cliente); o que fin_receb_clientes aceita ou
 -- recusa; nenhum dado existente é lido para fora ou alterado. A reserva não grava cliente:
 -- o código só vale quando a ficha é gravada pela fila, e o gatilho continua sendo a
@@ -62,7 +63,7 @@
 --
 -- QUANDO APLICAR: a qualquer momento, antes ou depois de publicar o aplicativo. Não
 -- endurece regra nenhuma, então não depende da consulta de versões dos aparelhos.
--- Independe da ordem em relação a 20261202030000_recusa_com_identidade.sql (não toca as
+-- Independe da ordem em relação a 20261202193249_recusa_com_identidade.sql (não toca as
 -- funções guardadas por md5 nele). Idempotente.
 BEGIN;
 

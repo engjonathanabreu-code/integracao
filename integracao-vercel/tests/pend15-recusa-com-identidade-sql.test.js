@@ -1,5 +1,5 @@
 // PEND-15 (banco): recusa com identidade. SQL preparado, não aplicado:
-// supabase/operacoes/pendencias-20261130/20261202030000_recusa_com_identidade.sql.
+// supabase/migrations/20261202193249_recusa_com_identidade.sql.
 // As definições de partida são as vigentes em produção em 02/12/2026 (pg_get_functiondef),
 // que a reversão repete. Tabelas, políticas e funções auxiliares abaixo são reduzidas ao
 // que cada recusa precisa. Somente dados fictícios.
@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 
-const ler=p=>readFile(new URL('../supabase/operacoes/pendencias-20261130/'+p,import.meta.url),'utf8');
-const IDA='20261202030000_recusa_com_identidade.sql',VOLTA='recusa_com_identidade-reversao.sql';
+// O SQL aplicado fica em supabase/migrations; a reversão continua em operacoes.
+const ler=p=>readFile(new URL((/^\d{14}_/.test(p)?'../supabase/migrations/':'../supabase/operacoes/pendencias-20261130/')+p,import.meta.url),'utf8');
+const IDA='20261202193249_recusa_com_identidade.sql',VOLTA='recusa_com_identidade-reversao.sql';
 const U=n=>'15000000-0000-4000-8000-'+String(n).padStart(12,'0');
 // md5 do corpo (prosrc) vigente em produção em 02/12/2026, conferido no catálogo.
 const VIGENTE={

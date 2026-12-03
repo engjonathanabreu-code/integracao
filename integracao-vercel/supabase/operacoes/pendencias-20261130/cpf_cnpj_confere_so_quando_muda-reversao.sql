@@ -1,4 +1,4 @@
--- Reversão de 20261202050000_cpf_cnpj_confere_so_quando_muda.sql (PEND-17).
+-- Reversão de 20261202193505_cpf_cnpj_confere_so_quando_muda.sql (PEND-17).
 --
 -- Volta ao estado de 02/12/2026: a CHECK fin_receb_clientes_cpf_cnpj_tamanho_check de
 -- 30/11, NOT VALID (mesma definição da migration 20261130011625), sem o gatilho e sem a

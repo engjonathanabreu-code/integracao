@@ -1,3 +1,4 @@
+-- APLICADA em 02/12/2026 no Supabase de produção (versão 20261202193414), com autorização do dono.
 -- PEND-16 (Fase 2, onda 2): ficha sem vínculo com o Financeiro (SVINC). Decisão D10 do dono (02/12/2026).
 -- PREPARADO, NÃO APLICADO. Nada aqui foi executado no banco.
 --

@@ -1,5 +1,5 @@
 // PEND-18 (banco): reserva do número do cliente no servidor, por remessa.
-// SQL preparado, não aplicado: supabase/operacoes/pendencias-20261130/20261202060000_codigo_cliente_reserva.sql.
+// SQL aplicado em 02/12/2026: supabase/migrations/20261202193443_codigo_cliente_reserva.sql.
 // O gatilho proteger_codigo repete a definição de produção (pg_get_functiondef, 02/12/2026).
 // Duas sessões = dois usuários alternando na mesma base (PGlite tem uma conexão só).
 // Somente dados fictícios.
@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 
-const ler=p=>readFile(new URL('../supabase/operacoes/pendencias-20261130/'+p,import.meta.url),'utf8');
+// O SQL aplicado fica em supabase/migrations; a reversão continua em operacoes.
+const ler=p=>readFile(new URL((/^\d{14}_/.test(p)?'../supabase/migrations/':'../supabase/operacoes/pendencias-20261130/')+p,import.meta.url),'utf8');
 const U=n=>'20000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [ANA,BIA,INATIVO]=[1,2,3];
 const [MUN_A,MUN_B]=[U(901),U(902)];
@@ -53,7 +54,7 @@ const base=`create role anon; create role authenticated; create role service_rol
 async function banco(){
  const db=new PGlite();
  await db.exec(base);
- const sql=await ler('20261202060000_codigo_cliente_reserva.sql');
+ const sql=await ler('20261202193443_codigo_cliente_reserva.sql');
  await db.exec(sql);
  const ator=n=>db.exec(`reset role; select set_config('request.jwt.claim.sub','${n?U(n):''}',false);${n?' set role authenticated;':''}`);
  const reservar=async(n,pedido,remessa,{prefixo='ILH04_',largura=3,minimo=null}={})=>{
@@ -145,7 +146,7 @@ test('PEND-18: sem acesso direto às tabelas; anon não executa; aplicar duas ve
 });
 
 test('PEND-18: o SQL não redefine nenhuma função existente',async()=>{
- const sql=(await ler('20261202060000_codigo_cliente_reserva.sql')).replace(/--.*$/gm,'');
+ const sql=(await ler('20261202193443_codigo_cliente_reserva.sql')).replace(/--.*$/gm,'');
  const definidas=[...sql.matchAll(/CREATE OR REPLACE FUNCTION\s+([a-z_.]+)\(/gi)].map(m=>m[1]);
  assert.deepEqual(definidas,['integracao_projetos_privado.reservar_numero_cliente','public.integracao_cliente_reservar_numero']);
  assert.doesNotMatch(sql,/\b(update|delete)\s+(from\s+)?public\./i);

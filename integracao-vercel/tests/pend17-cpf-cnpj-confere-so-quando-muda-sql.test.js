@@ -1,5 +1,5 @@
 // PEND-17 (banco): CPF/CNPJ conferido só quando o documento muda. SQL preparado, não
-// aplicado: supabase/operacoes/pendencias-20261130/20261202050000_cpf_cnpj_confere_so_quando_muda.sql.
+// aplicado: supabase/migrations/20261202193505_cpf_cnpj_confere_so_quando_muda.sql.
 // Parte da regra de 30/11 (migration 20261130011625, NOT VALID) e de proteger_codigo como
 // estão em produção em 02/12/2026 (pg_get_constraintdef / pg_get_functiondef). Dados fictícios.
 import test from 'node:test';
@@ -9,7 +9,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {regraDaFalha,regraDoDetalhe} from '../src/diagnostico-validacao.js';
 
 const ler=p=>readFile(new URL('../supabase/'+p,import.meta.url),'utf8');
-const SQL='operacoes/pendencias-20261130/20261202050000_cpf_cnpj_confere_so_quando_muda.sql';
+const SQL='migrations/20261202193505_cpf_cnpj_confere_so_quando_muda.sql';
 const REVERSAO='operacoes/pendencias-20261130/cpf_cnpj_confere_so_quando_muda-reversao.sql';
 const REGRA='fin_receb_clientes_cpf_cnpj_tamanho_check';
 const base=`create role anon; create role authenticated; create role service_role;

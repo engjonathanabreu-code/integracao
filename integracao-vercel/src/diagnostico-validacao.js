@@ -65,7 +65,7 @@ export const REGRAS_VALIDACAO=Object.freeze({
  registro_indisponivel:{campo:null,orientacao:'O registro foi removido ou não está mais acessível para você. Recrie-o ou descarte esta alteração.'},
  exclusao_nao_permitida:{campo:null,orientacao:'Este registro não pode ser excluído por esta tela.'},
  // PEND-15: chaves do DETAIL {"regra","campo"} das recusas do banco
- // (supabase/operacoes/pendencias-20261130/20261202030000_recusa_com_identidade.sql).
+ // (supabase/migrations/20261202193249_recusa_com_identidade.sql).
  // As chaves acima com o mesmo nome (eventos, identidade, registro, exclusão) são as mesmas.
  sessao_invalida:{campo:null,orientacao:'O servidor não reconhece esta conta como ativa. Entre com uma conta ativa ou peça à administração para reativá-la; a alteração continua guardada neste aparelho.'},
  lote_invalido:{campo:null,orientacao:'Esta alteração tem gravações demais para um único envio (o limite é 1000). Informe o suporte antes de descartar.'},

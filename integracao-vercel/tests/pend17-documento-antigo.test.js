@@ -6,14 +6,19 @@
 // virar pendência e diz como corrigir; a ficha avisa sempre. Dados fictícios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validarRegistro,avisoDocumentoGravado,BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO,REGRAS_VALIDADORES} from '../src/validadores.js';
+import {validarRegistro,avisoDocumentoGravado,BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO,REGRAS_VALIDADORES,simularBancoConfereDocumentoEmTodaGravacao} from '../src/validadores.js';
 import {criarDiarioCompartilhado} from '../src/diario-compartilhado.js';
 
 const ficha=(requerente={},extra={})=>({id:'c1',codigo:'ABC01_001',municipioId:'m1',remessaId:'r1',situacao:'Ativo',
  requerente:{nome:'Cliente Fictício',cpf:'123.456.789',...requerente},comercial:{valorTotal:'1000',parcelas:'10',diaVencimento:'5',primeiroVencimento:''},endereco:{logradouro:'Rua A'},...extra});
 const com=(r,caminho,valor)=>{const c=structuredClone(r),k=caminho.split('.'),u=k.pop();k.reduce((x,p)=>x[p],c)[u]=valor;return c;};
 
-test('o banco ainda confere o documento em toda gravação (sem o SQL do gatilho aplicado)',()=>{
+// Desde 02/12/2026 o SQL do gatilho está aplicado e a regra vem desligada
+// (tests/pend17-documento-liberado.test.js cobre esse caminho). Os testes abaixo cobrem o
+// banco sem aquele SQL: a regra ligada, como volta a ficar se ele for revertido.
+test('a regra vem desligada: o banco só confere o documento quando ele muda',()=>{
+ assert.equal(BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO,false);
+ simularBancoConfereDocumentoEmTodaGravacao(true);
  assert.equal(BANCO_CONFERE_DOCUMENTO_EM_TODA_GRAVACAO,true);
 });
 

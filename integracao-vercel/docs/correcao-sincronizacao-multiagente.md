@@ -553,7 +553,7 @@ sem conflito de merge. Interações em `tests/fase0-integracao.test.js`, itens (
   `DETAIL` depois) aparece com o nome que a tela usa. Na integração entraram `codigo_cliente_formato` (23514 sem nome
   de CHECK de `proteger_codigo`) e `evento_recorrencia_periodo`/`evento_recorrencia_limite` (P0001 de
   `erp_collab_private.mutate`). As regras do lead do CRM ficam fora: a gravação vai pela função do CRM, não pela fila.
-- **SQL preparado, não aplicado:** `supabase/operacoes/pendencias-20261130/20261202030000_recusa_com_identidade.sql`
+- **SQL preparado, não aplicado:** `supabase/migrations/20261202193249_recusa_com_identidade.sql`
   (e a reversão). Só muda a forma da recusa; pode ser aplicado a qualquer momento. A guarda por md5 recusa aplicar se
   uma das 12 funções já tiver mudado: SQL da onda 2 que mexa nelas precisa partir da definição aplicada.
 
@@ -582,7 +582,10 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
   - "Mover cliente para outro município" não passa pela fila (RPC `integracao_mover_cliente_municipio`), mas grava
     código, município e remessa na mesma linha: `erroMovimentoMunicipio` recusa com a mensagem do validador, e uma
     recusa 23514 do banco é mostrada pela regra conhecida, não pelo texto cru da CHECK.
-  - A constante vira `false` quando o SQL `20261202050000` for aplicado.
+  - Desde 02/12/2026 a constante é `false`: o SQL `20261202193505` (preparado como `20261202050000`) foi aplicado e o banco só confere o documento
+    quando ele muda. A ficha continua avisando o documento antigo. Os testes do caminho com a regra ligada usam
+    `simularBancoConfereDocumentoEmTodaGravacao(true)`. Se o SQL for revertido antes de o Financeiro corrigir os
+    documentos, a constante volta para `true`.
 - **Regras locais e regras de recusa:**
   - `ficha_sem_vinculo`, `usuario_setor_diretoria_tipo` e `usuario_perfil_so_administrador` estão em
     `REGRAS_VALIDADORES`, mas não em `REGRAS_VALIDACAO`. O banco não manda essas chaves: SVINC vem da preparação, e
