@@ -37,3 +37,8 @@ export function reciboComprovaGravacao(recibo,operacoes,pedido){
 const vazio=v=>Object.keys(v||{}).length===0;
 export const reciboSemGravacao=i=>i?.estado==='confirmado_aguardando_leitura'&&Array.isArray(i.payload)&&i.payload.length===0&&
  objeto(i.recibo)&&!Object.hasOwn(i.recibo,'protocoloRecibo')&&vazio(i.original?.intencao?.arquivos)&&vazio(i.preparado?.sent);
+// PEND-22: candidate for discarding a local receipt the server does not know.
+// Only a legacy receipt (no protocoloRecibo: typed ones always have their
+// server row) of an item with operations to send; empty payloads are PEND-03.
+export const reciboLocalDescartavel=i=>i?.estado==='confirmado_aguardando_leitura'&&objeto(i.recibo)&&
+ !Object.hasOwn(i.recibo,'protocoloRecibo')&&Array.isArray(i.payload)&&i.payload.length>0;
