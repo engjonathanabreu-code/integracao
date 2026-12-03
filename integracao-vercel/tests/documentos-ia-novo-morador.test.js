@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test from 'node:test';import { montarLinhasDocumento } from '../src/documentos-ia-linhas.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { destinoDocumento } from '../src/documentos-pessoas.js';
@@ -15,7 +15,7 @@ const getPath = (o, p) => p.split('.').reduce((x, k) => x?.[k], o);
 const setPath = (o, p, v) => { const a = p.split('.'); const k = a.pop(); a.reduce((x, c) => x[c] ??= {}, o)[k] = v; };
 const so = v => String(v ?? '').replace(/\D/g, '');
 const MAPA_IA = { nome: { rot: 'Nome', campo: 'nome' }, cpf: { rot: 'CPF', campo: 'cpf' }, rg: { rot: 'RG', campo: 'rg' }, nascimento: { rot: 'Nascimento', campo: 'nascimento' }, mae: { rot: 'Mãe', campo: 'mae' }, logradouro: { rot: 'Logradouro', path: 'endereco.logradouro' } };
-const depsLinhas = { marcarPlausibilidade, destinoDocumento, preenchido: v => String(v ?? '').trim() !== '', getPath, normalizar: v => String(v).toLowerCase(), so, MAPA_IA };
+const depsLinhas = { marcarPlausibilidade, montarLinhasDocumento, DOC_CATEGORIA: {}, destinoDocumento, preenchido: v => String(v ?? '').trim() !== '', getPath, normalizar: v => String(v).toLowerCase(), so, MAPA_IA };
 const montarLinhas = new Function(...Object.keys(depsLinhas), fonte.slice(fonte.indexOf('function montarLinhas('), fonte.indexOf('/* ---------------- gerador de PRF')) + ';return montarLinhas;')(...Object.values(depsLinhas));
 const REGRAS = [{ id: 'r1', nome: 'Regra fictícia', ativa: true, tipos: ['identidade'], gravidade: 'alerta', instrucao: 'x' }];
 const resposta = (campos) => ({ tipo: 'identidade', legivel: true, confianca: 0.9, pessoa: 'requerente', campos: { nome: 'Requerente Fictício', ...campos }, regras: [{ id: 'r1', resultado: 'atende' }], alertas: [] });

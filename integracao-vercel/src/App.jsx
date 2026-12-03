@@ -3,7 +3,7 @@ import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
 import {INSTRUCAO_RESIDENCIA_SEIS_MESES, regrasResidenciaPadrao, limiteResidencia, diaReferenciaResidencia} from './prazo-residencia.js';
 import {empresaDoMunicipio, timbradoDoMunicipio, prepararEmpresaMunicipal} from './empresa-municipio.js';
-import {destinoDocumento} from './documentos-pessoas.js';
+import { montarLinhasDocumento } from './documentos-ia-linhas.js';
 import {cpfDispensado} from './pessoa-menor.js';
 import NotificacoesUsuario from './NotificacoesUsuario.jsx';
 import {ideiaPlanejamento} from './planejamento-metas.js';
@@ -22,7 +22,6 @@ import {escopoRegrasMunicipio,alterarRegrasMunicipio} from './regras-municipio.j
 import {podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import { validarResultadoDocumentoCliente } from "./documentos-ia-sessao.js";
 import { LIMITE_ENVIO_IA, validarDocumentoIA, transcreverPDFGrande, enviarPedidoIA, conferirPaginasPDF } from "./documentos-ia-envio.js";
-import { marcarPlausibilidade } from "./documentos-ia-plausibilidade.js";
 import { validarAnaliseTeorDevolutiva, erroRespostaDevolutivaIA, prontoParaReenviarDevolutiva, etapa1ConferidaDevolutiva, textoOrigemAnaliseDevolutiva } from "./devolutivas-ia-validacao.js";
 import {compararTextos} from './ordenacao.js';
 import {temConexao, observarConexao} from './conexao-rede.js';
@@ -995,9 +994,16 @@ ${regras.some(r => r.id === "rg_residencia_90" && r.instrucao === INSTRUCAO_RESI
 Tipos de documento aceitos, responda com o id: ${listaTipos}. Se nenhum servir, use "outro".
 
 Responda apenas com um objeto JSON válido, sem markdown e sem texto fora do JSON, neste formato:
-{"tipo":"id do tipo","legivel":true,"confianca":0.9,"pessoa":"requerente|conjuge|corequerente|ocupante|outro_familiar|terceiro|indefinido","campos":{"nome":"","cpf":"","rg":"","rgOrgao":"","nascimento":"AAAA-MM-DD","mae":"","pai":"","estadoCivil":"","regimeBens":"","dataUniao":"AAAA-MM-DD","nomeConjuge":"","profissao":"","renda":"","logradouro":"","numero":"","bairro":"","municipio":"","uf":"","cep":"","area":"","historicoPosse":"","emissao":"AAAA-MM-DD","vencimento":"AAAA-MM-DD","validade":"AAAA-MM-DD","orgaoEmissor":"","cnpj":"","naturalidade":""},"vinculo":{"pertenceAoProcesso":"sim|provavel|nao|indefinido","explicacao":"até 25 palavras dizendo com quem bate e por quê","divergencias":["campo: cadastro X, documento Y"]},"analise":{"resumo":"até 30 palavras sobre o que é o documento e o que ele comprova","encontrado":["o que foi lido de útil, uma frase curta por item"],"melhorar":["o que falta ou precisa ser refeito, uma frase curta por item, com o motivo"],"qualidade":"boa|regular|ruim"},"alertas":[],"regras":[{"id":"","resultado":"atende|nao_atende|nao_aplicavel","observacao":"até 15 palavras"}]}
+{"tipo":"id do tipo","legivel":true,"confianca":0.9,"pessoa":"requerente|conjuge|corequerente|ocupante|outro_familiar|terceiro|indefinido","campos":{"nome":"","cpf":"","rg":"","rgOrgao":"","nascimento":"AAAA-MM-DD","mae":"","pai":"","estadoCivil":"","regimeBens":"","dataUniao":"AAAA-MM-DD","nomeConjuge":"","profissao":"","renda":"","logradouro":"","numero":"","bairro":"","municipio":"","uf":"","cep":"","area":"","historicoPosse":"","emissao":"AAAA-MM-DD","vencimento":"AAAA-MM-DD","validade":"AAAA-MM-DD","orgaoEmissor":"","cnpj":"","naturalidade":"Cidade/UF","rgUf":"","sexo":"Feminino|Masculino","nacionalidade":"","empregador":"","dataSeparacao":"AAAA-MM-DD"},"outrasPessoas":[{"papel":"conjuge|corequerente|ocupante|outro_familiar|terceiro","nome":"","cpf":"","campos":{}}],"vinculo":{"pertenceAoProcesso":"sim|provavel|nao|indefinido","explicacao":"até 25 palavras dizendo com quem bate e por quê","divergencias":["campo: cadastro X, documento Y"]},"analise":{"resumo":"até 30 palavras sobre o que é o documento e o que ele comprova","encontrado":["o que foi lido de útil, uma frase curta por item"],"melhorar":["o que falta ou precisa ser refeito, uma frase curta por item, com o motivo"],"qualidade":"boa|regular|ruim"},"alertas":[],"regras":[{"id":"","resultado":"atende|nao_atende|nao_aplicavel","observacao":"até 15 palavras"}]}
 Orientações:
 - Em "campos", só o que está escrito no documento. Não invente. Omita chaves sem valor.
+- "campos" é só da pessoa indicada em "pessoa", a dona do documento. Dados de qualquer outra pessoa citada (cônjuge, filhos, pais, vendedor, cedente, testemunha, titular da conta, empregador) nunca entram em "campos". O cônjuge ou companheiro(a) citado numa certidão, declaração de união estável ou documento do casal vai em "outrasPessoas" com papel "conjuge" e os campos dele (nome, cpf, nascimento, mae, pai, naturalidade, rg); filhos e outros parentes com papel "outro_familiar"; vendedor, cedente, testemunha e qualquer outra pessoa com papel "terceiro". Sem outras pessoas, devolva lista vazia.
+- Cada campo vem só do documento que o comprova. Naturalidade, filiação (mae, pai), nascimento, sexo e RG: só de RG, CNH, carteira de identidade ou certidão de nascimento ou casamento da própria pessoa. Nunca tire esses dados de contrato, escritura, declaração de posse, declaração escolar, declaração de renda, conta ou comprovante de residência, mesmo que apareçam lá.
+- Em documentos de posse (comp_posse, matricula_origem), não preencha dados de pessoa em "campos": só area, historicoPosse e o endereço do imóvel (logradouro, numero, bairro, municipio, uf, cep).
+- Um arquivo pode juntar vários documentos (ex.: declaração de união estável, declaração de renda e declarações escolares no mesmo PDF). Identifique cada parte; use em "tipo" o documento principal, tire cada campo só da parte que o comprova e cite as outras partes em "analise.encontrado".
+- Texto escrito à mão: só informe nome, CPF, RG ou datas quando cada letra e número estiver claramente legível; na dúvida, omita o campo e diga em "alertas" o que ficou ilegível. Prefira sempre o texto impresso ou datilografado.
+- Formatos: nome completo exatamente como impresso, sem abreviar; naturalidade como "Cidade/UF" (ex.: Itajaí/SC); rgOrgao só a sigla do órgão (SSP, SESP, PC, DETRAN) e rgUf só a sigla do estado; na CNH, o RG está no campo "doc. identidade / órg. emissor / UF"; sexo "Feminino" ou "Masculino" só quando estiver escrito, nunca deduzido pelo nome; nacionalidade só quando estiver escrita (brasileiro ou brasileira é "Brasileira"); datas por extenso (ex.: 21 de julho de 2011) convertidas para AAAA-MM-DD.
+- Certidão de casamento com averbação de divórcio, separação ou óbito: estadoCivil "Divorciado(a)" ou "Viúvo(a)" e a data da averbação em dataSeparacao. Certidão de nascimento sem averbação de casamento: "Solteiro(a)". regimeBens como escrito na certidão (ex.: Comunhão parcial de bens).
 - RG e CNH são "identidade". Certidões de nascimento ou casamento são "estado_civil". Contratos de compra e venda, cessões e declarações de posse são "comp_posse".
 - Estado civil: Solteiro(a), Casado(a), União estável, Divorciado(a) ou Viúvo(a). Renda e área: só números, com ponto decimal.
 - Em documentos de posse (comp_posse, matricula_origem), preencha "historicoPosse": um parágrafo de até 80 palavras, em terceira pessoa, contando a cadeia da posse lida no documento: de quem o requerente adquiriu, por qual instrumento, em que data, por qual valor se houver, e se há transferências anteriores. Só com o que está escrito.
@@ -1008,7 +1014,7 @@ Orientações:
 - Escreva em português do Brasil, direto, sem jargão e sem repetir o que já está nos campos.`;
   // A lista completa de regras vai à IA; a resposta não precisa repetir regras de outros tipos.
   const prompt = processamento ? instrucao.replace('para as demais use "nao_aplicavel"', 'não repita na resposta regras de outros tipos') : instrucao;
-  const dados = await enviar([bloco, { type: "text", text: prompt }], 2000, "analise");
+  const dados = await enviar([bloco, { type: "text", text: prompt }], 3000, "analise");
   const texto = (dados.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").replace(/```json|```/g, "").trim();
   const i = texto.indexOf("{"); const f = texto.lastIndexOf("}");
   if (i < 0 || f < 0) throw new Error("a resposta veio sem os dados esperados");
@@ -1095,11 +1101,15 @@ function normEstadoCivil(s) {
   if (n.includes("viuv")) return "Viúvo(a)";
   return "";
 }
+// "SSP/SC" vira órgão "SSP"; a UF vai em rgUf (a qualificação já junta os dois).
+const orgaoSemUF = (s) => String(s).trim().toUpperCase().replace(/\s*[\/-]\s*[A-Z]{2}$/, "");
+const normSexo = (s) => { const n = normalizar(s); return /^f/.test(n) ? "Feminino" : /^m/.test(n) ? "Masculino" : ""; };
+const normNacionalidade = (s) => { const n = normalizar(s); return /^brasileir/.test(n) ? "Brasileira" : String(s).trim(); };
 const isoData = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? s : "");
 const numTexto = (s) => { const n = parseNum(s); return n === null ? "" : String(n).replace(".", ","); };
 const MAPA_IA = {
   nome: { rot: "Nome", campo: "nome" }, cpf: { rot: "CPF", campo: "cpf", fmt: fmtCPF }, rg: { rot: "RG", campo: "rg" },
-  rgOrgao: { rot: "Órgão emissor", campo: "rgOrgao" }, nascimento: { rot: "Nascimento", campo: "nascimento", fmt: isoData },
+  rgOrgao: { rot: "Órgão emissor", campo: "rgOrgao", fmt: orgaoSemUF }, nascimento: { rot: "Nascimento", campo: "nascimento", fmt: isoData },
   mae: { rot: "Mãe", campo: "mae" }, pai: { rot: "Pai", campo: "pai" }, estadoCivil: { rot: "Estado civil", campo: "estadoCivil", fmt: normEstadoCivil },
   regimeBens: { rot: "Regime de bens", campo: "regimeBens" }, dataUniao: { rot: "Data da união", campo: "dataUniao", fmt: isoData },
   profissao: { rot: "Profissão", campo: "profissao" }, renda: { rot: "Renda mensal", campo: "renda", fmt: numTexto },
@@ -1110,24 +1120,13 @@ const MAPA_IA = {
   area: { rot: "Área (m²)", path: "imovel.area", fmt: numTexto },
   historicoPosse: { rot: "Histórico da posse", path: "imovel.historicoPosse" },
   cnpj: { rot: "CNPJ", campo: "cnpj", fmt: fmtCNPJ }, naturalidade: { rot: "Naturalidade", campo: "naturalidade" },
+  rgUf: { rot: "UF do emissor", campo: "rgUf", fmt: (s) => String(s).trim().toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2) },
+  sexo: { rot: "Sexo", campo: "sexo", fmt: normSexo }, nacionalidade: { rot: "Nacionalidade", campo: "nacionalidade", fmt: normNacionalidade },
+  empregador: { rot: "Empregador", campo: "empregador" }, dataSeparacao: { rot: "Data da separação ou óbito", campo: "dataSeparacao", fmt: isoData },
 };
+// Regras de origem dos campos, pessoas extras e endereço do imóvel: documentos-ia-linhas.js.
 function montarLinhas(res, rascunho, pessoaEscolhida = "") {
-  const destino = destinoDocumento(res, rascunho, pessoaEscolhida);
-  const pessoa = destino?.path;
-  const linhas = [];
-  Object.entries(res.campos || {}).forEach(([k, bruto]) => {
-    const m = MAPA_IA[k];
-    if (!m || !preenchido(bruto) || !destino || (m.path && !["requerente","conjuge"].includes(destino.id))) return;
-    const path = m.path || `${pessoa}.${m.campo}`;
-    const sugerido = m.fmt ? m.fmt(bruto) : String(bruto).trim();
-    if (!sugerido) return;
-    const atual = String(getPath(rascunho, path) ?? "");
-    const igual = k === "cpf" ? so(atual) === so(sugerido) : normalizar(atual) === normalizar(sugerido);
-    if (igual) return;
-    const rot = m.path ? m.rot : `${m.rot} (${destino.papel}: ${destino.pessoa.nome})`;
-    linhas.push({ path, rot, atual, sugerido, ...(!m.path ? {pessoaId: destino.id, campoPessoa: m.campo} : {}), diverge: atual !== "", cpf: k === "cpf" });
-  });
-  return marcarPlausibilidade(linhas);
+  return montarLinhasDocumento(res, rascunho, pessoaEscolhida, { mapa: MAPA_IA, categorias: DOC_CATEGORIA });
 }
 
 /* ---------------- gerador de PRF ---------------- */

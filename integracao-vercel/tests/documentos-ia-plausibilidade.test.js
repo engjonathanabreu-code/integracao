@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test from 'node:test';import { montarLinhasDocumento } from '../src/documentos-ia-linhas.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { problemaData, problemaSugestao, marcarPlausibilidade, selecaoInicialSugestoes, sugestoesSelecionadas, podePreMarcarSugestoes, CONFIANCA_MINIMA_PRE_MARCAR } from '../src/documentos-ia-plausibilidade.js';
@@ -62,7 +62,7 @@ test('IA-C2: linhas reprovadas ganham o motivo, nunca vêm marcadas e não podem
 test('IA-C2: montarLinhas real da tela marca CPF inválido e data impossível lidos pela IA', () => {
   const getPath = (o, p) => p.split('.').reduce((x, k) => x?.[k], o);
   const so = v => String(v ?? '').replace(/\D/g, '');
-  const deps = { marcarPlausibilidade, destinoDocumento, preenchido: v => String(v ?? '').trim() !== '', getPath, normalizar: v => String(v).toLowerCase(), so,
+  const deps = { marcarPlausibilidade, montarLinhasDocumento, DOC_CATEGORIA: {}, destinoDocumento, preenchido: v => String(v ?? '').trim() !== '', getPath, normalizar: v => String(v).toLowerCase(), so,
     MAPA_IA: { nome: { rot: 'Nome', campo: 'nome' }, cpf: { rot: 'CPF', campo: 'cpf' }, nascimento: { rot: 'Nascimento', campo: 'nascimento' }, dataUniao: { rot: 'Data da união', campo: 'dataUniao' } } };
   const montarLinhas = new Function(...Object.keys(deps), fonte.slice(fonte.indexOf('function montarLinhas('), fonte.indexOf('/* ---------------- gerador de PRF')) + ';return montarLinhas;')(...Object.values(deps));
   const cadastro = { requerente: { nome: 'Requerente Fictício' }, conjuge: {}, endereco: {}, docs: [] };
