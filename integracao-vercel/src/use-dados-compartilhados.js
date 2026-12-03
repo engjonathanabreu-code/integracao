@@ -25,7 +25,8 @@ import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
-import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
+import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida,consolidarPacotesAparelho,semPacotesAparelho} from './arquivos-compartilhados.js';
+import {lerPacotesDoAparelho} from './pacotes-aparelho.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {reciboComprovaGravacao} from './recibo-operacoes.js';
@@ -247,6 +248,9 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const fila=capturarArquivos(),selecionados=Object.fromEntries(Object.entries(item.preparado?.sent||arquivosDaIntencao(item,d.itens())).filter(([id,f])=>f.version&&fila[id]?.version===f.version));
       if(Object.keys(selecionados).length){await reconhecerArquivos(selecionados,server.current.base);conferirGeracao(gen);}
     }
+    // PEND-25: old copies of the device packages are closed with proof and
+    // this installation's single entry is the one sent (one request per pass).
+    await consolidarPacotesAparelho(d);conferirGeracao(gen);
     await d.adicionarArquivos(server.current.db,capturarArquivos());conferirGeracao(gen);
   };
   const flushDiario=async()=>{
@@ -682,6 +686,9 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       // remains available during a send and cannot mix another account's data.
       const conteudo=copy({dados:current.current,base:server.current?.db,envio:attempt.current,reservasPreservadas:recuperacoes.current,arquivosPendentes:capturarArquivos()});
       conteudo.diario=usarDiario?await d.exportar():undefined;conferirGeracao(gen);
+      // PEND-29: the Campo and Comercial packages of this device and the photos
+      // their unsent units still need, as the screen shows them.
+      conteudo.pacotesAparelho=await lerPacotesDoAparelho(chave=>storage.get(chave));conferirGeracao(gen);
       conteudo.recuperacaoAnexosMetas=await recuperarAnexosMetas({diario:conteudo.diario,envio:conteudo.envio,conta,storage,conferir:()=>conferirGeracao(gen)});conferirGeracao(gen);
       const resultado=await exportarCopiaRecuperacao({conteudo:JSON.stringify(conteudo,null,2),baixar:snapshot=>{
         conferirGeracao(gen);const url=URL.createObjectURL(new Blob([snapshot],{type:'application/json'}));
@@ -766,7 +773,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       avisar(null);
     };
     const foco=()=>{if(actor.current&&document.visibilityState!=='hidden'){void retomarEEnviar('foco');if(!releituraDispensada())avisar(null);}};
-    const filePending=evento=>{if(!actor.current)return;if(usarDiario&&current.current){const gen=generation.current;diario.current.adicionarArquivos(current.current,evento.detail?.arquivos||capturarArquivos()).catch(e=>{if(gen===generation.current)setError(e.message);});}pending.current=true;setStatus('Arquivos aguardando gravação no Supabase');clearTimeout(timer.current);timer.current=setTimeout(flush,250);};
+    const filePending=evento=>{if(!actor.current)return;const arquivos=semPacotesAparelho(evento.detail?.arquivos||capturarArquivos());if(usarDiario&&current.current&&Object.keys(arquivos).length){const gen=generation.current;diario.current.adicionarArquivos(current.current,arquivos).catch(e=>{if(gen===generation.current)setError(e.message);});}pending.current=true;setStatus('Arquivos aguardando gravação no Supabase');clearTimeout(timer.current);timer.current=setTimeout(flush,250);};
     // Includes edits still only in memory (IndexedDB write not finished).
     const protegerSaida=e=>{if(pending.current||gravacoesLocais.current>0){e.preventDefault();e.returnValue='';}};
     // Ending an edit may release a previously deferred read-back. Only

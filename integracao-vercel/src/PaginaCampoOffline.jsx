@@ -2,16 +2,47 @@ import { exigirAcao } from './atribuicoes-api.js';
 import { compararTextos } from './ordenacao.js';
 import { formatarTelefone } from "./telefone-mascara.js";
 import { permissoes } from './permissoes.js';
-import { Loader2, Users, ChevronLeft, Wifi, WifiOff, RefreshCw, Search, X, Check, CloudUpload, Trash2, HardDriveDownload, UserPlus, Camera, Plus, Download, Sparkles } from "lucide-react";
+import { Loader2, Users, ChevronLeft, Wifi, WifiOff, RefreshCw, Search, X, Check, CloudUpload, Trash2, HardDriveDownload, UserPlus, Camera, Plus, Download, Sparkles, Upload } from "lucide-react";
 import { contagemMoradoresPorNucleo, nucleosParaCampoOffline } from "./campo-offline-catalogo.js";
 import { confrontantesFaltando } from './confrontantes.js';
 import { normalizar, itensCampoFaltando, ativo, preenchido, DOC_TIPOS } from './requisitos-moradores.js';
 import { useState, useRef } from "react";
 import { ROTULOS, clone, uid, fmtCPF, dataBR, dataHoraBR, armazenamento, comprimirImagem, regrasAplicaveis, analisarDocumentoIA, baixarArquivo, nucleoDe, nomeRemessa, IconeEtapa, Tag, Secao, Modal, ModalConfirmar, Aviso, Miniatura, FormCampo, rotuloNucleo, StatusConexao, camposComercialAtivos, totalFotosComercial, regrasDoMunicipio } from './App.jsx';
 
+// PEND-29: a cópia completa deste aparelho fica sempre ao alcance no Campo
+// offline, e uma cópia baixada (deste ou de outro aparelho da mesma conta) pode
+// ser importada: as unidades e clientes com trabalho não enviado entram por
+// unidade, sem trocar o que este aparelho tem de mais novo.
+function CopiaDoAparelho({ copiaCompleta, importarCopiaCampo, setToast }) {
+  const [ocupado, setOcupado] = useState("");
+  const entrada = useRef(null);
+  if (!copiaCompleta && !importarCopiaCampo) return null;
+  const baixar = async () => { setOcupado("baixar"); try { if (await copiaCompleta()) setToast("Cópia completa baixada. Guarde o arquivo até tudo ser enviado."); } finally { setOcupado(""); } };
+  const importar = async (arquivo) => {
+    if (!arquivo) return;
+    setOcupado("importar");
+    try {
+      const r = await importarCopiaCampo(await arquivo.text());
+      if (!r.encontrou) setToast("Esta cópia não tem pacote do Campo offline.");
+      else setToast([`Cópia importada: ${r.unidades} unidade(s) e ${r.clientes} cliente(s) trazidos`, r.mantidas && `${r.mantidas} mantido(s) como estão neste aparelho`, r.semFoto && `${r.semFoto} foto(s) não estavam na cópia`].filter(Boolean).join(". ") + ".");
+    } catch (e) { setToast(e.message || "Não foi possível importar a cópia."); }
+    finally { setOcupado(""); }
+  };
+  return (
+    <div className="card flex flex-wrap items-center gap-2" style={{ padding: 12, margin: "12px 0" }} aria-label="Cópia de segurança do aparelho">
+      <span className="ajuda" style={{ margin: 0, flex: "1 1 220px" }}>Cópia de segurança: baixe tudo o que está neste aparelho, ou importe uma cópia baixada antes.</span>
+      {copiaCompleta && <button className="btn" disabled={!!ocupado} onClick={baixar}>{ocupado === "baixar" ? <Loader2 size={16} className="girando" /> : <Download size={16} />}Baixar cópia completa</button>}
+      {importarCopiaCampo && <>
+        <input ref={entrada} type="file" accept="application/json,.json" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; importar(f); }} />
+        <button className="btn" disabled={!!ocupado} onClick={() => entrada.current?.click()}>{ocupado === "importar" ? <Loader2 size={16} className="girando" /> : <Upload size={16} />}Importar cópia</button>
+      </>}
+    </div>
+  );
+}
+
 const unidadeCompleta = (pk, un) => (un.campo?.fotos || []).some((f) => f.tipo === "fachada") && itensCampoFaltando(un, pk.checklist || []).length === 0 && !confrontantesFaltando(un).length;
 
-function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline, conexao, comercial, mutar }) {
+function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline, conexao, comercial, mutar, copiaCompleta, importarCopiaCampo }) {
   const perm = permissoes(usuario);
   const [aberta, setAberta] = useState(null);
   const [sujo, setSujo] = useState(false);
@@ -24,10 +55,12 @@ function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline,
   const { pacotes, carregado } = offline;
   const pk = nucleoId ? pacotes[nucleoId] : null;
   const lista = Object.values(pacotes).sort((a, b) => compararTextos(a.nucleo.codigo, b.nucleo.codigo));
-  const irCuidado = (destino) => { if (sujo) setSair(destino); else destino(); };
+  // Guarda a função: passada direto ao setState, o React a executaria na hora e sairia sem perguntar.
+  const irCuidado = (destino) => { if (sujo) setSair(() => destino); else destino(); };
 
   if (!carregado || !comercial.carregado) return <div className="offline"><p><Loader2 size={16} className="girando" /> Lendo o aparelho</p></div>;
   const abaAtual = aba === "comercial" ? "comercial" : "topografia";
+  const copia = <CopiaDoAparelho copiaCompleta={copiaCompleta} importarCopiaCampo={importarCopiaCampo} setToast={setToast} />;
   const abas = (
     <div className="flex gap-1" style={{ marginBottom: 14 }} role="tablist" aria-label="Campo offline">
       <button role="tab" aria-selected={abaAtual === "topografia"} className={`btn${abaAtual === "topografia" ? " btn-primario" : ""}`} onClick={() => ir({ pag: "campoOffline", aba: "topografia" })}><IconeEtapa id="topografia" tamanho={18} corCheck="#0F5F5B" />Topografia{offline.pendentes ? ` (${offline.pendentes})` : ""}</button>
@@ -43,6 +76,7 @@ function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline,
         </div>
         {abas}
         <StatusConexao conexao={conexao} offline={offline} compacto />
+        {copia}
         <div style={{ marginTop: 16 }}><ComercialOffline db={db} usuario={usuario} comercial={comercial} conexao={conexao} ir={ir} mutar={mutar} setToast={setToast} /></div>
       </div>
     );
@@ -65,7 +99,7 @@ function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline,
           onGravar={(campo) => offline.gravarUnidade(pk.nucleoId, un.id, campo)}
           onProximo={proxima ? () => irCuidado(() => setAberta(proxima.id)) : null}
           onSalvo={(completo) => { setSujo(false); if (completo && proxima) setAberta(proxima.id); }} />
-        {sair && <ModalConfirmar titulo="Sair sem salvar?" texto="O que foi preenchido nesta unidade ainda não foi salvo." rotuloBotao="Sair sem salvar" onFechar={() => setSair(null)} onConfirmar={() => { const f = sair; setSair(null); setSujo(false); f(); }} />}
+        {sair && <ModalConfirmar titulo="Sair sem salvar?" texto="O que foi preenchido nesta unidade ainda não foi salvo. Fica como rascunho neste aparelho e volta quando você abrir a unidade de novo." rotuloBotao="Sair sem salvar" onFechar={() => setSair(null)} onConfirmar={() => { const f = sair; setSair(null); setSujo(false); f(); }} />}
       </div>
     );
   }
@@ -81,6 +115,7 @@ function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline,
           {conexao.online && n && <button className="btn" disabled={baixando} onClick={async () => { setBaixando(true); await offline.baixar(n); setBaixando(false); }}><RefreshCw size={16} />Atualizar dados</button>}
         </div>
         <StatusConexao conexao={conexao} offline={offline} compacto />
+        {copia}
         <div style={{ margin: "16px 0 12px" }}>
           <h1 style={{ fontSize: 24, margin: 0 }}>{pk.nucleo.remessa} {pk.nucleo.codigo}{pk.nucleo.nome ? `, ${pk.nucleo.nome}` : ""}</h1>
           <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>{pk.nucleo.municipio}/{pk.nucleo.uf}. Pré-carregado em {dataHoraBR(pk.baixadoEm)}{pk.ultimaSincronizacao ? `, enviado por último em ${dataHoraBR(pk.ultimaSincronizacao)}` : ""}.</p>
@@ -137,6 +172,7 @@ function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline,
       </div>
       {abas}
       <StatusConexao conexao={conexao} offline={offline} />
+      {copia}
 
       <h2 style={{ fontSize: 18, margin: "20px 0 10px" }}>Núcleos no aparelho</h2>
       {!lista.length && <p className="ajuda">Nenhum núcleo pré-carregado ainda.</p>}
