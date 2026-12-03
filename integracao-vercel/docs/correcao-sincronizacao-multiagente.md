@@ -663,3 +663,13 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
   contra a leitura atual; quem esperava o pedido passa a esperar só as partes do mesmo cadastro, arquivo ou
   identidade. O pedido fica `substituido` com `decisao.tipo='dividido_em_partes'` e o original guardado. Uma
   parte nunca é dividida de novo. Recibo encontrado, consulta recusada ou sem resposta não dividem nada.
+- **Nova unidade do mesmo cliente (Fase 3, parte 2; decisão do dono de 02/12):** cliente que contrata outro lote em
+  outra remessa do mesmo município entra nela como CÓPIA do cadastro, com código novo (`src/nova-unidade.js`). Vão
+  para a cópia: requerente (status do CRM começa "Cliente novo", status do Financeiro não vai), cônjuge,
+  corequerentes, endereço residencial, dados sociais e os documentos pessoais (marcados `copiadoDe`); ficam em branco
+  os dados do lote, do andamento e do contrato. A cópia guarda `novaUnidadeDe` e não tem vínculo com a origem. Três
+  entradas: botão "Nova unidade em outra remessa" na ficha (abre o Novo cliente já preenchido, só com as outras
+  remessas); no Novo cliente, o CPF achado em outra remessa do município oferece "Nova unidade: copiar o cadastro";
+  no CRM, cada candidato da conversão tem "É este cliente, em outro lote — nova unidade", que converte criando o
+  cadastro novo na remessa escolhida e copia os dados por uma gravação comum da ficha. Outra unidade na MESMA remessa
+  continua sendo a letra no código (Adicionar unidade).

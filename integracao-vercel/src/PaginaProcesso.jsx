@@ -27,11 +27,12 @@ import { useAtualizacoesAdiadas, adiadaParaFicha, conferirFichaNoServidor } from
 import { moverClienteDeMunicipio, AREAS_REVISAO_MUNICIPIO, marcarRevisaoMunicipio, podeMoverMunicipio } from './mover-municipio.js';
 import { AvisoRevisaoMunicipio, ModalMoverMunicipio } from './MoverMunicipio.jsx';
 import { avisoFichaSemVinculo, MENSAGEM_FICHA_SEM_VINCULO } from './vinculo-ficha.js';
+import { remessasParaNovaUnidade } from './nova-unidade.js';
 import { useState, useRef, useEffect } from "react";
 import { AbaDocumentos } from './AbaDocumentos.jsx';
 import { AbaCadastro } from './AbaCadastro.jsx';
 import { AbaComercialCliente } from './AbaComercialCliente.jsx';
-import { FinanceiroCliente, HistoricoAtendimento, NUCLEO_ETAPAS, TOTAL_NUCLEO, TAG_FINANCEIRO, TAG_CRM, ROTULOS, clone, uid, dataBR, dataHoraBR, getPath, setPath, SECOES, extrair, bloqueioPeloNucleo, municipioDe, remessaDe, nucleoDe, nomeRemessa, nomeNucleo, codigosUnidades, codigoCliente, IconeEtapa, Tag, Secao, Modal, ModalMotivo, ModalConfirmar, ListaHistorico, caminho, Migalhas, Aviso, Trilha, ListaRequisitos, gerarQualificacao, procurarDocumentoRepetido, ondeCadastro, Miniatura, AMBIENTE, coordBR, useConfirmacaoEdicao, EstadoConfirmacaoEdicao } from './App.jsx';
+import { FinanceiroCliente, HistoricoAtendimento, NUCLEO_ETAPAS, TOTAL_NUCLEO, TAG_FINANCEIRO, TAG_CRM, ROTULOS, clone, uid, dataBR, dataHoraBR, getPath, setPath, SECOES, extrair, bloqueioPeloNucleo, municipioDe, remessaDe, nucleoDe, nomeRemessa, nomeNucleo, codigosUnidades, codigoCliente, IconeEtapa, Tag, Secao, Modal, ModalMotivo, ModalConfirmar, ListaHistorico, caminho, Migalhas, Aviso, Trilha, ListaRequisitos, gerarQualificacao, procurarDocumentoRepetido, ondeCadastro, Miniatura, AMBIENTE, coordBR, useConfirmacaoEdicao, EstadoConfirmacaoEdicao, useCadastros } from './App.jsx';
 
 const SITUACOES = ["Ativo", "Inativo", "Cancelado", "Banido"];
 
@@ -252,6 +253,8 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   const [iaPaths, setIaPaths] = useState([]);
   const iaSugestoes = useRef({});
   const [modal, setModal] = useState(null);
+  // Nova unidade em outra remessa: o mesmo Novo cliente das páginas de remessa e núcleo.
+  const cad = useCadastros({ db, usuario, ir, mutar, setToast });
 
   const tentativaCadastro = useRef(null), enviandoCadastro = useRef(false), fichaAtual = useRef(p);
   fichaAtual.current = p;
@@ -466,6 +469,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
   return (
     <div className="contem" data-estado-edicao={confirmandoCadastro ? "enviando" : tentativaCadastro.current ? "pendente" : sujo ? "rascunho" : undefined}>
       <Migalhas itens={caminho(db, { municipioId: p.municipioId, remessaId: p.remessaId, nucleoId: p.nucleoId || null, semNucleo: p.nucleoId ? null : p.remessaId, final: p.codigo })} ir={irComCuidado} />
+      {cad.elemento}
       <div className="cabeca">
         <div>
           <h1>{p.codigo} {p.requerente?.nome || "Novo cliente"}{p.checks?.liderLocal && <Star size={20} className="estrela-lider" style={{ marginLeft: 8, verticalAlign: "-2px" }} aria-label="Potencial líder local" />}</h1>
@@ -477,6 +481,7 @@ function PaginaProcesso({ db, usuario, processoId, ir, mutar, setToast, abaInici
           {perm.situacao ? <button className={`btn btn-sm${cancelado ? " btn-perigo" : ""}`} onClick={() => setModal({ tipo: "situacao" })}>Situação: {p.situacao}</button> : <Tag tipo={cancelado ? "bloq" : "ok"}>{p.situacao}</Tag>}
           <BotaoArquivar colecao="processos" registro={p} />
           {podeMoverMunicipio(usuario) && <button className="btn btn-sm" onClick={() => setModal({ tipo: "municipio" })}><MapPin size={13} />Mover de município</button>}
+          {perm.criarMoradores && !cancelado && municipioDe(db, p.municipioId) && <button className="btn btn-sm" data-nova-unidade-botao="sim" disabled={!remessasParaNovaUnidade(db.remessas, p).length} title={remessasParaNovaUnidade(db.remessas, p).length ? "Cria um cadastro novo, com código novo, copiando os dados pessoais deste cliente" : "Crie a remessa da nova unidade antes; outra unidade nesta mesma remessa é adicionada na aba Unidades"} onClick={() => cad.abrir({ tipo: "morador", municipio: municipioDe(db, p.municipioId), copiarDe: p, chave: uid("nu") })}><UserPlus size={13} />Nova unidade em outra remessa</button>}
         </div>
       </div>
       <AvisoRevisaoMunicipio p={p} podeMarcar={!cancelado && (perm.editarClientes || perm.cadastro)} onMarcar={marcarRevisaoMudanca} ui={{ Aviso }} />

@@ -3,6 +3,7 @@
 export const REGRA_CLIENTE_JA_CADASTRADO='cliente_ja_cadastrado';
 export const TEXTO_CRIAR_NOVO='Não é este cadastro: é outro cliente ou uma nova unidade (outro lote) deste cliente — criar cadastro novo';
 export const TEXTO_LIGAR='É este cliente — ligar a venda';
+export const TEXTO_NOVA_UNIDADE='É este cliente, em outro lote — nova unidade na remessa escolhida (cadastro novo copiando os dados dele)';
 
 const texto=v=>v==null?'':String(v).trim();
 
