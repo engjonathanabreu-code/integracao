@@ -272,12 +272,15 @@ export async function consolidarPacotesAparelho(diario){
 }
 // The old single account copy on the server, once per stored version, so the
 // screen can bring the units with unsent work it carries (joined per unit).
+// `undefined`: not known yet (files not opened, no session or no connection).
 export async function lerCopiaAntigaDoPacote(chave){
- const c=context;if(!c?.instalacao||!ehPacoteAparelho(chave))return null;
+ const c=context;if(!c)return undefined;
+ if(!c.instalacao||!ehPacoteAparelho(chave))return null;
  const path=c.rows.find(r=>r.registro_id===idPacoteLegado(c.owner,chave))?.dados?.path;
  if(typeof path!=='string'||!path)return null;
  const marca=await c.storage.get(marcaCopiaAntigaKey(c.owner,chave));conferirContexto(c);
- if(marca===path||!temSessao()||globalThis.navigator?.onLine===false)return null;
+ if(marca===path)return null;
+ if(!temSessao()||globalThis.navigator?.onLine===false)return undefined;
  const value=await conteudoStorage(path);conferirContexto(c);
  return {marca:path,value};
 }
