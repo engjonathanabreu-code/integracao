@@ -3,7 +3,7 @@ import {instalacaoDiagnostico,VERSAO_CLIENTE} from './diagnostico-sincronizacao.
 import {restricaoPermitida} from './diagnostico-validacao.js';
 import {temEdicaoEmAndamento} from './protecao-edicao.js';
 import {suporteRemotoApi,SUPORTE_REMOTO_HABILITADO} from './suporte-remoto-api.js';
-import {obterVinculoSuporte} from './suporte-remoto-vinculo.js';
+import {obterVinculoSuporte,renovarVinculoSuporte} from './suporte-remoto-vinculo.js';
 
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const tipos=new Set(['diagnostico','consultar_recibo','retomar_automaticas','reler_confirmacao','solicitar_atualizacao','revisar_bloqueios','retomar_validacao_crm']);
@@ -14,6 +14,9 @@ const esperas=new Set(['nao_verificado','encerrado','revisao','retomada_manual',
 const resultados=new Set(['DIAGNOSTICO','RECIBO_LOCAL','RECIBO_ENCONTRADO','SEM_RECIBO','LEITURA_CONFIRMADA','LEITURA_DIVERGENTE','REVISAO_NECESSARIA','EM_ANDAMENTO','ATUALIZACAO_SOLICITADA','SESSAO_ALTERADA','SEM_ALTERACAO','PERSISTENCIA_INDISPONIVEL','ARQUIVO_LOCAL_AUSENTE','RESULTADO_INCERTO','PEDIDO_AUSENTE']);
 const interrompida=()=>Object.assign(Error('A execução de suporte foi interrompida.'),{code:'SESSAO_ALTERADA'});
 const objeto=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+// PEND-34: after the identity was registered again and the server still refuses
+// it, wait this long before the next `contatar` instead of repeating each pass.
+export const PAUSA_INSTALACAO_RECUSADA_MS=30*60*1000;
 
 // Use a positive schema even for results produced locally. A thrown error,
 // receipt, original or newly-added journal property must never become telemetry.
@@ -30,11 +33,11 @@ export function sanitizarResultadoSuporte(resultado){
 }
 
 export function criarExecutorSuporte({usuario,api=suporteRemotoApi,sync,capturarSessao=capturarSessaoReal,agora=Date.now,
- habilitado=SUPORTE_REMOTO_HABILITADO,obterVinculo=obterVinculoSuporte,diagnosticoInstalacao=()=>instalacaoDiagnostico(),consumidor=crypto.randomUUID(),
+ habilitado=SUPORTE_REMOTO_HABILITADO,obterVinculo=obterVinculoSuporte,renovarVinculo=renovarVinculoSuporte,pausaRecusaMs=PAUSA_INSTALACAO_RECUSADA_MS,diagnosticoInstalacao=()=>instalacaoDiagnostico(),consumidor=crypto.randomUUID(),
  versao=VERSAO_CLIENTE.slice(0,59)+'-crm1',ativo=()=>true,ambiente=()=>globalThis.navigator?.onLine!==false,onAtualizacao=()=>{}}={}){
  const owner=typeof usuario==='string'?usuario:usuario?.erpRef;
  const obterSync=typeof sync==='function'?sync:()=>sync;
- let encerrado=false,emCurso=false,vinculo;
+ let encerrado=false,emCurso=false,vinculo,renovado=false,pausaAte=0;
  const vistos=new Set();
  function conferir(scope,comando){
   if(encerrado||!ativo()||!ambiente()||scope.signal?.aborted||scope.owner!==owner)throw interrompida();
@@ -42,17 +45,33 @@ export function criarExecutorSuporte({usuario,api=suporteRemotoApi,sync,capturar
   if(comando&&(!Number.isFinite(Date.parse(comando.expira_em))||Date.parse(comando.expira_em)<=agora()))throw interrompida();
  }
  async function passo(){
-  if(!habilitado||encerrado||emCurso||!uuid(owner)||!uuid(consumidor)||!ambiente()||!obterSync()?.diagnosticoPronto?.())return null;
+  if(!habilitado||encerrado||emCurso||!uuid(owner)||!uuid(consumidor)||!ambiente()||!obterSync()?.diagnosticoPronto?.()||agora()<pausaAte)return null;
   emCurso=true;let scope,comando,iniciada=false,efeitoIniciado=false,conclusaoEnviada=false;
   try{
    scope=capturarSessao();conferir(scope);
    vinculo??=await obterVinculo(owner,{capturarSessao});conferir(scope);
-   if(vinculo?.conta!==owner||!uuid(vinculo?.instalacao_id)||!/^[0-9a-f]{64}$/.test(vinculo?.prova_instalacao||''))return null;
-   const instalacaoId=vinculo.instalacao_id,prova_instalacao=vinculo.prova_instalacao;
+   const valido=v=>v?.conta===owner&&uuid(v?.instalacao_id)&&/^[0-9a-f]{64}$/.test(v?.prova_instalacao||'');
+   if(!valido(vinculo))return null;
    const diagnosticoId=typeof diagnosticoInstalacao==='function'?diagnosticoInstalacao():diagnosticoInstalacao;
    if(!uuid(diagnosticoId))return null;
    const chamar=async(acao,args,c=comando)=>{conferir(scope,c);const r=await api.chamar(acao,args,{signal:scope.signal});conferir(scope,c);return r;};
-   const contato=await chamar('contatar',{instalacao_id:instalacaoId,diagnostico_instalacao_id:diagnosticoId,prova_instalacao,versao,protocolo:1});
+   const contatar=v=>chamar('contatar',{instalacao_id:v.instalacao_id,diagnostico_instalacao_id:diagnosticoId,prova_instalacao:v.prova_instalacao,versao,protocolo:1});
+   let contato;
+   try{contato=await contatar(vinculo);}
+   catch(e){
+    // PEND-34: the server no longer recognizes this identity (proof or
+    // diagnostic id). Register again, once per executor, through the same
+    // authenticated `contatar`; never repeat the refused identity every pass.
+    if(e?.motivo!=='INSTALACAO_INDISPONIVEL')throw e;
+    if(renovado){pausaAte=agora()+pausaRecusaMs;return null;}
+    renovado=true;
+    const novo=await renovarVinculo(owner,vinculo,{capturarSessao});conferir(scope);
+    if(!valido(novo)){pausaAte=agora()+pausaRecusaMs;return null;}
+    vinculo=novo;
+    try{contato=await contatar(vinculo);}
+    catch(e2){if(e2?.motivo==='INSTALACAO_INDISPONIVEL')pausaAte=agora()+pausaRecusaMs;throw e2;}
+   }
+   const instalacaoId=vinculo.instalacao_id,prova_instalacao=vinculo.prova_instalacao;
    if(contato?.habilitado===false||!ambiente())return null;
    const entrega=await chamar('receber',{instalacao_id:instalacaoId,prova_instalacao,consumidor});
    if(entrega?.habilitado===false||!entrega?.comando)return null;

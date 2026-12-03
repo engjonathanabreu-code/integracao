@@ -30,12 +30,13 @@ test('USO-C4: lista só aparelho com pendência no último relato e sem contato 
  assert.deepEqual(aparelhosComPendenciaParada(null,null,agora),[]);
 });
 
-test('USO-C4: o painel é só leitura, para a Diretoria, sobre os relatos já consultados',()=>{
+test('USO-C4/PEND-26: o painel é da Diretoria; o aviso das próprias instalações é de todos; nada depende da variável de build',()=>{
  const c=readFileSync(new URL('../src/DiagnosticoSincronizacao.jsx',import.meta.url),'utf8');
- assert.match(c,/if\(!habilitado\|\|usuario\.setor!=='diretoria'\)return null;/);
- assert.match(c,/aparelhosComPendenciaParada\(usuarios,relatos,agora\)/);
+ assert.doesNotMatch(c,/import\.meta\.env\.VITE_DIAGNOSTICO_SINCRONIZACAO|const habilitado/);
+ assert.match(c,/if\(usuario\.setor!=='diretoria'\)return aviso\|\|null;/);
+ assert.match(c,/aparelhosComPendenciaParada\(usuarios,relatos,agora,undefined,descartes\.descartes\)/);
+ assert.match(c,/minhasInstalacoesParadas\(rows,\{conta,instalacaoAtual:instalacaoDiagnostico\(\)/);
  assert.match(c,/Aparelhos com pendência há mais de 2 dias/);
- // Nenhuma consulta nova: a tabela continua lida uma vez (GET) e gravada uma vez (o próprio relato).
- assert.equal(c.split('integracao_sincronizacao_dispositivos').length,3);
- assert.equal(c.split('requisicao(').length,3);
+ // Toda a rede passa pelo módulo de transporte do relato (relato-dispositivo.js).
+ assert.doesNotMatch(c,/requisicao\(|integracao_sincronizacao_dispositivos/);
 });

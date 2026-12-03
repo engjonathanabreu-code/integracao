@@ -5,7 +5,12 @@ import {requisicao,configERP} from './dados-compartilhados.js';
 export const SUPORTE_REMOTO_HABILITADO=import.meta.env?.VITE_SUPORTE_REMOTO==='1';
 const acoes=new Set(['capacidade','listar','solicitar','cancelar','contatar','receber','autorizar','validar_execucao','concluir']);
 const objeto=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-const falha=(codigo,status)=>Object.assign(Error('O suporte remoto não está disponível para esta solicitação.'),{code:codigo,...(Number.isFinite(status)?{status}:{})});
+const falha=(codigo,status,motivo)=>Object.assign(Error('O suporte remoto não está disponível para esta solicitação.'),{code:codigo,...(Number.isFinite(status)?{status}:{}),...(motivo?{motivo}:{})});
+// PEND-34: the server refuses an identity whose stored proof/diagnostic id does
+// not match with this fixed text (42501). Only this enumerated reason is kept;
+// "Suporte desativado" and "Suporte não autorizado" share the code and must not
+// make the device register again.
+const instalacaoRecusada=e=>e?.status===403&&e?.code==='42501'&&e?.message==='Instalação indisponível';
 
 export function criarApiSuporte({requisitar=requisicao,habilitado=SUPORTE_REMOTO_HABILITADO}={}){
  async function chamar(acao,args={},options={}){
@@ -19,7 +24,7 @@ export function criarApiSuporte({requisitar=requisicao,habilitado=SUPORTE_REMOTO
    // Do not propagate Postgres messages/details or attach the original cause:
    // they may include the rejected row or credentials in transport diagnostics.
    const sessao=['SESSAO_ALTERADA','SESSAO_AUSENTE','SESSAO_EXPIRADA'].includes(e?.code);
-   throw falha(sessao?e.code:[400,401,403,409,422].includes(e?.status)?'SUPORTE_RECUSADO':'SUPORTE_INDISPONIVEL',Number(e?.status));
+   throw falha(sessao?e.code:[400,401,403,409,422].includes(e?.status)?'SUPORTE_RECUSADO':'SUPORTE_INDISPONIVEL',Number(e?.status),!sessao&&instalacaoRecusada(e)?'INSTALACAO_INDISPONIVEL':null);
   }
  }
  return {chamar,capacidade:()=>chamar('capacidade'),listar:()=>chamar('listar'),solicitar:args=>chamar('solicitar',args),cancelar:id=>chamar('cancelar',{id})};
