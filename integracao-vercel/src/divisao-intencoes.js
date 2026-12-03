@@ -24,7 +24,7 @@
 // um), retomada remota do CRM e itens já gravados nos aparelhos.
 import {selecionarArquivosDaEdicao} from './arquivos-intencoes.js';
 import {referenciasIdentidades} from './aliases-tipados.js';
-import {terminal} from './estado-sincronizacao.js';
+import {terminal,revisaoDeRecusa} from './estado-sincronizacao.js';
 import {nuncaSaiuDoAparelho} from './saidas-pendencias.js';
 
 const AVISO='notificacoes',VINCULO=['processos','nucleos'];
@@ -156,4 +156,21 @@ export function outrasPartesSemGravar(item,itens){
   while(d?.substituidaPor&&!vistos.has(d.id)){vistos.add(d.id);d=porId.get(d.substituidaPor);}
   return !!d&&terminal(d)&&!gravou(d);
  });
+}
+
+// Fase 3 (parte 2), decisão do dono de 02/12/2026: pedido antigo recusado que
+// junta vários cadastros (de antes do PEND-10, como o do aparelho do Marcelo,
+// 37 fichas e 2 reservas do HB20) é dividido uma vez, pelas mesmas regras de
+// uma gravação nova (dividirIntencao), com prova de que nada foi gravado: a
+// consulta do pedido responde null explícito. Cada parte é preparada de novo
+// contra a leitura atual; o que passa grava e só a parte recusada fica em
+// Pendências, com o próprio motivo. Não divide: parte de gravação já dividida
+// (uma vez só), pedido com recibo, em reserva, ou recusa não comprovada
+// (revisaoDeRecusa). Regras puras; quem divide é a fila (dividirRecusada).
+export function partesDaRecusa(item,agora){
+ if(!item||typeof item.estado!=='string'||terminal(item)||!revisaoDeRecusa(item)||item.recibo||item.leaseAte>agora||item.original?.divisao)return null;
+ const edicoes=item.original?.intencao?.edicoes;
+ if(!Array.isArray(edicoes))return null;
+ const partes=dividirIntencao(edicoes.filter(e=>!retencaoLocal(e)),item.original.intencao.arquivos||{});
+ return partes.length>1?partes:null;
 }

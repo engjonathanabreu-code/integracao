@@ -25,7 +25,7 @@ import {revisarLeitura,snapshotLeitura,arquivosAtuais} from './revisao-leitura.j
 import {basesDescartadas,edicoesSemBaseDescartada} from './saidas-pendencias.js';
 import {composicoesPendentes} from './composicao-intencoes.js';
 import {marcaDoPedido} from './saidas-pendencias.js';
-import {dividirIntencao,idDaParte} from './divisao-intencoes.js';
+import {dividirIntencao,idDaParte,partesDaRecusa} from './divisao-intencoes.js';
 import {validarEdicoes,erroValidacaoLocal,resumoValidacao} from './validadores.js';
 const terminal=i=>['confirmado','substituido','dispensado'].includes(i.estado);
 // SYNC-M12: refused before sending (no receipt) because a responsável is inactive.
@@ -81,6 +81,16 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   for(const p of volateis.values())aplicar(p.intencao.edicoes);
   return db;
  }
+ // SYNC-M3: an attachment-only meta edit gets its own unit and runs after
+ // (apos) the meta's queued data edits; later data edits do not wait on it.
+ function payloadDe(edicoes,arquivos,opcoes,id){
+  const meta=recursosComAnexosMetas(edicoes,recursosIntencao(edicoes));
+  const recursos=[...meta.recursos,...Object.keys(arquivos).map(k=>'arquivo:'+k)];
+  const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,...(meta.apos.length?{apos:meta.apos}:{}),modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasIdentidades(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
+  if(opcoes.substituirId)payload.substituirId=opcoes.substituirId;
+  if(opcoes.divisao)payload.divisao=opcoes.divisao;
+  return payload;
+ }
  function adicionar(antes,depois,arquivos={},opcoes={}){
   // Notification retention is local; the encoder never sends these removals.
   // Do not make a new sync entry or dependency out of unsent changes.
@@ -102,13 +112,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
     dependencias:[...(opcoes.dependencias||[]),...de],
     divisao:{gravacao:ids[0],parte:k+1,partes:partes.length,...(de.length?{origens:de}:{})}});})).then(r=>r[0]);
   }
-  // SYNC-M3: an attachment-only meta edit gets its own unit and runs after
-  // (apos) the meta's queued data edits; later data edits do not wait on it.
-  const meta=recursosComAnexosMetas(edicoes,recursosIntencao(edicoes));
-  const recursos=[...meta.recursos,...Object.keys(arquivos).map(k=>'arquivo:'+k)];
-  const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,...(meta.apos.length?{apos:meta.apos}:{}),modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasIdentidades(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
-  if(opcoes.substituirId)payload.substituirId=opcoes.substituirId;
-  if(opcoes.divisao)payload.divisao=opcoes.divisao;
+  const payload=payloadDe(edicoes,arquivos,opcoes,id);
   volateis.set(id,payload);
   // Serialization stays local to this controller; the database also orders other tabs.
   const trabalho=corrente.catch(()=>{}).then(async()=>{let item;try{item=await fila.enfileirar({...payload,retomadaRemota:opcoes.retomadaRemota,compor:opcoes.compor===true});}catch(e){if(opcoes.retomadaRemota||(opcoes.substituirId&&e.code==='REVISAO_NECESSARIA'))volateis.delete(id);throw e;}volateis.delete(id);sinalizar();if(ativo())await atualizar();return item;});corrente=trabalho;return trabalho;
@@ -258,6 +262,42 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
   if(candidatos.length){await atualizar();if(total)sinalizar();}
   return total;
  }
+ // Fase 3 (parte 2): an old refused request that joins several records (from
+ // before PEND-10) is split once, by the same rules as a new recording
+ // (partesDaRecusa). Only the request lookup's explicit JSON null, asked after
+ // the marker of the request was taken, lets the queue split it; the queue
+ // checks the marker again inside its transaction. A receipt, a refused lookup
+ // or a malformed answer leaves it as it is; each request is asked once per
+ // opened journal while it stays the same, and a missing answer (network or
+ // session) is asked again on a later pass, at most once a minute.
+ // Read-only on the server, and a failure here never fails the pass.
+ const recusasNaoDivisiveis=new Set();let divisaoApos=0;
+ async function dividirRecusasAntigas(validar,verificar){
+  if(typeof fila.dividirRecusada!=='function'||Date.now()<divisaoApos)return;
+  const candidatos=items.filter(i=>!recusasNaoDivisiveis.has(i.id+'|'+marcaDoPedido(i))&&partesDaRecusa(i,Date.now()));
+  let total=0;
+  for(const item of candidatos){
+   conferir();if(typeof estadoSessao==='function'&&!['valida','renovando'].includes(estadoSessao()))break;
+   const visto=marcaDoPedido(item),chave=item.id+'|'+visto;
+   try{
+    const partes=partesDaRecusa(item,Date.now());if(!partes)continue;
+    await validar();conferir();verificar();
+    const ausencia=await consultarRecibo(item);conferir();verificar();
+    if(ausencia!==null){recusasNaoDivisiveis.add(chave);continue;}
+    const ids=partes.map(p=>idDaParte(item.id,p)),origens=ids.filter((_,k)=>!partes[k].aviso);
+    const payloads=partes.map((p,k)=>{const de=p.aviso?origens:(p.depende||[]).map(n=>ids[n]);
+     return payloadDe(p.edicoes,p.arquivos,{dependencias:de,divisao:{gravacao:ids[0],parte:k+1,partes:partes.length,dividida:item.id,...(de.length?{origens:de}:{})}},ids[k]);});
+    if(await fila.dividirRecusada(conta,item.id,{partes:payloads,ausencia,visto}))total++;
+    else recusasNaoDivisiveis.add(chave);
+    conferir();
+   }catch(e){
+    if(e.code==='SESSAO_ALTERADA')throw e;
+    if(['transitoria','sessao'].includes(classificarFalha(e).categoria)){divisaoApos=Date.now()+60000;break;}
+    recusasNaoDivisiveis.add(chave);
+   }
+  }
+  if(total){await atualizar();sinalizar();}
+ }
  // PEND-03: once per opened journal, ask the server about each entry that holds
  // a local receipt for an empty batch (reciboSemGravacao). Only the lookup's
  // explicit JSON null closes it, as dispensed. A receipt found, a refused lookup
@@ -326,6 +366,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  async function executar({id=null,validar=async()=>{},verificar=()=>{}}={}){
   await capturas.catch(()=>{});await corrente.catch(()=>{});conferir();await atualizar();
   if(!id)await encerrarRecibosSemGravacao(validar,verificar);
+  if(!id)await dividirRecusasAntigas(validar,verificar);
   if(!id)await comporRecusas(validar,verificar);
   // Bound each pass; a later pass resumes independently ready entries.
   const limite=id?1:items.filter(i=>!terminal(i)).length;

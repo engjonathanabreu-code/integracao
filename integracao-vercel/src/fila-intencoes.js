@@ -24,6 +24,7 @@ import {planoComposicao} from './composicao-intencoes.js';
 import {podeReenviarPorVersao,marcarReenvioVersao} from './estado-sincronizacao.js';
 import {composicoesPendentes} from './composicao-intencoes.js';
 import {avisoSemOrigemGravada} from './divisao-intencoes.js';
+import {terminal} from './estado-sincronizacao.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -714,6 +715,61 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    await requisicao(s.intencoes.put(novo));await requisicao(s.intencoes.put(item));return novo;
   });
  }
+ // Fase 3 (parte 2): the old refused request that joins several records is
+ // replaced, in one transaction, by one request per record (partes, built by the
+ // journal from partesDaRecusa). `ausencia` is the request lookup's answer for
+ // this same account, asked after `visto` (marcaDoPedido) was taken: only its
+ // explicit JSON null proves nothing was written under this request, and a send
+ // registered in between (another marker) refuses the split. Each part takes the
+ // place of the request in the order (between it and the next one) and keeps
+ // every wait it had; a later request that waited on it now waits on the parts
+ // that share a record, a file or a created identity with it (all of them when
+ // none does). The request is archived as replaced (decisao dividido_em_partes),
+ // nothing is erased and nothing is sent. A part is never split again
+ // (original.divisao). Returns the parts, or null when nothing changed.
+ async function dividirRecusada(conta,id,{partes,ausencia,visto}={}){
+  contaValida(conta);
+  if(ausencia!==null||typeof visto!=='string'||!Array.isArray(partes)||partes.length<2)return null;
+  const novos=[];
+  for(const p of partes){
+   if(!p?.id||p.id===id||!p.unidade||!p.modulo||p.legado||p.substituirId)throw erro('Unidade, módulo ou operações inválidos.','INTENCAO_INVALIDA');
+   const original=structuredClone({protocolo:PROTOCOLO,unidade:p.unidade,modulo:p.modulo,dependencias:[...new Set(p.dependencias||[])],operacoes:[],base:{},intencao:p.intencao,preparar:true,recursos:p.recursos||[p.unidade],referencias:p.referencias||[],criadas:p.criadas||[]});
+   if(Array.isArray(p.apos)&&p.apos.length)original.apos=[...new Set(p.apos)];
+   if(!p.divisao||p.divisao.dividida!==id)throw erro('Unidade, módulo ou operações inválidos.','INTENCAO_INVALIDA');
+   original.divisao=structuredClone(p.divisao);
+   canonico(original);
+   novos.push({id:p.id,original,checksum:await checksumIntencao(original)});
+  }
+  await migrarConta(conta);
+  return transacao('readwrite',async s=>{
+   const item=await requisicao(s.intencoes.get([conta,id])),tempo=agora();
+   if(!item||terminal(item)||marcaDoPedido(item)!==visto||!revisaoDeRecusa(item)||item.recibo||item.leaseAte>tempo||item.original?.divisao)return null;
+   for(const n of novos)if(await requisicao(s.intencoes.get([conta,n.id])))return null;
+   const ids=new Set(novos.map(n=>n.id)),herdadas=dependenciasEfetivasDaIntencao(item).filter(d=>!ids.has(d));
+   const gravados=novos.map((n,k)=>({conta,id:n.id,pedido:n.id,checksum:n.checksum,original:n.original,ordem:item.ordem+(k+1)/(novos.length+1),estado:'pendente_local',clienteVersao:VERSAO_CLIENTE,tentativas:0,tentativasTotais:0,criadoEm:tempo,atualizadoEm:tempo,proximaTentativa:0,
+    dependencias:[...new Set([...herdadas,...n.original.dependencias])]}));
+   // Who waited on the request waits on the parts it shares something with.
+   const recursosDe=o=>new Set([o.unidade,...(o.recursos||[])]);
+   const partilha=(x,g)=>{const r=recursosDe(g.original);return [x.original.unidade,...(x.original.recursos||[])].some(v=>r.has(v))||
+    g.original.criadas?.some(c=>x.original.referencias?.includes(c))||x.original.criadas?.some(c=>g.original.referencias?.includes(c));};
+   const todas=await requisicao(s.intencoes.index('conta').getAll(conta));
+   for(const x of todas){
+    if(x.id===id||ids.has(x.id)||terminal(x))continue;
+    const trocar=lista=>{if(!Array.isArray(lista)||!lista.includes(id))return null;const alvo=gravados.filter(g=>partilha(x,g)).map(g=>g.id);return [...new Set(lista.flatMap(d=>d===id?(alvo.length?alvo:[...ids]):[d]))];};
+    const deps=trocar(x.dependencias),escopo=trocar(x.escopoArquivos?.dependencias);
+    if(!deps&&!escopo)continue;
+    if(deps)x.dependencias=deps;
+    if(escopo)x.escopoArquivos={...x.escopoArquivos,dependencias:escopo};
+    await requisicao(s.intencoes.put(x));
+   }
+   const principal=gravados.find(g=>g.original.intencao.edicoes.some(e=>e.colecao==='auditoria'))||gravados[0];
+   item.decisao={tipo:'dividido_em_partes',em:tempo,partes:[...ids],prova:'consulta_pedido_ausente',estadoAnterior:item.estado};
+   item.estado='substituido';item.substituidaPor=principal.id;item.atualizadoEm=tempo;
+   for(const g of gravados)await requisicao(s.intencoes.add(g));
+   await requisicao(s.intencoes.put(item));
+   return gravados;
+  });
+ }
  async function aceitarLeituraAtual(conta,id,{arquivosAtual={}}={}){
   contaValida(conta);
   return transacao('readwrite',async s=>{
@@ -874,7 +930,7 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {registrarReciboAusente,contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ return {dividirRecusada,registrarReciboAusente,contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

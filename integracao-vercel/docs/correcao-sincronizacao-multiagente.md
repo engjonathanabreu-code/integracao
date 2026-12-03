@@ -654,3 +654,12 @@ Interações em `tests/fase0-integracao.test.js`, itens (t) a (w). SQL, efeito, 
   "Entre novamente" por cima da mesma tela (só a mesma conta; tela, rascunho e fila ficam). Renovação recusada,
   Sair, conta inativa e 2 horas sem uso esquecem a sessão guardada. Sem rede ao abrir, vale a entrada offline de
   antes.
+- **PEND-25 (Fase 3, parte 2; decisão do dono de 02/12):** pedido antigo recusado que junta vários cadastros (de
+  antes do PEND-10, como o do aparelho do Marcelo) é dividido uma vez pelas regras de uma gravação nova
+  (`partesDaRecusa` em `src/divisao-intencoes.js`, `dividirIntencao`). Só divide com recusa comprovada, sem recibo,
+  fora de reserva e com a consulta do pedido respondendo `null` explícito depois de tomada a marca do pedido
+  (`marcaDoPedido`); a fila confere a marca de novo na mesma transação (`dividirRecusada`). As partes ficam no
+  lugar do pedido na ordem, mantêm as esperas dele, levam `original.divisao.dividida` e são preparadas de novo
+  contra a leitura atual; quem esperava o pedido passa a esperar só as partes do mesmo cadastro, arquivo ou
+  identidade. O pedido fica `substituido` com `decisao.tipo='dividido_em_partes'` e o original guardado. Uma
+  parte nunca é dividida de novo. Recibo encontrado, consulta recusada ou sem resposta não dividem nada.
