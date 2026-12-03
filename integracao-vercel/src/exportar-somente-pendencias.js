@@ -41,7 +41,8 @@ const objeto=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.getProt
 const listaComId=x=>Array.isArray(x)&&x.every(y=>objeto(y)&&uuid(y.id))&&new Set(x.map(y=>y.id)).size===x.length;
 const possui=(obj,k)=>Object.hasOwn(obj,k);
 const nenhum=Symbol('omitido');
-const refArquivo=new RegExp('^(?:'+padraoUUID+'\\|integracao-(?:campo-offline-v1|comercial-offline-v1|doc-offline-v1-'+padraoUUID+')|integracao-(?:prf-modelo-v4|(?:prf-modelo-mun-v1|foto-v4|timbrado-v1|kml-v1|devolutiva-v1|meta-arq-v1)-'+padraoUUID+'))$','i');
+// PEND-25: a device package copy carries the installation between account and key.
+const refArquivo=new RegExp('^(?:'+padraoUUID+'\\|(?:(?:'+padraoUUID+'\\|)?integracao-(?:campo-offline-v1|comercial-offline-v1)|integracao-doc-offline-v1-'+padraoUUID+')|integracao-(?:prf-modelo-v4|(?:prf-modelo-mun-v1|foto-v4|timbrado-v1|kml-v1|devolutiva-v1|meta-arq-v1)-'+padraoUUID+'))$','i');
 const estadoAtivo=new Set(['pendente_local','resultado_desconhecido','falha_transitoria','confirmado_aguardando_leitura','bloqueado_conflito','bloqueado_validacao','persistencia_falhou','legado_revisao']);
 
 function limpar(x,t,contagem){

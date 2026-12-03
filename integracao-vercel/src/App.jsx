@@ -107,7 +107,9 @@ import {useAvisosMetasVencidas} from './use-avisos-metas-vencidas.js';
 import { avisoPersistente } from './interface-regras-onda2.js';
 import { pendencias, campoCompleto, ativo, TOTAL, ETAPAS, contexto, checklistDoMunicipio, requisitosPadrao, itemRespondido, ajustesDoMunicipio, preenchido, so, ehPJ, documentoValido, faltantesPessoa, temConjuge, DOC_TIPOS, docOk, docStatusTexto, parseNum, criterioNucleo, unidadesDe, codigoUnidade, MIN_MEMORIAL, campoPreenchido, normalizar, cnpjValido, cpfValido, COM_CONJUGE } from './requisitos-moradores.js';
 import {prazosDoCalendario,eventoDoFiltro,gestaoCalendario,podeVerEventoCalendario} from './calendario-prazos.js';
-import {obterArquivo,agendarArquivo} from './arquivos-compartilhados.js';
+import {obterArquivo,agendarArquivo,lerCopiaAntigaDoPacote,marcarCopiaAntigaJuntada} from './arquivos-compartilhados.js';
+import {juntarPacotesCampo,juntarPacotesComercial,pacotesDaCopia} from './pacotes-aparelho.js';
+import {rascunhoCampoValido} from './rascunho-campo.js';
 import {configERP, definirSessao, lerTabela as lerTabelaCompartilhada, temSessao, lerArquivoERP, tokenTempoReal, estadoSessao, guardarSessaoAtual, esquecerSessaoGuardada, restaurarSessaoGuardada, lerSessaoGuardada} from './dados-compartilhados.js';
 import {useDadosCompartilhados} from './use-dados-compartilhados.js';
 import RevisaoConcorrencia from './RevisaoConcorrencia.jsx';
@@ -155,6 +157,8 @@ const LOGO_INTEGRAL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAbgAAAFECAY
 const CHAVE_STORAGE = "integracao-reurb-v4";
 const CHAVE_MODELO_PRF = "integracao-prf-modelo-v4";
 const PREFIXO_FOTO = "integracao-foto-v4-";
+// PEND-29: rascunho de uma unidade do levantamento de campo, só neste aparelho.
+const PREFIXO_RASCUNHO_CAMPO = "integracao-rascunho-campo-v1-";
 const LIMITE_OCIOSO_MS = 2 * 60 * 60 * 1000;
 // O envio para a IA passa por uma função da Vercel, com limite de 4,5 MB por pedido
 const MAX_ARQUIVO = 25 * 1024 * 1024;
@@ -322,16 +326,31 @@ const armazenamento = {
     try { if (typeof window !== "undefined" && window.storage) { const r = await window.storage.get(chave, false); if (r && r.value !== undefined) return r.value; } } catch (e) { if(e.message!=="chave não encontrada")throw e; }
     return memoriaLocal.has(chave) ? memoriaLocal.get(chave) : null;
   },
-  async set(chave, valor) {
+  // opcoes.ficha (PEND-27): ficha que vai citar o arquivo, informada na captura.
+  async set(chave, valor, opcoes) {
     memoriaLocal.set(chave, valor);
     try { if (typeof window !== "undefined" && window.storage) await window.storage.set(chave, valor, false); } catch (e) { console.error("Falha ao salvar", chave, e); throw e; }
-    await agendarArquivo(chave,valor);
+    await agendarArquivo(chave,valor,opcoes);
   },
   async del(chave) {
     memoriaLocal.delete(chave);
     try { if (typeof window !== "undefined" && window.storage) await window.storage.delete(chave, false); } catch (e) { /* já não existia */ }
     await agendarArquivo(chave,null);
   },
+};
+// PEND-29: só no IndexedDB deste aparelho, sem entrar na fila de envio (a foto
+// capturada sobe quando a unidade é salva; o rascunho nunca sobe).
+const guardarNoAparelho = async (chave, valor) => {
+  memoriaLocal.set(chave, valor);
+  if (typeof window !== "undefined" && window.storage) await window.storage.set(chave, valor, false);
+};
+const apagarDoAparelho = async (chave) => {
+  memoriaLocal.delete(chave);
+  try { if (typeof window !== "undefined" && window.storage) await window.storage.delete(chave, false); } catch (e) { /* já não existia */ }
+};
+const lerDoAparelho = async (chave) => {
+  try { if (typeof window !== "undefined" && window.storage) { const r = await window.storage.get(chave, false); if (r && r.value !== undefined) return r.value; } } catch (e) { /* ausente */ }
+  return memoriaLocal.has(chave) ? memoriaLocal.get(chave) : null;
 };
 async function comprimirImagem(arquivo, max = 1280, qualidade = 0.72) {
   const url = URL.createObjectURL(arquivo);
@@ -2684,6 +2703,37 @@ function FormCampo({ db, p, n, usuario, pode, mutar, setToast, onSujo, onSalvo, 
   const inputFachada = useRef(null); const inputOutras = useRef(null);
   const sujo = JSON.stringify(confrontantes) !== JSON.stringify(confrontantesDe(p)) || JSON.stringify(resp) !== JSON.stringify(p.campo?.respostas || {}) || JSON.stringify(fotos.map(({ dataUrl, ...f }) => f)) !== JSON.stringify(p.campo?.fotos || []) || JSON.stringify(geo) !== JSON.stringify(p.campo?.geo || null);
   useEffect(() => { onSujo(sujo); }, [sujo]); // eslint-disable-line
+  // PEND-29: o rascunho da unidade fica no aparelho a cada resposta, até salvar.
+  const chaveRascunho = `${PREFIXO_RASCUNHO_CAMPO}${usuario?.id || "sem-conta"}-${p.id}`;
+  const [rascunho, setRascunho] = useState({ lido: !pode, em: "" });
+  useEffect(() => {
+    if (!pode) return undefined;
+    let vivo = true;
+    lerDoAparelho(chaveRascunho).then((v) => {
+      if (!vivo) return;
+      const r = rascunhoCampoValido(v);
+      if (r) {
+        setResp(r.respostas); setConfrontantes(r.confrontantes); setFotos(r.fotos); setGeo(r.geo);
+        setRascunho({ lido: true, em: r.em });
+      } else setRascunho({ lido: true, em: "" });
+    });
+    return () => { vivo = false; };
+  }, [chaveRascunho]); // eslint-disable-line
+  useEffect(() => {
+    if (!rascunho.lido || !pode) return undefined;
+    const t = setTimeout(() => {
+      (sujo ? guardarNoAparelho(chaveRascunho, JSON.stringify({ versao: 1, em: new Date().toISOString(), base: p.campo?.data || "", respostas: resp, confrontantes, fotos: fotos.map(({ dataUrl, ...f }) => f), geo }))
+        : apagarDoAparelho(chaveRascunho)).catch(() => setErro("Não foi possível guardar o rascunho no aparelho. Salve a unidade para não perder o que foi preenchido."));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [rascunho.lido, sujo, resp, confrontantes, fotos, geo]); // eslint-disable-line
+  const descartarRascunho = async () => {
+    const salvas = new Set((p.campo?.fotos || []).map((f) => f.id));
+    await Promise.all(fotos.filter((f) => f.chave && !salvas.has(f.id)).map((f) => apagarDoAparelho(f.chave)));
+    await apagarDoAparelho(chaveRascunho);
+    setResp(clone(p.campo?.respostas || {})); setConfrontantes(confrontantesDe(p)); setFotos(clone(p.campo?.fotos || [])); setGeo(p.campo?.geo || null);
+    setRascunho({ lido: true, em: "" });
+  };
   const grupos = Array.from(new Set(checklist.map((i) => i.grupo || "Geral")));
   const obrig = checklist.filter((i) => i.obrigatorio);
   const respondidos = obrig.filter((i) => itemRespondido(i, resp[i.id])).length;
@@ -2698,7 +2748,10 @@ function FormCampo({ db, p, n, usuario, pode, mutar, setToast, onSujo, onSalvo, 
       if (fotos.length >= 10) { setErro("Limite de 10 fotos por unidade."); break; }
       try {
         const { dataUrl, largura, altura } = await comprimirImagem(arq);
-        const f = { id: uid("f"), tipo, legenda: tipo === "fachada" ? "Fachada" : "", data: new Date().toISOString(), por: usuario.nome, chave: null, largura, altura, dataUrl };
+        const id = uid("f"), chave = `${PREFIXO_FOTO}${id}`;
+        // PEND-29: a foto vai para o IndexedDB no ato da captura; sobe ao salvar.
+        await guardarNoAparelho(chave, dataUrl).catch(() => setErro("A foto ficou só nesta tela: o aparelho não conseguiu guardá-la. Salve a unidade antes de sair."));
+        const f = { id, tipo, legenda: tipo === "fachada" ? "Fachada" : "", data: new Date().toISOString(), por: usuario.nome, chave, largura, altura, dataUrl };
         setFotos((atual) => (tipo === "fachada" ? [f, ...atual.filter((x) => x.tipo !== "fachada")] : [...atual, f]));
       } catch (e) { setErro(`Não foi possível ler a foto: ${e.message}.`); }
     }
@@ -2740,8 +2793,15 @@ function FormCampo({ db, p, n, usuario, pode, mutar, setToast, onSujo, onSalvo, 
     setSalvando(true); setErro("");
     try {
       const finais = [];
+      const salvas = new Set((p.campo?.fotos || []).map((f) => f.id));
       for (const f of fotos) {
-        if (f.dataUrl) { const chave = `${PREFIXO_FOTO}${f.id}`; await armazenamento.set(chave, f.dataUrl); const { dataUrl, ...resto } = f; finais.push({ ...resto, chave }); }
+        // Foto nova, ainda na tela ou recuperada do rascunho: entra na fila de envio agora,
+        // já com a ficha que vai citá-la (PEND-27).
+        if (f.dataUrl || !salvas.has(f.id)) {
+          const chave = f.chave || `${PREFIXO_FOTO}${f.id}`, valor = f.dataUrl || await lerDoAparelho(chave);
+          if (!valor) throw new Error("uma foto do rascunho não está mais no aparelho; remova-a e tire de novo");
+          await armazenamento.set(chave, valor, { ficha: p.id }); const { dataUrl, ...resto } = f; finais.push({ ...resto, chave });
+        }
         else finais.push(f);
       }
       const completo = finais.some((f) => f.tipo === "fachada") && obrig.every((i) => itemRespondido(i, resp[i.id])) && !faltamConfrontantes.length;
@@ -2759,6 +2819,7 @@ function FormCampo({ db, p, n, usuario, pode, mutar, setToast, onSujo, onSalvo, 
         setFotos(finais);
         setToast(completo ? `${p.codigo}: campo completo.` : `${p.codigo}: campo salvo, ainda com itens pendentes.`);
       }
+      await apagarDoAparelho(chaveRascunho); setRascunho({ lido: true, em: "" });
       onSalvo(completo);
     } catch (e) {
       setErro(`Não foi possível salvar o levantamento: ${e.message}. Os campos continuam nesta tela; tente novamente.`);
@@ -2781,6 +2842,7 @@ function FormCampo({ db, p, n, usuario, pode, mutar, setToast, onSujo, onSalvo, 
 
       </Secao>
 
+      {rascunho.em && <Aviso>Rascunho recuperado deste aparelho, de {dataHoraBR(rascunho.em)}. Confira e salve, ou <button className="btn btn-sm" onClick={() => descartarRascunho().catch(() => setErro("Não foi possível descartar o rascunho."))}>descarte o rascunho</button></Aviso>}
       <FormConfrontantes valores={confrontantes} pode={pode} onChange={(lado, valor) => setConfrontantes((atual) => ({ ...atual, [lado]: valor }))} />
       <Secao titulo="Fotos">
         <input ref={inputFachada} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={(e) => { adicionarFotos(e.target.files, "fachada"); e.target.value = ""; }} />
@@ -3603,6 +3665,42 @@ function montarPacote(db, n, usuario) {
   };
 }
 
+// PEND-25: a cópia antiga da conta no servidor (o arquivo único de antes da
+// cópia por aparelho) é lida uma vez por versão e juntada por unidade. Enquanto
+// a sessão de arquivos não abriu, tenta de novo depois.
+function useCopiaAntigaDoPacote({ chave, ativo, importar, setToast, rotulo }) {
+  const importarRef = useRef(importar); importarRef.current = importar;
+  useEffect(() => {
+    if (!ativo) return undefined;
+    let vivo = true, timer = null;
+    const tentar = async () => {
+      const antiga = await lerCopiaAntigaDoPacote(chave);
+      if (!vivo) return;
+      if (antiga === undefined) { timer = setTimeout(() => tentar().catch(() => {}), 30000); return; }
+      if (!antiga) return;
+      let r = null;
+      try { r = await importarRef.current(antiga.value, (fotos) => Promise.all(fotos.map((f) => armazenamento.get(f).catch(() => null)))); } catch (e) { /* cópia antiga ilegível: nada a juntar */ }
+      await marcarCopiaAntigaJuntada(chave, antiga.marca);
+      if (vivo && r?.adotadas.length) setToast(rotulo(r.adotadas.length));
+    };
+    tentar().catch(() => {});
+    return () => { vivo = false; clearTimeout(timer); };
+  }, [chave, ativo]); // eslint-disable-line
+}
+
+// PEND-29: importa uma cópia completa baixada (deste ou de outro aparelho da
+// mesma conta). Os pacotes entram por unidade/cliente; as fotos de que as
+// unidades trazidas precisam são guardadas e entram na fila antes do pacote.
+async function importarCopiaCampo(texto, { offline, comercial }) {
+  let conteudo; try { conteudo = JSON.parse(texto); } catch (e) { throw new Error("Arquivo ilegível. Escolha a cópia completa baixada pelo sistema."); }
+  const { pacotes, fotos } = pacotesDaCopia(conteudo);
+  let semFoto = 0;
+  const guardarFotos = async (chaves) => { for (const chave of chaves) { if (typeof fotos[chave] === "string") await armazenamento.set(chave, fotos[chave]); else if (!(await armazenamento.get(chave).catch(() => null))) semFoto++; } };
+  const campo = pacotes[CHAVE_OFFLINE] ? await offline.importar(pacotes[CHAVE_OFFLINE], guardarFotos) : null;
+  const com = pacotes[CHAVE_OFFLINE_COM] ? await comercial.importar(pacotes[CHAVE_OFFLINE_COM], guardarFotos) : null;
+  return { encontrou: !!(campo || com), unidades: campo?.adotadas.length || 0, clientes: com?.adotadas.length || 0, mantidas: (campo?.mantidas.length || 0) + (com?.mantidas.length || 0), semFoto };
+}
+
 function useCampoOffline({ db, usuario, mutar, setToast, online, carregarMunicipio }) {
   const [pacotes, setPacotesEstado] = useState({});
   const [municipiosCarregados, setMunicipiosCarregados] = useState([]);
@@ -3717,10 +3815,19 @@ function useCampoOffline({ db, usuario, mutar, setToast, online, carregarMunicip
     await gravar(novo);
     setToast("Conflito resolvido.");
   };
+  // PEND-25: outra cópia do pacote (a cópia antiga da conta no servidor ou uma
+  // cópia completa importada) entra por unidade, sem escolher um lado inteiro.
+  const importar = async (valor, antesDeGravar = async () => {}) => {
+    let remoto; try { remoto = JSON.parse(valor); } catch (e) { throw new Error("O pacote do Campo nesta cópia está ilegível."); }
+    const r = juntarPacotesCampo(pacotesRef.current, remoto);
+    if (r.adotadas.length) { await antesDeGravar(r.fotos); await gravar(juntarPacotesCampo(pacotesRef.current, remoto).pacotes); }
+    return r;
+  };
+  useCopiaAntigaDoPacote({ chave: CHAVE_OFFLINE, ativo: online && carregado && !!usuario, importar, setToast, rotulo: (n) => `${n} unidade(s) com levantamento não enviado foram trazidas da cópia antiga do pacote do Campo.` });
   const lista = Object.values(pacotes);
   const pendentes = lista.reduce((s, pk) => s + pk.unidades.filter((u) => u.alterado && !u.conflito).length, 0);
   const conflitos = lista.reduce((s, pk) => s + pk.unidades.filter((u) => u.conflito).length, 0);
-  return { pacotes, carregado, municipiosCarregados, sincronizando, pendentes, conflitos, baixar, remover, gravarUnidade, sincronizar, resolver };
+  return { pacotes, carregado, municipiosCarregados, sincronizando, pendentes, conflitos, baixar, remover, gravarUnidade, sincronizar, resolver, importar };
 }
 
 function StatusConexao({ conexao, offline, compacto }) {
@@ -3777,7 +3884,7 @@ function totalFotosComercial(pacotes) {
   return Object.values(pacotes).reduce((s, pk) => s + pk.clientes.reduce((x, c) => x + c.fotos.filter((f) => !f.enviada).length, 0) + (pk.novos || []).reduce((x, c) => x + c.fotos.filter((f) => !f.enviada).length, 0), 0);
 }
 
-function useComercialOffline({ db, usuario, mutar, setToast, carregarMunicipio }) {
+function useComercialOffline({ db, usuario, mutar, setToast, online, carregarMunicipio }) {
   const [pacotes, setPacotes] = useState({});
   const [carregado, setCarregado] = useState(false);
   const ref = useRef({});
@@ -3866,8 +3973,15 @@ function useComercialOffline({ db, usuario, mutar, setToast, carregarMunicipio }
     await gravar(novo);
     setToast("Fotos já baixadas foram apagadas do aparelho.");
   };
+  const importar = async (valor, antesDeGravar = async () => {}) => {
+    let remoto; try { remoto = JSON.parse(valor); } catch (e) { throw new Error("O pacote do Comercial nesta cópia está ilegível."); }
+    const r = juntarPacotesComercial(ref.current, remoto);
+    if (r.adotadas.length) { await antesDeGravar(r.fotos); await gravar(juntarPacotesComercial(ref.current, remoto).pacotes); }
+    return r;
+  };
+  useCopiaAntigaDoPacote({ chave: CHAVE_OFFLINE_COM, ativo: online && carregado && !!usuario, importar, setToast, rotulo: (n) => `${n} cliente(s) com fotos ou anotações não enviadas foram trazidos da cópia antiga do pacote do Comercial.` });
   const pendentes = totalFotosComercial(pacotes);
-  return { pacotes, carregado, baixar, remover, salvarCliente, novoCliente, guardarFoto, apagarFoto, marcarBaixadas, descartarBaixadas, pendentes };
+  return { pacotes, carregado, baixar, remover, salvarCliente, novoCliente, guardarFoto, apagarFoto, marcarBaixadas, descartarBaixadas, pendentes, importar };
 }
 
 /* ---------------- regras por município ---------------- */
@@ -6673,7 +6787,7 @@ export default function App() {
     const relogio = setInterval(() => mutar((d) => { const q = d.usuarios.find((x) => x.id === usuario.id); if (q) { q.online = true; q.ultimaAtividade = new Date().toISOString(); } return d; }), 120000);
     return () => clearInterval(relogio);
   }, [usuario?.id]); // eslint-disable-line
-  const comercial = useComercialOffline({ db, usuario, mutar, setToast, carregarMunicipio });
+  const comercial = useComercialOffline({ db, usuario, mutar, setToast, online: conexao.online, carregarMunicipio });
   if (db) sincronizarTiposDocumento([...(db.tiposDocumento||[]),...Object.values(db.ajustesMunicipio||{}).flatMap(a=>a?.tiposDocumento||[])]);
   if (!db) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><style>{CSS}{UI_GUIDE_CSS}</style><Loader2 size={18} className="girando" />Carregando</div>;
   if (!usuario) return <div data-ui-guide className={`rb${modoVisual === "escuro" ? " escuro" : ""}`}><style>{CSS}{UI_GUIDE_CSS}</style><Login usuarios={db.usuarios} onEntrar={entrar} aviso={aviso} progresso={compartilhado.status} guardadas={guardadasLogin} reabrindo={reabrindo} /></div>;
@@ -6725,7 +6839,7 @@ export default function App() {
   };
   const mutarAgente=(fn,acao,extra={})=>salvarPorAgente(mutar,fn,acao,extra);
   mutarAgente.confirmado=(fn,acao,extra={},opcoes)=>salvarPorAgente(mutar.confirmado,fn,acao,extra,opcoes);
-  const propsBase = { onAcao:executarAgente, carregarMunicipio, abrirCliente, db: visaoDasPaginas(db), usuario, ir, mutar, setToast, offline:{...offline,pacotes:pacotesVisiveis(offline.pacotes,mapaArquivo)}, conexao, comercial:{...comercial,pacotes:pacotesVisiveis(comercial.pacotes,mapaArquivo,true)}, recarregar: compartilhado.refresh };
+  const propsBase = { onAcao:executarAgente, carregarMunicipio, abrirCliente, db: visaoDasPaginas(db), usuario, ir, mutar, setToast, offline:{...offline,pacotes:pacotesVisiveis(offline.pacotes,mapaArquivo)}, conexao, copiaCompleta: compartilhado.reopen, importarCopiaCampo: (texto) => importarCopiaCampo(texto, { offline, comercial }), comercial:{...comercial,pacotes:pacotesVisiveis(comercial.pacotes,mapaArquivo,true)}, recarregar: compartilhado.refresh };
   const props = { ...propsBase, ir };
   // Uma aba: a mesma tela de sempre, com o ir da própria aba (abas-internas.js).
   const paginaDaAba = (aba) => {

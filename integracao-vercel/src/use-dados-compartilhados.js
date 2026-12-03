@@ -19,13 +19,15 @@ import {clientesDasOperacoes,clientesComEdicao,clientesDasIntencoes,fichasVisive
 import {metasLocaisParaCompartilhar} from './metas-identidade.js';
 import {gruposDeLeituraDaIntencao,escopoDaIntencao,tabelasCompletasDoEscopo} from './leitura-intencoes.js';
 import {dispensaReleituraCompleta} from './releitura-periodica.js';
-import {acumularAviso,planejarAvisos,escopoDasMetas,fichasDoAviso} from './avisos-registros.js';
+import {acumularAviso,planejarAvisos,escopoDasMetas,fichasDoAviso,escopoDosRegistros,lerAuditoriaJunto,MODULOS_LEITURA_ESCOPO} from './avisos-registros.js';
 import {definirAdiadas,registrarAdiadas,JANELA_PROPRIA_MS,fichaMudouNoServidor} from './atualizacoes-adiadas.js';
 import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
-import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida} from './arquivos-compartilhados.js';
+import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida,consolidarPacotesAparelho,semPacotesAparelho,ligarArquivosSemReferencia,preEnviarArquivos} from './arquivos-compartilhados.js';
+import {lerPacotesDoAparelho} from './pacotes-aparelho.js';
+import {podarAparelho} from './manutencao-aparelho.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {reciboComprovaGravacao} from './recibo-operacoes.js';
@@ -170,6 +172,10 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       if(leituraPassagem.current)leituraPassagem.current.base=null;
       // Share the existing coalesced refresh queue: an alert received while
       // another tab is processing must survive that busy interval.
+      // PEND-32: with realtime connected, this tab receives the database
+      // notice of the other tab's write (with the record ids) like any other
+      // device, so the queue notice alone no longer forces a complete read.
+      if(estadoTempoReal.current==='conectado')return;
       acumularAviso(avisos.current,'*');
       if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);
      },
@@ -247,13 +253,16 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       const fila=capturarArquivos(),selecionados=Object.fromEntries(Object.entries(item.preparado?.sent||arquivosDaIntencao(item,d.itens())).filter(([id,f])=>f.version&&fila[id]?.version===f.version));
       if(Object.keys(selecionados).length){await reconhecerArquivos(selecionados,server.current.base);conferirGeracao(gen);}
     }
+    // PEND-25: old copies of the device packages are closed with proof and
+    // this installation's single entry is the one sent (one request per pass).
+    await consolidarPacotesAparelho(d);conferirGeracao(gen);
     await d.adicionarArquivos(server.current.db,capturarArquivos());conferirGeracao(gen);
   };
   const flushDiario=async()=>{
     if(busy.current||opening.current||!diario.current||!server.current||!temSessao()||!temConexao())return;
     busy.current=true;const gen=generation.current,d=diario.current;
     leituraPassagem.current={base:null};
-    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();{const religadas=fichasReligadas(d.itens(),server.current);if(religadas.length){await d.rearmarVinculo(religadas);conferirGeracao(gen);}}await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
+    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();{const religadas=fichasReligadas(d.itens(),server.current);if(religadas.length){await d.rearmarVinculo(religadas);conferirGeracao(gen);}}await preEnviarArquivos(d.itens()).catch(()=>{});conferirGeracao(gen);await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);await ligarArquivosSemReferencia(server.current).catch(e=>{if(e.code==='SESSAO_ALTERADA')throw e;});conferirGeracao(gen);void podarAparelho(actor.current?.erpRef);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
     catch(e){if(gen===generation.current){setError(e.message);setStatus(e.code?.startsWith('PERSISTENCIA')?'Não foi possível guardar as alterações. Baixe uma cópia antes de sair.':'Alterações pendentes — consulte a revisão.');rejeitarConfirmacoes(e.message,e.code||'CONFIRMACAO_FALHOU',e);}}
     finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;
       // PEND-06: next pass at the real due time of the entries that can advance on
@@ -285,10 +294,15 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     const pendentes=new Map([...avisos.current].map(([g,ids])=>[g,ids&&new Set(ids)]));avisos.current.clear();
     const deOutros=new Set(alheios.current);alheios.current.clear();
     const plano=planejarAvisos(pendentes);
+    // PEND-32: other modules with record ids; new audit rows come with the
+    // group read (incremental) instead of a notice of the whole auxiliar module.
+    const outros=Object.fromEntries(Object.entries(plano.registros).filter(([g])=>!['metas','clientes'].includes(g)));
+    const grupos=lerAuditoriaJunto(pendentes)?[...plano.grupos,'auditoria']:plano.grupos;
     let ok=true;
-    if(plano.completo||plano.grupos.length)ok=await refresh({force:true,grupos:plano.completo?null:plano.grupos});
+    if(plano.completo||grupos.length)ok=await refresh({force:true,grupos:plano.completo?null:grupos});
     if(ok&&plano.registros.metas)ok=await refresh({force:true,metas:plano.registros.metas});
     if(ok&&plano.registros.clientes)ok=await refresh({force:true,fichas:plano.registros.clientes});
+    if(ok&&Object.keys(outros).length)ok=await refresh({force:true,registros:outros});
     if(!ok){for(const [g,ids] of pendentes)acumularAviso(avisos.current,g,ids&&[...ids]);deOutros.forEach(g=>alheios.current.add(g));}
     publicarAdiadas();
     if(avisos.current.size)avisoTimer.current=setTimeout(processarAvisos,ok?500:10000);
@@ -608,11 +622,15 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     };
     return acompanhar(jaAplicada);
   };
-  const refresh=async({force=false,manual=false,grupos=null,metas=null,fichas=null}={})=>{
+  const refresh=async({force=false,manual=false,grupos=null,metas=null,fichas=null,registros=null}={})=>{
     // SYNC-M6: notified goals are read by scope only over a recent complete
     // base (the same rule as the queue's preparation); otherwise the group.
-    const escopo=metas&&usarDiario&&baseCompleta(server.current?.base)&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS?escopoDasMetas(metas,server.current.db.metas):null;
+    const baseRecente=usarDiario&&baseCompleta(server.current?.base)&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS;
+    // PEND-32: "table:key" records of the other modules are read the same way
+    // when the scoped read is lighter than the module; otherwise the groups.
+    const escopo=metas?(baseRecente?escopoDasMetas(metas,server.current.db.metas):null):registros&&baseRecente&&Object.keys(registros).every(g=>MODULOS_LEITURA_ESCOPO.includes(g))?escopoDosRegistros(registros):null;
     if(metas&&!escopo)grupos=['metas'];
+    if(registros&&!escopo)grupos=Object.keys(registros);
     // SYNC-C7: an edited existing file is reread alone (lerFichaCliente).
     if(fichas&&!usarDiario)grupos=['clientes'];
     if(usarDiario){
@@ -682,6 +700,9 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       // remains available during a send and cannot mix another account's data.
       const conteudo=copy({dados:current.current,base:server.current?.db,envio:attempt.current,reservasPreservadas:recuperacoes.current,arquivosPendentes:capturarArquivos()});
       conteudo.diario=usarDiario?await d.exportar():undefined;conferirGeracao(gen);
+      // PEND-29: the Campo and Comercial packages of this device and the photos
+      // their unsent units still need, as the screen shows them.
+      conteudo.pacotesAparelho=await lerPacotesDoAparelho(chave=>storage.get(chave));conferirGeracao(gen);
       conteudo.recuperacaoAnexosMetas=await recuperarAnexosMetas({diario:conteudo.diario,envio:conteudo.envio,conta,storage,conferir:()=>conferirGeracao(gen)});conferirGeracao(gen);
       const resultado=await exportarCopiaRecuperacao({conteudo:JSON.stringify(conteudo,null,2),baixar:snapshot=>{
         conferirGeracao(gen);const url=URL.createObjectURL(new Blob([snapshot],{type:'application/json'}));
@@ -766,7 +787,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       avisar(null);
     };
     const foco=()=>{if(actor.current&&document.visibilityState!=='hidden'){void retomarEEnviar('foco');if(!releituraDispensada())avisar(null);}};
-    const filePending=evento=>{if(!actor.current)return;if(usarDiario&&current.current){const gen=generation.current;diario.current.adicionarArquivos(current.current,evento.detail?.arquivos||capturarArquivos()).catch(e=>{if(gen===generation.current)setError(e.message);});}pending.current=true;setStatus('Arquivos aguardando gravação no Supabase');clearTimeout(timer.current);timer.current=setTimeout(flush,250);};
+    const filePending=evento=>{if(!actor.current)return;const arquivos=semPacotesAparelho(evento.detail?.arquivos||capturarArquivos());if(usarDiario&&current.current&&Object.keys(arquivos).length){const gen=generation.current;diario.current.adicionarArquivos(current.current,arquivos).catch(e=>{if(gen===generation.current)setError(e.message);});}pending.current=true;setStatus('Arquivos aguardando gravação no Supabase');clearTimeout(timer.current);timer.current=setTimeout(flush,250);};
     // Includes edits still only in memory (IndexedDB write not finished).
     const protegerSaida=e=>{if(pending.current||gravacoesLocais.current>0){e.preventDefault();e.returnValue='';}};
     // Ending an edit may release a previously deferred read-back. Only

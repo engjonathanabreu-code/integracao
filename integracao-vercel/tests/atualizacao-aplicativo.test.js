@@ -154,7 +154,7 @@ test('fila: sozinha só atualiza encerrada; pelo botão basta estar toda gravada
 });
 
 test('botão com arquivo aguardando envio: libera quando a fila de arquivos gravada no aparelho é a que está em memória',async()=>{
- const dados=new Map(),chave='integracao-prf-modelo-v4',chaveFila='integracao-fila-arquivos-a';let falhar=false,segurar=null;
+ const dados=new Map(),chave='integracao-prf-modelo-v4',chaveFila='integracao-fila-arquivos-v2-a';let falhar=false,segurar=null;
  const storage={get:async k=>dados.get(k),set:async(k,v)=>{if(falhar&&k===chaveFila)throw new DOMException('cota','QuotaExceededError');if(segurar&&k===chaveFila)await segurar;dados.set(k,v);}};
  try{
   assert.equal(await arquivosPendentesGravados(),true,'sem conta aberta não há arquivo pendente');
@@ -168,7 +168,9 @@ test('botão com arquivo aguardando envio: libera quando a fila de arquivos grav
   const agendando=agendarArquivo(chave,'segunda versão'),resposta=arquivosPendentesGravados();
   let respondeu=false;resposta.then(()=>{respondeu=true;});await new Promise(r=>setTimeout(r,5));
   assert.equal(respondeu,false);soltar();segurar=null;await agendando;assert.equal(await resposta,true);
-  assert.equal(JSON.parse(dados.get(chaveFila))[chave].value,'segunda versão');
+  // PEND-28: a fila guardada aponta para o registro do conteúdo, não carrega o valor.
+  const ref=JSON.parse(dados.get(chaveFila))[chave].ref;
+  assert.equal(JSON.parse(dados.get(`integracao-arquivo-a-${ref.hash}`)).conteudo,'segunda versão');
   // O aparelho não conseguiu guardar a versão nova: o botão não recarrega.
   falhar=true;await assert.rejects(()=>agendarArquivo(chave,'terceira versão'),{name:'QuotaExceededError'});falhar=false;
   assert.deepEqual([arquivosPendentes(),await arquivosPendentesGravados()],[true,false]);

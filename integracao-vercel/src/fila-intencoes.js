@@ -25,6 +25,8 @@ import {podeReenviarPorVersao,marcarReenvioVersao} from './estado-sincronizacao.
 import {composicoesPendentes} from './composicao-intencoes.js';
 import {avisoSemOrigemGravada} from './divisao-intencoes.js';
 import {terminal} from './estado-sincronizacao.js';
+import {ehPacoteAparelho,pedidosDeCopiasAntigas} from './pacotes-aparelho.js';
+import {intencoesParaPodar,podarBytesIntencao} from './poda-intencoes.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -918,6 +920,30 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return original;
   });
  }
+ // PEND-25 (D1): a request that writes another copy of a device package (the
+ // old single account file, or this device under a previous identification)
+ // is closed without a write: this installation's own copy (`atuais`, by
+ // package key) carries the newest version saved here. The decision is the
+ // proof in the journal; original bytes, checksum, payload and error stay for
+ // the export. A request with an active lease is left for the next pass.
+ async function consolidarPacotesAparelho(conta,atuais){
+  contaValida(conta);await migrarConta(conta);
+  return transacao('readwrite',async s=>{
+   const tempo=agora(),todas=await requisicao(s.intencoes.index('conta').getAll(conta));let total=0;
+   for(const [chave,idAtual] of Object.entries(atuais||{})){
+    if(!ehPacoteAparelho(chave)||typeof idAtual!=='string'||!idAtual.startsWith(conta+'|'))continue;
+    for(const i of pedidosDeCopiasAntigas(todas,conta,chave,idAtual)){
+     if(i.leaseAte>tempo)continue;
+     const [id]=Object.keys(i.original.intencao.arquivos),a=i.original.intencao.arquivos[id];
+     i.decisao={tipo:'copia_do_pacote_por_aparelho',em:tempo,por:idAtual,estadoAnterior:i.estado,
+      prova:{id,chave,version:a.version,checksum:i.checksum,enviado:i.enviadoEm!=null,recibo:!!i.recibo}};
+     i.estado='dispensado';i.atualizadoEm=tempo;
+     await requisicao(s.intencoes.put(i));total++;
+    }
+   }
+   return total;
+  });
+ }
  async function exportar(conta){
   contaValida(conta);return transacao('readonly',async s=>({protocolo:PROTOCOLO,conta,intencoes:await requisicao(s.intencoes.index('conta').getAll(conta)),originais:await requisicao(s.originais.index('conta').getAll(conta))}));
  }
@@ -930,7 +956,31 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
    return contas;
   });
  }
- return {dividirRecusada,registrarReciboAusente,contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
+ // PEND-28 (D6): drops the file bytes of requests closed 30+ days ago that no
+ // live request needs (poda-intencoes.js). Hashing happens outside the write
+ // transaction; a request that changed since it was read is left for next time.
+ async function podarBytesConfirmados(conta,{dias}={}){
+  contaValida(conta);const tempo=agora();
+  const lidas=await transacao('readonly',async s=>requisicao(s.intencoes.index('conta').getAll(conta)));
+  const podadas=[];
+  for(const i of intencoesParaPodar(lidas,{agora:tempo,dias})){
+   const copia=structuredClone(i);
+   if(await podarBytesIntencao(copia,{agora:tempo}))podadas.push({antes:JSON.stringify(i),depois:copia});
+  }
+  if(!podadas.length)return 0;
+  return transacao('readwrite',async s=>{
+   const todas=await requisicao(s.intencoes.index('conta').getAll(conta));
+   const elegiveis=new Set(intencoesParaPodar(todas,{agora:tempo,dias}).map(i=>i.id));
+   let n=0;
+   for(const p of podadas){
+    const atual=todas.find(i=>i.id===p.depois.id);
+    if(!atual||!elegiveis.has(atual.id)||JSON.stringify(atual)!==p.antes)continue;
+    await requisicao(s.intencoes.put(p.depois));n++;
+   }
+   return n;
+  });
+ }
+ return {consolidarPacotesAparelho,podarBytesConfirmados,dividirRecusada,registrarReciboAusente,contarPorConta,enfileirar,listar,reservar,liberarReserva,renovarReserva,observarPrazoReserva,nomeTrava:item=>JSON.stringify(['integracao-intencao-v2',nome,item.conta,item.id]),fixarPayload,retomar,marcarConciliacaoAutomatica,herdarConciliacaoAutomatica,encerrarConciliadaJaPresente,reavaliarConflitos,retomarTransitorias,anteciparReleituras,rearmarCadastro,rearmarVinculo,registrarAusenciaReciboReconciliacao,reabrirPreparacoesAoReconectar,reabrirReleiturasTemporarias,substituir,substituirVinculoFixado,aceitarRemoto,aceitarLeituraAtual,dispensarReciboSemGravacao,provaSemGravacao,encerrarSemGravacao,compor:comporIntencoes,registrarEnvio,registrarRecibo,confirmarLeitura,confirmarEstadoExistente,dispensarCampoIdentico,dispensarArquivoSemGravacao,dispensarJaPresente,registrarFalha,preservarLegado,classificarLegadoSemEfeito,dispensarLegado,exportar,async fechar(){if(conexao)(await conexao).close();conexao=null;migradas=new Set();}};
 }
 
 // Web Locks outlive timer throttling while a tab is waiting on an upload/read.

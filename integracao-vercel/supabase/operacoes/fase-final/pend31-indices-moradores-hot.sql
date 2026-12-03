@@ -1,0 +1,44 @@
+-- PEND-31 — remover os dois índices sem uso de integracao_moradores que
+-- impedem atualização HOT (heap-only tuple).
+-- PREPARADO, NÃO APLICADO. Aplicar fora do horário comercial.
+--
+-- POR QUE
+--  Uma atualização só é HOT quando nenhuma coluna indexada muda. Toda gravação
+--  de ficha muda updated_at e quase sempre dados (inclusive dados->>'nucleoId'),
+--  e os dois índices abaixo cobrem exatamente essas expressões. Resultado em
+--  03/12/2026 (pg_stat_user_tables, sem reset de estatísticas): 935 updates,
+--  0 HOT. Cada update grava uma linha nova em todos os 6 índices da tabela.
+--
+-- PROVA DE NÃO USO (pg_stat_user_indexes, 03/12/2026 ~17:55 UTC)
+--  integracao_moradores_nucleo_idx     idx_scan 0  (nunca usado)      208 kB
+--  integracao_moradores_atualizado_idx idx_scan 2  (consultas avulsas
+--    da função postgres, não do app; o app lê moradores por município pelo
+--    índice integracao_financeiro_cliente_idx e pela chave primária)  248 kB
+--  Para comparação: pkey 36.394, integracao_financeiro_cliente_idx 33.524,
+--  referencia_idx 396. Nenhum código do app filtra ou ordena moradores por
+--  updated_at ou por dados->>'nucleoId' (src/dados-compartilhados.js,
+--  src/carga-municipio.js; LEITURA_INCREMENTAL não inclui integracao_moradores).
+--
+-- CONSULTA DE PROVA (antes e depois; só leitura)
+--   select s.indexrelname,s.idx_scan,s.last_idx_scan,pg_size_pretty(pg_relation_size(s.indexrelid))
+--     from pg_stat_user_indexes s where s.relname='integracao_moradores' order by 1;
+--   select n_tup_upd,n_tup_hot_upd from pg_stat_user_tables where relname='integracao_moradores';
+--  Antes: os dois índices listados e n_tup_hot_upd = 0.
+--  Depois: os dois índices ausentes; n_tup_hot_upd passa a crescer junto com
+--  n_tup_upd (HOT também precisa de espaço livre na página; se ficar baixo,
+--  avaliar fillfactor 90 numa janela futura, que exige reescrever a tabela).
+--
+-- EFEITO: menos escrita por gravação de ficha (2 índices a menos, e HOT quando
+-- couber na página); menos inchaço de índice; nenhuma mudança visível no app.
+-- RISCO: baixo. DROP INDEX CONCURRENTLY não bloqueia leituras nem gravações;
+-- espera transações abertas na tabela terminarem. Uma consulta avulsa futura
+-- por updated_at faria varredura sequencial (11,5 mil linhas, ~ms).
+-- REVERSÃO: pend31-indices-moradores-hot-reversao.sql (CREATE INDEX CONCURRENTLY).
+--
+-- COMO APLICAR: CONCURRENTLY não roda dentro de transação. Rodar cada comando
+-- sozinho (psql em autocommit, ou um por vez no editor SQL). Se um comando for
+-- interrompido, o índice pode ficar INVALID: rodar de novo o mesmo DROP.
+set lock_timeout='3s';
+drop index concurrently if exists public.integracao_moradores_nucleo_idx;
+drop index concurrently if exists public.integracao_moradores_atualizado_idx;
+reset lock_timeout;
