@@ -395,3 +395,30 @@ Ao subir:
 - Trocar esses `errcode='40001'` por `PT409`.
 - Revisar o tratamento de `serialization_failure`, para que nenhum erro de
   regra volte a ser reexecutado pelo PostgREST.
+
+## 4. Outras pendências da fase final que dependem do dono
+
+### 4.1 Fotos de campo ligadas à ficha (D9) — APLICADA em 03/12/2026
+258 fotos sem ficha passaram a ter a referência da ficha que as cita (128 fichas). Migration
+`supabase/migrations/20261203181912_fotos_campo_ligar_fichas_d9.sql`; reversão em
+`supabase/operacoes/fase-final/fotos-campo-ligar-fichas-d9-reversao.sql`.
+Ainda preparado, sem aplicar: `fotos-referencia-pelo-autor.sql` (o autor liga depois uma foto que nasceu
+sem ficha). Até ele ser aplicado, o aplicativo tenta a ligação e para sem erro.
+
+### 4.2 Aparelho parado gera aviso (PEND-26)
+- `pend26_aparelhos_parados.sql`: coluna `ambiente` no relato e tabela de descartes ("este aparelho não existe mais").
+  Sem ele o aplicativo funciona e reenvia o relato sem o ambiente.
+- A rotina diária `api/aparelhos-parados.js` precisa de `CRON_SECRET` e `ERP_SERVICE_ROLE_KEY` nas variáveis do
+  projeto no Vercel. Em 03/12/2026 nenhuma das duas aparecia nas variáveis do projeto, e os registros desde 01/12
+  não mostram execução das rotinas diárias que já existiam (`financeiro-lembretes`, `calendario-resumo`).
+  Sem elas a rotina responde "aguardando configuração"; o aviso dentro do aplicativo, ao entrar, funciona sem elas.
+- Web Push não foi feito: faltam chaves VAPID, tratador `push` no service worker, tabela de inscrições e o envio
+  no servidor.
+
+### 4.3 Ordem sugerida, fora do horário comercial
+1. Publicar este build.
+2. `pend32-aviso-por-registro.sql`.
+3. `pend26_aparelhos_parados.sql`.
+4. `fotos-referencia-pelo-autor.sql`.
+5. `pend31-politica-ler-clientes.sql`.
+6. `pend31-indices-moradores-hot.sql` (cada comando sozinho, fora de transação).

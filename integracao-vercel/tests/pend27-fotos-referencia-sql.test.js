@@ -3,6 +3,8 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 const ler=p=>readFile(new URL('../supabase/operacoes/fase-final/'+p,import.meta.url),'utf8');
+// D9 aplicada em 03/12/2026: o texto testado é o da migration registrada.
+const lerAplicada=()=>readFile(new URL('../supabase/migrations/20261203181912_fotos_campo_ligar_fichas_d9.sql',import.meta.url),'utf8');
 const AUTOR='00000000-0000-0000-0000-000000000001',OUTRO='00000000-0000-0000-0000-000000000002';
 const C1='10000000-0000-0000-0000-000000000001',C2='10000000-0000-0000-0000-000000000002',OCULTO='10000000-0000-0000-0000-000000000009';
 
@@ -101,19 +103,19 @@ test('D9: liga só as fotos citadas por uma única ficha com referência, com tr
   assert.deepEqual(revisao.map(r=>[r.criterio,r.referencia_tabela,Number(r.fotos)]),[
    ['ficha_sem_ref','-',1],['sem_citacao','-',1],['uma_ficha','fin_receb_clientes',3],['varias_fichas','fin_receb_clientes',1]]);
 
-  await assert.rejects(pg.exec(await ler('fotos-campo-ligar-fichas-d9.sql')),/esperava 258 fotos ligadas, o critério achou 3/);
+  await assert.rejects(pg.exec(await lerAplicada()),/esperava 258 fotos ligadas, o critério achou 3/);
   await pg.exec('rollback');
   assert.equal((await semRef()).length,7,'a trava não grava nada');
   await pg.exec(`set correcao.fotos_esperadas='3'; set correcao.ensaio='sim';`);
-  await assert.rejects(pg.exec(await ler('fotos-campo-ligar-fichas-d9.sql')),/ENSAIO OK \(nada gravado\): 3/);
+  await assert.rejects(pg.exec(await lerAplicada()),/ENSAIO OK \(nada gravado\): 3/);
   await pg.exec(`rollback; set correcao.ensaio='nao';`);
   assert.equal((await semRef()).length,7);
-  await pg.exec(await ler('fotos-campo-ligar-fichas-d9.sql'));
+  await pg.exec(await lerAplicada());
   assert.deepEqual(await semRef(),['integracao-foto-v4-dup','integracao-foto-v4-semref','integracao-foto-v4-solta','integracao-kml-v1-n1']);
   assert.deepEqual(await ref(pg,'integracao-foto-v4-c'),{t:'fin_receb_clientes',r:C2});
   assert.deepEqual(await ref(pg,'integracao-foto-v4-ja'),{t:'fin_receb_clientes',r:C2},'a já ligada fica como estava');
   await pg.exec(`set correcao.fotos_esperadas='0';`);
-  await pg.exec(await ler('fotos-campo-ligar-fichas-d9.sql'));// repetir não liga de novo
+  await pg.exec(await lerAplicada());// repetir não liga de novo
 
   // Uma linha alterada depois do D9 fica de fora da reversão (e no backup).
   await pg.exec(`update integracao_arquivos set referencia_id='${C2}' where registro_id='integracao-foto-v4-b'`);

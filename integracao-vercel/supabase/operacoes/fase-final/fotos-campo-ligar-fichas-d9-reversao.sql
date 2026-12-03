@@ -1,4 +1,4 @@
--- Reversão de fotos-campo-ligar-fichas-d9.sql: devolve referência nula às fotos ligadas pelo D9.
+-- Reversão da D9 (supabase/migrations/20261203181912_fotos_campo_ligar_fichas_d9.sql): devolve referência nula às fotos ligadas pelo D9.
 -- Só desfaz a linha que ainda tem exatamente a referência registrada no backup; o que mudou depois fica como está.
 -- Efeito: as fotos voltam a ser lidas só pelo autor e pelos administradores (situação anterior).
 -- Prova (depois: 0 | 0):

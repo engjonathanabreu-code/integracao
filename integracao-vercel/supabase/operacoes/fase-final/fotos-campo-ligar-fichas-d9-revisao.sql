@@ -1,4 +1,4 @@
--- D9 / PEND-27: revisão, SOMENTE LEITURA, antes de fotos-campo-ligar-fichas-d9.sql. Só contagens.
+-- D9 / PEND-27: revisão, SOMENTE LEITURA, antes da D9 (aplicada: supabase/migrations/20261203181912_fotos_campo_ligar_fichas_d9.sql). Só contagens.
 --
 -- Critério de ligação ("uma_ficha"): a foto (integracao_arquivos, colecao 'arquivos', registro_id
 -- 'integracao-foto-v4-*', referência nula) é citada pela chave em dados.campo.fotos[].chave de

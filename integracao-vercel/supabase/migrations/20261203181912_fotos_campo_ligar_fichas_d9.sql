@@ -1,6 +1,11 @@
+-- APLICADA em 03/12/2026 no Supabase de produção (versão 20261203181912), com autorização do dono (D9).
+-- Antes: 258 fotos de campo sem ficha (de 290); ensaio confirmou 258 sem gravar nada.
+-- Depois: 0 sem ficha; 258 ligadas a 128 fichas; as 258 conferem com integracao_crm_privado.backup_fotos_d9_20261203.
+-- Aplicada pelo apply_migration sem o begin/commit e sem o modo de ensaio (a migration já roda numa transação).
+-- Reversão: supabase/operacoes/fase-final/fotos-campo-ligar-fichas-d9-reversao.sql.
+
 -- D9 / PEND-27: liga à ficha as fotos de campo que estão no servidor sem referência.
--- PREPARADO, NÃO APLICADO. Quem aplica é o agente principal, depois de rodar
--- fotos-campo-ligar-fichas-d9-revisao.sql e conferir as contagens. Reversão: fotos-campo-ligar-fichas-d9-reversao.sql.
+-- Revisão antes de aplicar: supabase/operacoes/fase-final/fotos-campo-ligar-fichas-d9-revisao.sql.
 --
 -- Efeito: as fotos do critério "uma_ficha" (ver o arquivo de revisão) recebem a referência da ficha que as
 -- cita (referencia_tabela/referencia_id). Em 03/12/2026: 258 fotos, 128 fichas, todas para fin_receb_clientes,
