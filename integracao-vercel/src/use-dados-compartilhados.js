@@ -19,7 +19,7 @@ import {clientesDasOperacoes,clientesComEdicao,clientesDasIntencoes,fichasVisive
 import {metasLocaisParaCompartilhar} from './metas-identidade.js';
 import {gruposDeLeituraDaIntencao,escopoDaIntencao,tabelasCompletasDoEscopo} from './leitura-intencoes.js';
 import {dispensaReleituraCompleta} from './releitura-periodica.js';
-import {acumularAviso,planejarAvisos,escopoDasMetas,fichasDoAviso} from './avisos-registros.js';
+import {acumularAviso,planejarAvisos,escopoDasMetas,fichasDoAviso,escopoDosRegistros,lerAuditoriaJunto,MODULOS_LEITURA_ESCOPO} from './avisos-registros.js';
 import {definirAdiadas,registrarAdiadas,JANELA_PROPRIA_MS,fichaMudouNoServidor} from './atualizacoes-adiadas.js';
 import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
@@ -170,6 +170,10 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       if(leituraPassagem.current)leituraPassagem.current.base=null;
       // Share the existing coalesced refresh queue: an alert received while
       // another tab is processing must survive that busy interval.
+      // PEND-32: with realtime connected, this tab receives the database
+      // notice of the other tab's write (with the record ids) like any other
+      // device, so the queue notice alone no longer forces a complete read.
+      if(estadoTempoReal.current==='conectado')return;
       acumularAviso(avisos.current,'*');
       if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);
      },
@@ -285,10 +289,15 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     const pendentes=new Map([...avisos.current].map(([g,ids])=>[g,ids&&new Set(ids)]));avisos.current.clear();
     const deOutros=new Set(alheios.current);alheios.current.clear();
     const plano=planejarAvisos(pendentes);
+    // PEND-32: other modules with record ids; new audit rows come with the
+    // group read (incremental) instead of a notice of the whole auxiliar module.
+    const outros=Object.fromEntries(Object.entries(plano.registros).filter(([g])=>!['metas','clientes'].includes(g)));
+    const grupos=lerAuditoriaJunto(pendentes)?[...plano.grupos,'auditoria']:plano.grupos;
     let ok=true;
-    if(plano.completo||plano.grupos.length)ok=await refresh({force:true,grupos:plano.completo?null:plano.grupos});
+    if(plano.completo||grupos.length)ok=await refresh({force:true,grupos:plano.completo?null:grupos});
     if(ok&&plano.registros.metas)ok=await refresh({force:true,metas:plano.registros.metas});
     if(ok&&plano.registros.clientes)ok=await refresh({force:true,fichas:plano.registros.clientes});
+    if(ok&&Object.keys(outros).length)ok=await refresh({force:true,registros:outros});
     if(!ok){for(const [g,ids] of pendentes)acumularAviso(avisos.current,g,ids&&[...ids]);deOutros.forEach(g=>alheios.current.add(g));}
     publicarAdiadas();
     if(avisos.current.size)avisoTimer.current=setTimeout(processarAvisos,ok?500:10000);
@@ -608,11 +617,15 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     };
     return acompanhar(jaAplicada);
   };
-  const refresh=async({force=false,manual=false,grupos=null,metas=null,fichas=null}={})=>{
+  const refresh=async({force=false,manual=false,grupos=null,metas=null,fichas=null,registros=null}={})=>{
     // SYNC-M6: notified goals are read by scope only over a recent complete
     // base (the same rule as the queue's preparation); otherwise the group.
-    const escopo=metas&&usarDiario&&baseCompleta(server.current?.base)&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS?escopoDasMetas(metas,server.current.db.metas):null;
+    const baseRecente=usarDiario&&baseCompleta(server.current?.base)&&Date.now()-baseCompletaEm.current<VALIDADE_BASE_ESCOPO_MS;
+    // PEND-32: "table:key" records of the other modules are read the same way
+    // when the scoped read is lighter than the module; otherwise the groups.
+    const escopo=metas?(baseRecente?escopoDasMetas(metas,server.current.db.metas):null):registros&&baseRecente&&Object.keys(registros).every(g=>MODULOS_LEITURA_ESCOPO.includes(g))?escopoDosRegistros(registros):null;
     if(metas&&!escopo)grupos=['metas'];
+    if(registros&&!escopo)grupos=Object.keys(registros);
     // SYNC-C7: an edited existing file is reread alone (lerFichaCliente).
     if(fichas&&!usarDiario)grupos=['clientes'];
     if(usarDiario){

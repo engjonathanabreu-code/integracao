@@ -1,4 +1,5 @@
 import {escopoDaIntencao} from './leitura-intencoes.js';
+import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // SYNC-M6/USO-M4: o aviso de tempo real pode trazer os ids dos registros que a
 // transação mudou (coluna integracao_revisoes.registros, preparada em
 // supabase/operacoes/pente-fino-onda2). null = não se sabe: relê o módulo,
@@ -7,6 +8,33 @@ export const LIMITE_REGISTROS_AVISO=50;
 // Módulos com leitor por registro neste aparelho. Os demais relêem o grupo.
 // Clientes (SYNC-C7): o banco só manda ids na edição de ficha existente.
 export const MODULOS_POR_REGISTRO=Object.freeze(['metas','clientes']);
+// PEND-32: nos demais módulos lidos pela base o banco (supabase/operacoes/
+// fase-final/pend32-aviso-por-registro.sql) manda "tabela:chave", só para as
+// tabelas "folha" (nenhuma outra tabela do módulo depende da linha para existir
+// ou ficar visível). A chave é a coluna abaixo, a mesma do gatilho. Tabela pai
+// (conversa, agenda, evento, plano, etapa, projeto, processo, perfil) continua
+// avisando o módulo inteiro (registros null), e o aparelho relê o grupo.
+export const CHAVE_AVISO=Object.freeze({
+ integracao_arquivos:'registro_id',integracao_notificacoes:'registro_id',
+ erp_evento_respostas:'evento_id',integracao_calendario:'registro_id',
+ erp_mensagens:'id',erp_exclusoes_chat:'id',integracao_chat:'registro_id',
+ integracao_complementos:'registro_id',integracao_configuracoes:'registro_id',
+ entregaveis:'id',comentarios_plano:'id',documentos:'id',integracao_planos:'registro_id',
+ processos_kanban_andamentos:'id',processos_kanban_historico:'id',processos_kanban_observacoes:'id',integracao_nucleos:'registro_id',
+ integracao_usuarios:'registro_id',
+});
+export const MODULOS_POR_TABELA=Object.freeze(Object.keys(GRUPOS_TEMPO_REAL).filter(g=>!MODULOS_POR_REGISTRO.includes(g)&&GRUPOS_TEMPO_REAL[g].some(t=>Object.hasOwn(CHAVE_AVISO,t))));
+// "tabela:chave" de uma tabela folha do próprio módulo, ou null.
+export function registroDaTabela(grupo,id){
+ const m=typeof id==='string'?/^([a-z_]+):(.+)$/.exec(id):null;
+ if(!m||!Object.hasOwn(CHAVE_AVISO,m[1])||!GRUPOS_TEMPO_REAL[grupo]?.includes(m[1]))return null;
+ return {tabela:m[1],coluna:CHAVE_AVISO[m[1]],chave:m[2]};
+}
+const idsValidos=(grupo,registros)=>{
+ if(!Array.isArray(registros))return null;
+ if(MODULOS_POR_REGISTRO.includes(grupo))return registros;
+ return MODULOS_POR_TABELA.includes(grupo)&&registros.every(id=>registroDaTabela(grupo,id))?registros:null;
+};
 
 export function registrosDoAviso(registro){
  const r=registro?.registros;
@@ -18,7 +46,7 @@ export function registrosDoAviso(registro){
 // Desconhecido nunca vira conhecido dentro da mesma espera.
 export function acumularAviso(pendentes,grupo,registros=null){
  const g=grupo||'*';
- const ids=g!=='*'&&MODULOS_POR_REGISTRO.includes(g)&&Array.isArray(registros)?registros:null;
+ const ids=g!=='*'?idsValidos(g,registros):null;
  if(!ids){pendentes.set(g,null);return pendentes;}
  if(!pendentes.has(g))pendentes.set(g,new Set(ids));
  else{const atual=pendentes.get(g);if(atual)for(const id of ids)atual.add(id);}
@@ -36,6 +64,41 @@ export function planejarAvisos(pendentes){
   else if(ids.size)registros[g]=[...ids].sort();
  }
  return {completo:false,grupos,registros};
+}
+
+// PEND-32: escopo de leitura (C3) dos avisos "tabela:chave" de um ou mais
+// módulos: cada tabela relida pela coluna da chave, como substituirEscopo
+// espera (linha ausente na leitura = apagada ou fora da RLS). null quando algum
+// id não é de tabela folha do módulo: quem chama relê os grupos.
+export function escopoDosRegistros(porModulo){
+ const escopo={};
+ for(const [grupo,ids] of Object.entries(porModulo||{})){
+  if(!MODULOS_POR_TABELA.includes(grupo)||!Array.isArray(ids))return null;
+  for(const id of ids){
+   const r=registroDaTabela(grupo,id);if(!r)return null;
+   const atual=escopo[r.tabela]??={coluna:r.coluna,ids:[]};
+   if(!atual.ids.includes(r.chave))atual.ids.push(r.chave);
+  }
+ }
+ return Object.keys(escopo).length?escopo:null;
+}
+
+// Módulos em que a leitura por escopo (que sempre relê perfis, usuários e
+// arquivos inteiros, tabelasCompletasDoEscopo) custa menos que reler o grupo.
+// Configurações e usuários são pequenos: com ids, continuam relendo o grupo,
+// mas sem o aviso do módulo auxiliar.
+export const MODULOS_LEITURA_ESCOPO=Object.freeze(['processos','planos','calendario','chat']);
+
+// PEND-32: com o SQL da fase final, a auditoria deixa de avisar o módulo
+// auxiliar (era quase toda gravação). Toda gravação que escreve auditoria muda
+// também outro módulo da base; ao reler esse módulo, o aparelho pede só as
+// linhas novas da auditoria (leitura incremental, LEITURA_INCREMENTAL). Quando o
+// próprio auxiliar é relido inteiro, ou a base inteira, a auditoria já vem junto.
+export const MODULOS_COM_AUDITORIA=Object.freeze(['metas','clientes','processos','planos','calendario','chat','usuarios','config']);
+export function lerAuditoriaJunto(pendentes){
+ if(!pendentes?.size||pendentes.has('*'))return false;
+ if(pendentes.has('auxiliar')&&pendentes.get('auxiliar')===null)return false;
+ return [...pendentes.keys()].some(g=>MODULOS_COM_AUDITORIA.includes(g));
 }
 
 // Escopo de leitura (C3) das metas avisadas, reaproveitando o mapa de

@@ -14,7 +14,10 @@ export const GRUPOS_TEMPO_REAL={
  semanal:['integracao_semanal_municipios','integracao_semanal_semanas','integracao_semanal_registros','integracao_semanal_arquivos','integracao_semanal_exclusoes'],
  marketing:['integracao_marketing_grupos','integracao_marketing_atualizacoes','integracao_marketing_rotina','integracao_marketing_projetos','integracao_marketing_progresso','integracao_marketing_etapas'],
 };
-export const tabelasDosGrupos=grupos=>[...new Set(grupos.flatMap(g=>GRUPOS_TEMPO_REAL[g]||[]))];
+// PEND-32: grupos só de leitura, que nenhum aviso do banco traz. 'auditoria'
+// lê as linhas novas da auditoria junto com outro módulo (avisos-registros.js).
+export const GRUPOS_SO_LEITURA=Object.freeze({auditoria:Object.freeze(['integracao_auditoria'])});
+export const tabelasDosGrupos=grupos=>[...new Set(grupos.flatMap(g=>GRUPOS_TEMPO_REAL[g]||GRUPOS_SO_LEITURA[g]||[]))];
 export const afetaResumo=grupos=>!grupos||grupos.some(g=>['clientes','processos','config'].includes(g));
 // The REST transport keeps the original network/HTTP failure as cause.
 export function falhaTransitoria(e){
