@@ -2,7 +2,11 @@ import {chaveCopiaCampo,divergenciasArquivos} from './arquivos-intencoes.js';
 import {copy,eq,temSessao,conteudoStorage,requisicao} from './dados-compartilhados.js';
 
 let context=null,geracao=0;
-const recognized=/^integracao-(prf-modelo-(v4$|mun-v1-)|foto-v4-|timbrado-v1-|kml-v1-|campo-offline-v1$|comercial-offline-v1$|doc-offline-v1-|devolutiva-v1-)/;
+// PEND-30: devolutiva attachments (`integracao-devolutiva-v1-`) are no longer
+// uploaded here: they go once, as binary, to the `documentos` bucket with the
+// meta (prepararArquivos), which is what every reader uses after confirmation.
+// Entries already queued in the old way still finish (the queue is not filtered).
+const recognized=/^integracao-(prf-modelo-(v4$|mun-v1-)|foto-v4-|timbrado-v1-|kml-v1-|campo-offline-v1$|comercial-offline-v1$|doc-offline-v1-)/;
 const privateKey=k=>/^integracao-(campo-offline|comercial-offline|doc-offline)/.test(k);
 const queueKey=owner=>`integracao-fila-arquivos-${owner}`;
 const cacheKey=(owner,key)=>`integracao-cache-arquivo-${owner}-${key}`;
