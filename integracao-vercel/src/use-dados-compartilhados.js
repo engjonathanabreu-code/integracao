@@ -25,8 +25,9 @@ import {GRUPOS_TEMPO_REAL} from './sincronizacao-regras.js';
 // A record scope reuses the other tables of a complete server read only while
 // that read is recent; otherwise preparation/confirmation keep the group/full read.
 const VALIDADE_BASE_ESCOPO_MS=10*60*1000,VALIDADE_LEITURA_PASSAGEM_MS=5000;
-import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida,consolidarPacotesAparelho,semPacotesAparelho} from './arquivos-compartilhados.js';
+import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivosPendentesGravados,prepararArmazenamento,confirmarArquivos,reconhecerArquivos,visualizarCopiaCampoConferida,consolidarPacotesAparelho,semPacotesAparelho,ligarArquivosSemReferencia,preEnviarArquivos} from './arquivos-compartilhados.js';
 import {lerPacotesDoAparelho} from './pacotes-aparelho.js';
+import {podarAparelho} from './manutencao-aparelho.js';
 import {useRef,useState,useEffect} from 'react';
 import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
 import {reciboComprovaGravacao} from './recibo-operacoes.js';
@@ -257,7 +258,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(busy.current||opening.current||!diario.current||!server.current||!temSessao()||!temConexao())return;
     busy.current=true;const gen=generation.current,d=diario.current;
     leituraPassagem.current={base:null};
-    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();{const religadas=fichasReligadas(d.itens(),server.current);if(religadas.length){await d.rearmarVinculo(religadas);conferirGeracao(gen);}}await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
+    try{if(!temEdicaoEmAndamento()&&d.itens().some(i=>podeRetomarLeituraAutomaticamente(i,Date.now())))await d.verificarReleiturasTemporarias();conferirGeracao(gen);await recuperarArquivosDiario();{const religadas=fichasReligadas(d.itens(),server.current);if(religadas.length){await d.rearmarVinculo(religadas);conferirGeracao(gen);}}await preEnviarArquivos(d.itens()).catch(()=>{});conferirGeracao(gen);await d.executar();conferirGeracao(gen);await reconciliarCopiasCampoConfirmadas(d,gen);await ligarArquivosSemReferencia(server.current).catch(e=>{if(e.code==='SESSAO_ALTERADA')throw e;});conferirGeracao(gen);void podarAparelho(actor.current?.erpRef);publish(d.materializar(server.current.db));await saveDraft();conferirGeracao(gen);setError('');}
     catch(e){if(gen===generation.current){setError(e.message);setStatus(e.code?.startsWith('PERSISTENCIA')?'Não foi possível guardar as alterações. Baixe uma cópia antes de sair.':'Alterações pendentes — consulte a revisão.');rejeitarConfirmacoes(e.message,e.code||'CONFIRMACAO_FALHOU',e);}}
     finally{leituraPassagem.current=null;if(gen===generation.current){busy.current=false;
       // PEND-06: next pass at the real due time of the entries that can advance on

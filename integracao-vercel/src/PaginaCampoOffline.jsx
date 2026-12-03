@@ -7,6 +7,7 @@ import { contagemMoradoresPorNucleo, nucleosParaCampoOffline } from "./campo-off
 import { confrontantesFaltando } from './confrontantes.js';
 import { normalizar, itensCampoFaltando, ativo, preenchido, DOC_TIPOS } from './requisitos-moradores.js';
 import { useState, useRef } from "react";
+import ArmazenamentoAparelho from "./ArmazenamentoAparelho.jsx";
 import { ROTULOS, clone, uid, fmtCPF, dataBR, dataHoraBR, armazenamento, comprimirImagem, regrasAplicaveis, analisarDocumentoIA, baixarArquivo, nucleoDe, nomeRemessa, IconeEtapa, Tag, Secao, Modal, ModalConfirmar, Aviso, Miniatura, FormCampo, rotuloNucleo, StatusConexao, camposComercialAtivos, totalFotosComercial, regrasDoMunicipio } from './App.jsx';
 
 // PEND-29: a cópia completa deste aparelho fica sempre ao alcance no Campo
@@ -204,6 +205,7 @@ function PaginaCampoOffline({ db, usuario, nucleoId, aba, ir, setToast, offline,
 
       {perm.campoOffline && (
         <>
+          <ArmazenamentoAparelho />
           <h2 style={{ fontSize: 18, margin: "24px 0 10px" }}>Pré-carregar núcleo</h2>
           <label className="flex items-center gap-2" style={{ marginBottom: 10 }}><Search size={18} /><input className="inp" aria-label="Buscar núcleo por nome ou código" placeholder="Buscar núcleo por nome ou código" value={buscaNucleo} onChange={(e) => { setBuscaNucleo(e.target.value); setEscolha(""); }} /></label>
           {!encontrados.length && <p role="status">Nenhum núcleo encontrado.</p>}
@@ -553,6 +555,7 @@ function ComercialOffline({ db, usuario, comercial, conexao, ir, mutar, setToast
       </div>
       {podeComercial && (
         <>
+          <ArmazenamentoAparelho />
           <h2 style={{ fontSize: 18, margin: "12px 0 0" }}>Pré-carregar remessa</h2>
           <div className="card" style={{ padding: 16 }}>
             {!conexao.online ? <p style={{ margin: 0, color: "var(--warning)", fontWeight: 600 }}>Precisa de internet para pré-carregar. Faça isso antes de sair.</p> : !semBaixar.length ? <p className="ajuda" style={{ margin: 0 }}>Todas as remessas com clientes ativos já estão no aparelho.</p> : (

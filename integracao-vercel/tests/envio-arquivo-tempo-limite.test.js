@@ -19,10 +19,12 @@ function relogio(t){
  return {limites,avancar(ms){agora+=ms;for(const l of limites)if(!l.c.signal.aborted&&l.em<=agora)l.c.abort(new DOMException('The operation timed out.','TimeoutError'));}};
 }
 // Servidor que aceita a conexão e nunca responde ao POST do Storage.
-function storagePendurado(t){
+// PEND-30: `semRetomavel` simula servidor sem envio retomável (TUS), o caminho do POST único.
+function storagePendurado(t,{semRetomavel=false}={}){
  const envios=[];
  t.mock.method(globalThis,'fetch',async(url,options={})=>{
   if(String(url).includes('/rpc/'))return Response.json({});
+  if(semRetomavel&&String(url).includes('/upload/resumable'))return new Response(null,{status:404});
   envios.push({url:String(url),options});
   const {signal}=options;
   if(!(signal instanceof AbortSignal))throw new Error('envio sem signal: ficaria pendurado para sempre');
@@ -53,7 +55,8 @@ test(`PEND-08: envio pendurado (${rotulo}) estoura só no tempo-limite do tamanh
 });
 
 test('PEND-08: devolutiva de 25 MB sobe em base64 (+33%) e não é cortada aos 10 min; o limite segue o tamanho enviado',async t=>{
- const clock=relogio(t),envios=storagePendurado(t);
+ // Servidor sem envio retomável: o POST único de 33 MB é o caminho de queda da PEND-30.
+ const clock=relogio(t),envios=storagePendurado(t,{semRetomavel:true});
  definirSessao(sessao());t.after(()=>definirSessao(null));
  // Tamanho do texto data-URL de um original de 25 MB (limite de MAX_ARQUIVO).
  const tamanho=Math.ceil(25*1024*1024/3)*4+37,bytes=new Uint8Array(tamanho),limite=60000+Math.ceil(tamanho/50);
@@ -71,6 +74,28 @@ test('PEND-08: devolutiva de 25 MB sobe em base64 (+33%) e não é cortada aos 1
  clock.avancar(1);
  await ate(()=>envio.fim,'o envio continuou pendurado depois do tempo-limite');
  assert.equal(envio.erro?.name,'TimeoutError');
+});
+
+test('PEND-30: acima de 6 MB, com envio retomável, cada pedaço tem o limite do próprio tamanho; pendurado é falha transitória',async t=>{
+ const clock=relogio(t),envios=[];
+ t.mock.method(globalThis,'fetch',async(url,options={})=>{
+  url=String(url);
+  if(url.includes('/rpc/'))return Response.json({});
+  envios.push({url,options});
+  if(options.method==='POST')return new Response(null,{status:201,headers:{Location:'https://erp.exemplo/storage/v1/upload/resumable/fixture'}});
+  const {signal}=options;
+  return new Promise((_,rejeitar)=>signal.addEventListener('abort',()=>rejeitar(signal.reason),{once:true}));
+ });
+ definirSessao(sessao());t.after(()=>definirSessao(null));
+ const bytes=new Uint8Array(Math.ceil(25*1024*1024/3)*4+37),pedaco=6*1024*1024;
+ const envio=acompanhar(conteudoStorage('fixture/devolutiva-retomavel',bytes));
+ await ate(()=>envios.some(e=>e.options.method==='PATCH')||envio.fim,'o primeiro pedaço não começou');
+ assert.equal(envio.erro,undefined);
+ assert.equal(clock.limites.at(-1).ms,tempoLimiteEnvioMs(pedaco),'limite do pedaço de 6 MB, não do arquivo inteiro');
+ clock.avancar(tempoLimiteEnvioMs(pedaco));
+ await ate(()=>envio.fim,'o pedaço continuou pendurado depois do tempo-limite');
+ assert.equal(envio.erro?.name,'TimeoutError');
+ assert.equal(classificarFalha(envio.erro).categoria,'transitoria');
 });
 
 test('PEND-08: o sinal da sessão também interrompe o envio pendurado; troca de conta é SESSAO_ALTERADA',async t=>{

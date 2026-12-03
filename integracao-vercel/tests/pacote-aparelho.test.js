@@ -77,7 +77,11 @@ test('aparelho parado da Topografia: 300 versões do pacote viram uma entrada e 
   await abrirArquivos({erpRef:CONTA},srv.base(),disco,{instalacao:INST});
   assert.deepEqual(Object.keys(capturarArquivos()),[NOVO]);
   assert.equal(capturarArquivos()[NOVO].value,'pacote v300');assert.equal(capturarArquivos()[NOVO].expected,null);
-  assert.deepEqual(Object.keys(JSON.parse(disco.m.get('integracao-fila-arquivos-'+CONTA))),[NOVO],'a migração da fila de arquivos fica gravada');
+  // Junção com a PEND-28: a fila gravada fica na chave v2, só com referências; a antiga é esvaziada.
+  const gravada=JSON.parse(disco.m.get('integracao-fila-arquivos-v2-'+CONTA));
+  assert.deepEqual(Object.keys(gravada),[NOVO],'a migração da fila de arquivos fica gravada');
+  assert.equal(gravada[NOVO].value,undefined);assert.match(gravada[NOVO].ref.hash,/^[0-9a-f]{64}$/);
+  assert.equal(disco.m.get('integracao-fila-arquivos-'+CONTA),'{}');
   assert.deepEqual(idsPacotesAparelho(),{[CAMPO]:NOVO,[COMERCIAL]:idPacoteAparelho(CONTA,INST,COMERCIAL)});
   const fila=f.abrir();
   const diario=criarDiarioCompartilhado({conta:CONTA,fila,ativo:()=>true,atualizou:()=>{},

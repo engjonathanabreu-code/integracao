@@ -16,7 +16,10 @@ test('confirmar uma versão preserva a edição seguinte feita durante a persist
   const confirmacao=confirmarArquivos(item.sent,{integracao_arquivos:[{registro_id:op.key.registro_id,dados:op.changes.dados}]});await chegou;
   const segunda=agendarArquivo('integracao-prf-modelo-v4','segunda versão');liberar();await Promise.all([confirmacao,segunda]);
   assert.equal(arquivosPendentes(),true);const fila=Object.values(capturarArquivos())[0];assert.equal(fila.value,'segunda versão');assert.deepEqual(fila.expected,op.changes.dados);
-  assert.equal(JSON.parse(data.get([...data.keys()].find(k=>k.startsWith('integracao-fila-arquivos-'))))[op.key.registro_id].value,'segunda versão');
+  // PEND-28: a fila guardada tem só a referência; reabrir devolve a versão nova.
+  assert.equal(JSON.parse(data.get([...data.keys()].find(k=>k.startsWith('integracao-fila-arquivos-v2-'))))[op.key.registro_id].value,undefined);
+  fecharArquivos();await abrirArquivos(s.db.usuarios[0],s.base,storage);
+  assert.equal(capturarArquivos()[op.key.registro_id].value,'segunda versão');
  }finally{fecharArquivos();definirSessao(null);globalThis.fetch=original;}
 });
 test('uma releitura divergente em lote preserva todos os arquivos',async()=>{

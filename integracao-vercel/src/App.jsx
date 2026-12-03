@@ -326,10 +326,11 @@ const armazenamento = {
     try { if (typeof window !== "undefined" && window.storage) { const r = await window.storage.get(chave, false); if (r && r.value !== undefined) return r.value; } } catch (e) { if(e.message!=="chave não encontrada")throw e; }
     return memoriaLocal.has(chave) ? memoriaLocal.get(chave) : null;
   },
-  async set(chave, valor) {
+  // opcoes.ficha (PEND-27): ficha que vai citar o arquivo, informada na captura.
+  async set(chave, valor, opcoes) {
     memoriaLocal.set(chave, valor);
     try { if (typeof window !== "undefined" && window.storage) await window.storage.set(chave, valor, false); } catch (e) { console.error("Falha ao salvar", chave, e); throw e; }
-    await agendarArquivo(chave,valor);
+    await agendarArquivo(chave,valor,opcoes);
   },
   async del(chave) {
     memoriaLocal.delete(chave);
@@ -2794,11 +2795,12 @@ function FormCampo({ db, p, n, usuario, pode, mutar, setToast, onSujo, onSalvo, 
       const finais = [];
       const salvas = new Set((p.campo?.fotos || []).map((f) => f.id));
       for (const f of fotos) {
-        // Foto nova, ainda na tela ou recuperada do rascunho: entra na fila de envio agora.
+        // Foto nova, ainda na tela ou recuperada do rascunho: entra na fila de envio agora,
+        // já com a ficha que vai citá-la (PEND-27).
         if (f.dataUrl || !salvas.has(f.id)) {
           const chave = f.chave || `${PREFIXO_FOTO}${f.id}`, valor = f.dataUrl || await lerDoAparelho(chave);
           if (!valor) throw new Error("uma foto do rascunho não está mais no aparelho; remova-a e tire de novo");
-          await armazenamento.set(chave, valor); const { dataUrl, ...resto } = f; finais.push({ ...resto, chave });
+          await armazenamento.set(chave, valor, { ficha: p.id }); const { dataUrl, ...resto } = f; finais.push({ ...resto, chave });
         }
         else finais.push(f);
       }

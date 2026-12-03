@@ -1,5 +1,6 @@
 import {validarReciboOperacoes} from './recibo-operacoes.js';
 import {igualSemantico} from './igualdade-semantica.js';
+import {metadadosDoArquivo,metadadosTexto,tamanhoGuardado} from './formato-arquivos.js';
 export const chaveCopiaCampo='integracao-campo-offline-v1';
 // A data edit owns only attachments referenced by its changed records. Include
 // both sides so removals remain atomic; audit text is not a business reference.
@@ -32,7 +33,7 @@ export function arquivoEmConflito(item){
  const a=arquivoUnicoDaIntencao(item),arquivo=a&&item.original.intencao.arquivos[a.id],op=item?.payload?.length===1?item.payload[0]:null,d=op?.changes?.dados;
  return !!a&&item.estado==='bloqueado_conflito'&&item.erro?.codigo==='PT409'&&item.erro.rejeicaoConfirmada===true&&!item.recibo&&typeof arquivo.value==='string'&&
   op?.table==='integracao_arquivos'&&op.key?.colecao==='arquivos'&&op.key.registro_id===a.id&&op.remove!==true&&
-  d?.chave===a.key&&/^[a-f0-9]{64}$/.test(d.hash||'')&&d.path===item.conta+'/'+d.hash&&d.bytes===new TextEncoder().encode(arquivo.value).length;
+  d?.chave===a.key&&/^[a-f0-9]{64}$/.test(d.hash||'')&&d.path===item.conta+'/'+d.hash&&d.bytes===tamanhoGuardado(d,arquivo.value);
 }
 export const conflitoArquivoReconciliavel=(i,agora)=>arquivoEmConflito(i)&&(!i.reconciliacaoVerificadaEm||agora-i.reconciliacaoVerificadaEm>=120000);
 const PROVAS_PRESENCA=['campo_ja_presente_no_servidor','arquivo_ja_presente_no_servidor','arquivo_sem_gravacao_necessaria'];
@@ -195,12 +196,15 @@ export async function divergenciasArquivos(sent,base,owner){
  const divergencias=[];
  for(const [id,item] of Object.entries(sent||{})){
   const atual=base.integracao_arquivos?.find(r=>r.registro_id===id)?.dados??null;
-  let esperado=null;
+  let esperado=null,aceitos=[];
   if(item.value!==null){
-   const bytes=new TextEncoder().encode(item.value),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-   esperado={chave:item.key,path:`${owner}/${hash}`,hash,bytes:bytes.length};
+   // PEND-30: the current format (binary for photos) or the text one an older
+   // build may have written for this same value; both prove the same bytes.
+   esperado=(await metadadosDoArquivo(owner,item.key,item.value)).dados;
+   aceitos=[esperado,await metadadosTexto(owner,item.key,item.value)];
   }
-  if(esperado?!(atual?.chave===esperado.chave&&atual.path===esperado.path&&atual.hash===esperado.hash&&Number(atual.bytes)===esperado.bytes):atual!==null)divergencias.push({id,chave:item.key,esperado,atual:structuredClone(atual)});
+  const bate=e=>atual?.chave===e.chave&&atual.path===e.path&&atual.hash===e.hash&&Number(atual.bytes)===e.bytes;
+  if(esperado?!aceitos.some(bate):atual!==null)divergencias.push({id,chave:item.key,esperado,atual:structuredClone(atual)});
  }
  return divergencias;
 }
@@ -231,6 +235,6 @@ export function provaArquivoSemGravacao(item,pronto){
  if(!enviado||enviado.key!==arquivo.key||enviado.value!==arquivo.value||enviado.version!==arquivo.version||p?.version!==arquivo.version)return null;
  if(p.motivo==='remocao_sem_registro')return arquivo.value===null&&(enviado.expected??null)===null?{id:a.id,version:p.version,motivo:p.motivo}:null;
  if(p.motivo!=='conteudo_identico'||typeof arquivo.value!=='string'||d?.chave!==arquivo.key||!/^[a-f0-9]{64}$/.test(d.hash||'')||
-    d.path!==item.conta+'/'+d.hash||d.bytes!==new TextEncoder().encode(arquivo.value).length||!igualSemantico(enviado.expected,d))return null;
+    d.path!==item.conta+'/'+d.hash||d.bytes!==tamanhoGuardado(d,arquivo.value)||!igualSemantico(enviado.expected,d))return null;
  return {id:a.id,version:p.version,motivo:p.motivo,dados:structuredClone(d)};
 }
