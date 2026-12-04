@@ -1,6 +1,9 @@
 -- PEND-31 — remover os dois índices sem uso de integracao_moradores que
 -- impedem atualização HOT (heap-only tuple).
--- PREPARADO, NÃO APLICADO. Aplicar fora do horário comercial.
+-- APLICADO em 04/12/2026 no Supabase de produção, com autorização do dono: os dois DROP INDEX
+-- CONCURRENTLY rodaram um por vez, fora de transação (por isso o arquivo fica aqui e não em
+-- migrations: CONCURRENTLY não roda dentro da transação de uma migration). Antes: 6 índices,
+-- nucleo_idx 0 usos, atualizado_idx 2 usos, 1.093 updates e 0 HOT. Depois: 4 índices, todos válidos.
 --
 -- POR QUE
 --  Uma atualização só é HOT quando nenhuma coluna indexada muda. Toda gravação

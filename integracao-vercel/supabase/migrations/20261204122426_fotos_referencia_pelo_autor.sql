@@ -1,5 +1,11 @@
+-- APLICADA em 04/12/2026 no Supabase de produção (versão 20261204122426), com autorização do dono.
+-- Antes: gatilho 0; authenticated sem UPDATE em referencia_tabela/referencia_id; função ausente.
+-- Depois: gatilho 1; UPDATE nas duas colunas; integracao_arquivo_referenciar executável por authenticated (anon não).
+-- Aplicada pelo apply_migration sem o begin/commit (a migration já roda numa transação).
+-- Reversão: supabase/operacoes/fase-final/fotos-referencia-pelo-autor-reversao.sql.
+
 -- PEND-27: o autor liga à ficha o arquivo que nasceu sem referência.
--- PREPARADO, NÃO APLICADO. Reversão: fotos-referencia-pelo-autor-reversao.sql.
+-- Reversão: fotos-referencia-pelo-autor-reversao.sql.
 --
 -- Efeito:
 --  * `authenticated` passa a poder alterar referencia_tabela/referencia_id de integracao_arquivos

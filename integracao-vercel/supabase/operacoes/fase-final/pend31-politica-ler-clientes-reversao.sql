@@ -1,4 +1,4 @@
--- Reversão de pend31-politica-ler-clientes.sql: o ramo de clientes das 14
+-- Reversão de supabase/migrations/20261204122656_pend31_politica_ler_clientes.sql: o ramo de clientes das 14
 -- políticas volta a ser "referencia_id IN (SELECT origem.id FROM
 -- fin_receb_clientes origem)" e a função é removida.
 -- EFEITO: mesmas linhas visíveis; a leitura volta ao custo anterior.

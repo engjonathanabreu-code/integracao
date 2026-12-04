@@ -1,4 +1,4 @@
--- Reversão de fotos-referencia-pelo-autor.sql: volta a referência de integracao_arquivos a ser só do INSERT.
+-- Reversão de supabase/migrations/20261204122426_fotos_referencia_pelo_autor.sql: volta a referência de integracao_arquivos a ser só do INSERT.
 -- As ligações feitas enquanto a regra valeu continuam (não há como distingui-las de um INSERT já referenciado);
 -- para desfazer as do D9 use fotos-campo-ligar-fichas-d9-reversao.sql.
 begin;

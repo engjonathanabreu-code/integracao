@@ -1,4 +1,4 @@
--- Reversão de pend32-aviso-por-registro.sql.
+-- Reversão de supabase/migrations/20261204122305_pend32_aviso_por_registro.sql.
 -- EFEITO: as 18 tabelas folha voltam ao gatilho único integracao_revisao, que
 -- avisa o módulo inteiro (registros null), e a auditoria volta a avisar o
 -- módulo auxiliar. Metas e Clientes (migration 20261130011141) não mudam.

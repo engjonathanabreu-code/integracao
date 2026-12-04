@@ -8,8 +8,8 @@ export const LIMITE_REGISTROS_AVISO=50;
 // Módulos com leitor por registro neste aparelho. Os demais relêem o grupo.
 // Clientes (SYNC-C7): o banco só manda ids na edição de ficha existente.
 export const MODULOS_POR_REGISTRO=Object.freeze(['metas','clientes']);
-// PEND-32: nos demais módulos lidos pela base o banco (supabase/operacoes/
-// fase-final/pend32-aviso-por-registro.sql) manda "tabela:chave", só para as
+// PEND-32: nos demais módulos lidos pela base o banco (supabase/migrations/
+// 20261204122305_pend32_aviso_por_registro.sql, aplicada em 04/12/2026) manda "tabela:chave", só para as
 // tabelas "folha" (nenhuma outra tabela do módulo depende da linha para existir
 // ou ficar visível). A chave é a coluna abaixo, a mesma do gatilho. Tabela pai
 // (conversa, agenda, evento, plano, etapa, projeto, processo, perfil) continua

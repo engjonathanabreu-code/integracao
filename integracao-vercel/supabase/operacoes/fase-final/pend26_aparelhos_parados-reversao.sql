@@ -1,4 +1,4 @@
--- Reversão de supabase/operacoes/fase-final/pend26_aparelhos_parados.sql (PEND-26).
+-- Reversão de supabase/migrations/20261204122349_pend26_aparelhos_parados.sql (PEND-26).
 -- Efeito: apaga a coluna `ambiente` dos relatos e a tabela de descartes, com os
 -- registros de "este aparelho não existe mais". Exporte a tabela antes se quiser guardar.
 -- O aplicativo continua funcionando: volta a relatar sem `ambiente` e esconde o botão

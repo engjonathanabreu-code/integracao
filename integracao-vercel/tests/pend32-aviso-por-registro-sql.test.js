@@ -1,4 +1,4 @@
-// PEND-32: SQL preparado (não aplicado) em supabase/operacoes/fase-final. As
+// PEND-32: aplicado em 04/12/2026 (supabase/migrations/20261204122305_...). As
 // tabelas folha avisam 'tabela:chave'; tabela pai e auditoria como descrito.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,7 +10,7 @@ const sql=p=>readFile(new URL('../supabase/'+p,import.meta.url),'utf8');
 const P='00000000-0000-0000-0000-0000000000a1',A1='00000000-0000-0000-0000-0000000000b1',A2='00000000-0000-0000-0000-0000000000b2',E='00000000-0000-0000-0000-0000000000e1';
 
 test('PEND-32: lista de tabelas do SQL é a mesma do navegador (CHAVE_AVISO)',async()=>{
- const texto=await sql('operacoes/fase-final/pend32-aviso-por-registro.sql');
+ const texto=await sql('migrations/20261204122305_pend32_aviso_por_registro.sql');
  const pares=[...texto.matchAll(/\('([a-z_]+)','([a-z]+)','([a-z_]+)'\)/g)].map(m=>[m[1],m[2],m[3]]);
  assert.deepEqual(Object.fromEntries(pares.map(([t,,c])=>[t,c])),{...CHAVE_AVISO});
  for(const [t,m] of pares)assert.ok(GRUPOS_TEMPO_REAL[m].includes(t),`${t} em ${m}`);
@@ -49,7 +49,7 @@ const revisao=async(pg,m)=>(await pg.query('select versao,registros from public.
 test('PEND-32: folha avisa tabela:chave; pai e transação mista avisam o módulo; auditoria não avisa',async()=>{
  const pg=await preparar();
  try{
-  await pg.exec(await sql('operacoes/fase-final/pend32-aviso-por-registro.sql'));
+  await pg.exec(await sql('migrations/20261204122305_pend32_aviso_por_registro.sql'));
   await pg.exec(`update public.processos_kanban_andamentos set texto='Um revisado' where id='${A1}'`);
   assert.deepEqual((await revisao(pg,'processos')).registros,['processos_kanban_andamentos:'+A1]);
   // Criação, remoção e núcleo (registro_id) na mesma transação somam os ids.
@@ -74,7 +74,7 @@ test('PEND-32: folha avisa tabela:chave; pai e transação mista avisam o módul
   await pg.exec(`insert into public.metas values(gen_random_uuid(),'M')`);
   assert.equal((await revisao(pg,'metas')).registros.length,1);
   // Aplicar de novo não duplica gatilhos.
-  await pg.exec(await sql('operacoes/fase-final/pend32-aviso-por-registro.sql'));
+  await pg.exec(await sql('migrations/20261204122305_pend32_aviso_por_registro.sql'));
   const gat=t=>pg.query(`select tgname from pg_trigger where tgrelid=$1::regclass and not tgisinternal order by 1`,['public.'+t]).then(r=>r.rows.map(x=>x.tgname));
   assert.deepEqual(await gat('processos_kanban_andamentos'),['integracao_revisao_atualizar','integracao_revisao_excluir','integracao_revisao_inserir']);
   assert.deepEqual(await gat('integracao_auditoria'),[]);

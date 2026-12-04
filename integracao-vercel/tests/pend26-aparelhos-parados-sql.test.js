@@ -7,7 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 
 const ler=p=>readFileSync(new URL('../supabase/'+p,import.meta.url),'utf8');
 const BASE=ler('migrations/20261111134421_diagnostico_sincronizacao_dispositivos.sql');
-const APLICAR=ler('operacoes/fase-final/pend26_aparelhos_parados.sql');
+const APLICAR=ler('migrations/20261204122349_pend26_aparelhos_parados.sql');
 const REVERTER=ler('operacoes/fase-final/pend26_aparelhos_parados-reversao.sql');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 

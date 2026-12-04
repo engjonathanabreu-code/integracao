@@ -3,6 +3,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 const ler=p=>readFile(new URL('../supabase/operacoes/fase-final/'+p,import.meta.url),'utf8');
+const AUTOR_SQL='../../migrations/20261204122426_fotos_referencia_pelo_autor.sql';// aplicada em 04/12/2026
 // D9 aplicada em 03/12/2026: o texto testado é o da migration registrada.
 const lerAplicada=()=>readFile(new URL('../supabase/migrations/20261203181912_fotos_campo_ligar_fichas_d9.sql',import.meta.url),'utf8');
 const AUTOR='00000000-0000-0000-0000-000000000001',OUTRO='00000000-0000-0000-0000-000000000002';
@@ -59,8 +60,8 @@ test('PEND-27: o autor liga uma vez a foto sem referência; ninguém muda refer�
  try{
   await pg.exec(`insert into integracao_arquivos values ${foto('a')},${foto('b',OUTRO)},${foto('c',AUTOR,C2)},
    ('arquivos','${AUTOR}|integracao-campo-offline-v1','{}','${AUTOR}',null,null)`);
-  await pg.exec(await ler('fotos-referencia-pelo-autor.sql'));
-  await pg.exec(await ler('fotos-referencia-pelo-autor.sql'));// idempotente
+  await pg.exec(await ler(AUTOR_SQL));
+  await pg.exec(await ler(AUTOR_SQL));// idempotente
   const ligar=(id,tabela='fin_receb_clientes',r=C1)=>pg.query(`select public.integracao_arquivo_referenciar($1,$2,$3) ok`,[id,tabela,r]).then(x=>x.rows[0].ok);
 
   await como(pg,AUTOR);

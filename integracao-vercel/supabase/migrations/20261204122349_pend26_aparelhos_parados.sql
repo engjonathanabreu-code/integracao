@@ -1,4 +1,10 @@
--- PEND-26 — aparelho parado gera aviso. PREPARADO, NÃO APLICADO (fase final, 03/12/2026).
+-- APLICADA em 04/12/2026 no Supabase de produção (versão 20261204122349), com autorização do dono.
+-- Antes: 0 | null | 0. Depois: coluna ambiente 1; tabela integracao_sincronizacao_descartes criada com as 2 políticas;
+-- service_role sem UPDATE/DELETE nela. O PostgREST foi recarregado (notify pgrst) logo depois, em comando separado.
+-- Aplicada pelo apply_migration sem o begin/commit (a migration já roda numa transação).
+-- Reversão: supabase/operacoes/fase-final/pend26_aparelhos_parados-reversao.sql.
+
+-- PEND-26 — aparelho parado gera aviso. Preparado na fase final (03/12/2026).
 --
 -- EFEITO
 --  1. public.integracao_sincronizacao_dispositivos ganha a coluna opcional `ambiente`

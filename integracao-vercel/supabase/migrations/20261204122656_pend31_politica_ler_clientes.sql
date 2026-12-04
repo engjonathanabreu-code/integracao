@@ -1,6 +1,12 @@
+-- APLICADA em 04/12/2026 no Supabase de produção (versão 20261204122656), com autorização do dono.
+-- Conferência de equivalência passou. Prova: 10 perfis (9 tipos ativos + 1 inativo) x 14 tabelas = 140 contagens,
+-- todas iguais antes e depois; 14 políticas com clientes_ids_leitura(), 0 com o ramo antigo. Custo de partida da
+-- página de moradores (Topografia, EXPLAIN sem ANALYZE): 37.146 antes, 536 depois.
+-- Aplicada pelo apply_migration sem o begin/commit (a migration já roda numa transação).
+-- Reversão: supabase/operacoes/fase-final/pend31-politica-ler-clientes-reversao.sql.
+
 -- PEND-31 — política "ler" dos complementos sem reavaliar a RLS de
 -- fin_receb_clientes a cada leitura.
--- PREPARADO, NÃO APLICADO. Aplicar fora do horário comercial.
 --
 -- PROBLEMA
 --  As 14 tabelas de complemento (integracao_arquivos, _auditoria, _calendario,

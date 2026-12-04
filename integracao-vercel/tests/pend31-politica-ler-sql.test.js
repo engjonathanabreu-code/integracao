@@ -6,6 +6,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 const sql=p=>readFile(new URL('../supabase/operacoes/fase-final/'+p,import.meta.url),'utf8');
+const POLITICA='../../migrations/20261204122656_pend31_politica_ler_clientes.sql';// aplicada em 04/12/2026
 const TABELAS=['integracao_arquivos','integracao_auditoria','integracao_calendario','integracao_chat','integracao_complementos','integracao_configuracoes','integracao_metas','integracao_moradores','integracao_municipios','integracao_nucleos','integracao_ordens_servico','integracao_planos','integracao_remessas','integracao_usuarios'];
 const ATIVO='00000000-0000-4000-8000-000000000001',INATIVO='00000000-0000-4000-8000-000000000002',C1='00000000-0000-4000-8000-0000000000c1',C2='00000000-0000-4000-8000-0000000000c2',M1='00000000-0000-4000-8000-0000000000a1';
 // Mesmo formato da política de produção (20260915131909), com menos ramos.
@@ -65,7 +66,7 @@ test('PEND-31: mesmas linhas por perfil depois da troca; reversão volta ao text
   const antes={ativo:await visiveis(pg,ATIVO),inativo:await visiveis(pg,INATIVO)},textos=await quals(pg);
   assert.deepEqual(antes.ativo.integracao_moradores,['c1','cfg','m1','meu']);
   assert.deepEqual(antes.inativo.integracao_moradores,[]);
-  await pg.exec(await sql('pend31-politica-ler-clientes.sql'));
+  await pg.exec(await sql(POLITICA));
   const depois=await quals(pg);
   assert.equal(depois.length,14);
   for(const p of depois){assert.match(p.qual,/integracao_crm_privado\.clientes_ids_leitura\(\)/);assert.doesNotMatch(p.qual,/FROM fin_receb_clientes origem/);}
@@ -86,7 +87,7 @@ test('PEND-31: não aplica se a política que dá todos os clientes ao perfil at
  try{
   await pg.exec(`alter policy integracao_financeiro_consulta on public.fin_receb_clientes using (false)`);
   const textos=await quals(pg);
-  await assert.rejects(pg.exec(await sql('pend31-politica-ler-clientes.sql')),/integracao_financeiro_consulta mudou/);
+  await assert.rejects(pg.exec(await sql(POLITICA)),/integracao_financeiro_consulta mudou/);
   await pg.exec('rollback');
   assert.deepEqual(await quals(pg),textos);
  }finally{await pg.close();}

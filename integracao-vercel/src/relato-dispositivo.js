@@ -1,7 +1,7 @@
 // PEND-26 — transporte do relato do aparelho e dos descartes ("este aparelho
 // não existe mais"). Funciona com o banco atual e passa a usar a coluna
-// `ambiente` e a tabela de descartes quando o SQL
-// supabase/operacoes/fase-final/pend26_aparelhos_parados.sql for aplicado.
+// `ambiente` e a tabela de descartes do SQL
+// supabase/migrations/20261204122349_pend26_aparelhos_parados.sql (aplicado em 04/12/2026).
 import {requisicao} from './dados-compartilhados.js';
 
 const TABELA='integracao_sincronizacao_dispositivos',DESCARTES='integracao_sincronizacao_descartes';
