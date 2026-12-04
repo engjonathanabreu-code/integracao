@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alterarFunil,funilVazio} from '../src/funil-institucional.js';
+import {alterarFunil,descreverHistorico,funilVazio} from '../src/funil-institucional.js';
 const contexto={institucionais:[],municipios:[],nucleos:[],autor:'Pessoa fictícia',data:'2026-10-14T12:00:00Z'};
 const cidade=(i,etapa='prospeccao')=>({tipo:'cidade',id:`c${i}`,nome:`Cidade ${i}`,uf:'SC',etapa});
 test('cadastro institucional independente de Clientes, relação 1:N sem teto de núcleos',()=>{
@@ -66,4 +66,25 @@ test('arquivar tira município das Nuvens/Prospecção do quadro, libera vaga e 
  assert.throws(()=>alterarFunil(f,{tipo:'arquivo',id:'c4',arquivar:true},contexto),/já está arquivado/);
  assert.throws(()=>alterarFunil(f,{tipo:'arquivo',id:'zz',arquivar:true},contexto),/não encontrado/);
  assert.equal(f.historico.filter(h=>h.acao.tipo==='arquivo').length,3);
+});
+test('arquivar card de Reserva, Preparação ou Venda preserva etapa e detalhes e permite restaurar',()=>{
+ let f=alterarFunil(funilVazio(),cidade(0),contexto);
+ f=alterarFunil(f,{tipo:'nucleo',nucleoId:'n0',cidadeId:'c0',nome:'Card A',carteira:'preparacao',descricao:'Contato'},contexto);
+ for(const [i,carteira] of [[1,'reserva'],[2,'venda']])f=alterarFunil(f,{tipo:'nucleo',nucleoId:`n${i}`,cidadeId:'c0',nome:`Card ${i}`,carteira},contexto);
+ for(const id of ['n0','n1','n2'])f=alterarFunil(f,{tipo:'arquivo',nucleoId:id,nome:id,arquivar:true},contexto);
+ const n0=f.nucleos.find(n=>n.nucleoId==='n0');
+ assert.deepEqual(n0.arquivado,{em:contexto.data,por:contexto.autor});assert.equal(n0.carteira,'preparacao');assert.equal(n0.descricao,'Contato');
+ assert.equal(f.nucleos.length,3);assert.equal(f.cidades[0].etapa,'carteiras');
+ assert.throws(()=>alterarFunil(f,{tipo:'nucleo',nucleoId:'n0',carteira:'venda'},contexto),/Restaure-o/);
+ assert.throws(()=>alterarFunil(f,{tipo:'nucleo',nucleoId:'n0',descricao:'Outra'},contexto),/Restaure-o/);
+ assert.throws(()=>alterarFunil(f,{tipo:'arquivo',nucleoId:'n0',arquivar:true},contexto),/já está arquivado/);
+ assert.throws(()=>alterarFunil(f,{tipo:'nucleo',nucleoId:'n9',cidadeId:'c0',nome:'card a',carteira:'reserva'},contexto),/card arquivado com este título/);
+ assert.throws(()=>alterarFunil(f,{tipo:'arquivo',nucleoId:'zz',arquivar:true},contexto),/Card não encontrado/);
+ f=alterarFunil(f,{tipo:'arquivo',nucleoId:'n0',nome:'Card A',arquivar:false},contexto);
+ assert.equal('arquivado' in f.nucleos.find(n=>n.nucleoId==='n0'),false);
+ assert.throws(()=>alterarFunil(f,{tipo:'arquivo',nucleoId:'n0',arquivar:false},contexto),/não está arquivado/);
+ f=alterarFunil(f,{tipo:'nucleo',nucleoId:'n0',carteira:'venda'},contexto);assert.equal(f.nucleos.find(n=>n.nucleoId==='n0').carteira,'venda');
+ assert.equal(descreverHistorico({tipo:'arquivo',nucleoId:'n0',nome:'Card A',arquivar:true}),'Card “Card A” arquivado');
+ assert.equal(descreverHistorico({tipo:'arquivo',nucleoId:'n0',nome:'Card A',arquivar:false}),'Card “Card A” restaurado');
+ assert.equal(descreverHistorico({tipo:'arquivo',id:'c0',nome:'Cidade 0',arquivar:true}),'Cidade 0 arquivado');
 });

@@ -25,3 +25,11 @@ Municípios nas Nuvens ou em Prospecção podem ser arquivados na janela Detalhe
 Servidor: a função do gatilho `proteger_funil_comercial` passa a aceitar do Comercial exatamente essas mudanças (cards novos sem vínculos externos, carteira e detalhes dos existentes, arquivar/restaurar município) e continua recusando apagar município ou card, mudar outros campos e reescrever o histórico. Aplicada em 04/12/2026 como `supabase/migrations/20261204173735_funil_cards_comercial_e_arquivo.sql`, antes da publicação da tela; reversão em `supabase/operacoes/funil-institucional-20261204/`.
 
 Verificação: regras do fluxo (`tests/funil-institucional.test.js`), servidor em PGlite com a mesma sequência gravada pela tela (`tests/funil-cards-comercial-sql.test.js`), tela por perfil (`tests/nuvem-comercial.test.js`) e jornada de navegador em 1440, 390 e 320 px (`tests/funil-notificacoes.browser.cjs`). Ensaio em produção como usuário Comercial (arquivar, criar card com detalhes, mover; apagar recusado), desfeito no fim.
+
+## Arquivamento de cards em Reserva, Preparação e Venda (04/12/2026)
+
+Comercial e Diretoria arquivam qualquer card das três etapas na janela Detalhes ("Arquivar card", com confirmação). O card arquivado sai da coluna e das contagens, mas o registro, a etapa, os detalhes e o histórico ficam (campo `arquivado` = {em, por}). A lista "Cards arquivados" mostra os cards com a etiqueta Arquivado; nos Detalhes, "Restaurar card" o devolve à mesma etapa. Enquanto arquivado, o card não muda de etapa nem de detalhes. Criar card com o mesmo título de um card arquivado do mesmo município é recusado, com aviso para restaurá-lo. Nada é apagado.
+
+Servidor: `supabase/operacoes/funil-institucional-20261204/funil-cards-arquivo.sql` (nova versão da função do gatilho `proteger_funil_comercial`) aceita do Comercial arquivar e restaurar card sem mudar outros campos na mesma gravação, e recusa mudar etapa, detalhes ou o registro de arquivamento de card arquivado. Reversão em `funil-cards-arquivo-reversao.sql`. Aplicar antes da publicação da tela.
+
+Verificação: regras (`tests/funil-institucional.test.js`), servidor em PGlite com a sequência da tela, 12 recusas e a reversão (`tests/funil-cards-arquivo-sql.test.js`) e jornada de navegador em 1440, 390 e 320 px (`tests/funil-notificacoes.browser.cjs`).

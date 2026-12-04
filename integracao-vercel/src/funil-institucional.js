@@ -33,6 +33,16 @@ export function alterarFunil(base, acao, {autor, data = new Date().toISOString()
     if (etapa === 'prospeccao' && emProspeccao(novo.cidades, acao.id) >= 4) throw new Error(LIMITE_PROSPECCAO);
     const cidade = {...anterior,id:acao.id, nome, uf, etapa};
     novo.cidades = [...novo.cidades.filter(c => c.id !== cidade.id), cidade];
+  } else if (acao.tipo === 'arquivo' && acao.nucleoId !== undefined) {
+    const card = novo.nucleos.find(n => n.nucleoId === acao.nucleoId);
+    if (!card) throw new Error('Card não encontrado no fluxo. Atualize a tela.');
+    if (acao.arquivar) {
+      if (arquivada(card)) throw new Error('Este card já está arquivado.');
+      card.arquivado = {em:data, por:autor};
+    } else {
+      if (!arquivada(card)) throw new Error('Este card não está arquivado.');
+      delete card.arquivado;
+    }
   } else if (acao.tipo === 'arquivo') {
     const cidade = novo.cidades.find(c => c.id === acao.id);
     if (!cidade) throw new Error('Município não encontrado no fluxo. Atualize a tela.');
@@ -50,6 +60,7 @@ export function alterarFunil(base, acao, {autor, data = new Date().toISOString()
     const anterior = novo.nucleos.find(n => n.nucleoId === acao.nucleoId);
     if (anterior) {
       // Alterar a etapa ou os detalhes mantém todos os identificadores e vínculos anteriores.
+      if (arquivada(anterior)) throw new Error('Card arquivado. Restaure-o antes de alterar.');
       if (acao.carteira === undefined && acao.descricao === undefined) throw new Error('Nada a alterar.');
       if (acao.carteira !== undefined) anterior.carteira = acao.carteira;
       if (acao.descricao !== undefined) {
@@ -62,7 +73,7 @@ export function alterarFunil(base, acao, {autor, data = new Date().toISOString()
       if (!cidade || arquivada(cidade) || !['prospeccao','carteiras'].includes(cidade.etapa)) throw new Error('O município do fluxo precisa passar pela Prospecção.');
       const nome = String(acao.nome || '').trim();
       if (nome.length < 2 || nome.length > 120) throw new Error('Informe o título do card (2 a 120 caracteres).');
-      if (novo.nucleos.some(n => n.cidadeId === cidade.id && chaveCidade(n.nome,'') === chaveCidade(nome,''))) throw new Error('Este núcleo já está no município.');
+      if (novo.nucleos.some(n => n.cidadeId === cidade.id && chaveCidade(n.nome,'') === chaveCidade(nome,''))) throw new Error(novo.nucleos.some(n => n.cidadeId === cidade.id && arquivada(n) && chaveCidade(n.nome,'') === chaveCidade(nome,'')) ? 'Já existe um card arquivado com este título no município. Restaure-o em Cards arquivados.' : 'Este núcleo já está no município.');
       const descricao = acao.descricao === undefined ? '' : texto(acao.descricao, 'Os detalhes');
       novo.nucleos.push({nucleoId:acao.nucleoId,cidadeId:cidade.id,nome,carteira:acao.carteira,...(descricao?{descricao}:{})});
       cidade.etapa = 'carteiras';
@@ -73,7 +84,7 @@ export function alterarFunil(base, acao, {autor, data = new Date().toISOString()
 }
 export function descreverHistorico(acao) {
   if (acao?.tipo === 'cidade') return `${acao.nome||'Município'} → ${ETAPAS_MUNICIPAIS[acao.etapa]||acao.etapa||'vínculo atualizado'}`;
-  if (acao?.tipo === 'arquivo') return `${acao.nome||'Município'} ${acao.arquivar?'arquivado':'restaurado'}`;
+  if (acao?.tipo === 'arquivo') return acao.nucleoId !== undefined ? `Card “${acao.nome||'sem título'}” ${acao.arquivar?'arquivado':'restaurado'}` : `${acao.nome||'Município'} ${acao.arquivar?'arquivado':'restaurado'}`;
   if (acao?.tipo === 'nucleo') {
     const partes = [];
     if (acao.nome) partes.push(`Card “${acao.nome}” criado`);
