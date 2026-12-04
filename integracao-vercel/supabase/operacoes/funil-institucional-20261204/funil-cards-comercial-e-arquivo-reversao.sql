@@ -1,4 +1,4 @@
--- Reversão de funil-cards-comercial-e-arquivo.sql: volta a função do gatilho à versão de
+-- Reversão de supabase/migrations/20261204173735_funil_cards_comercial_e_arquivo.sql: volta a função do gatilho à versão de
 -- 20261015234214_recuperar_sincronizacao_e_nuvem_comercial.sql (Comercial só cadastra e move municípios).
 -- Cards, detalhes e arquivamentos já gravados continuam no fluxo; só a permissão do Comercial volta.
 CREATE OR REPLACE FUNCTION public.integracao_proteger_funil_comercial() RETURNS trigger

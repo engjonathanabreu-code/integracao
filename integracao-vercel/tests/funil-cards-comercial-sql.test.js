@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {alterarFunil,funilVazio} from '../src/funil-institucional.js';
 const base=readFileSync(new URL('../supabase/migrations/20261015234214_recuperar_sincronizacao_e_nuvem_comercial.sql',import.meta.url),'utf8').split('DO $patch$')[0];
-const nova=readFileSync(new URL('../supabase/operacoes/funil-institucional-20261204/funil-cards-comercial-e-arquivo.sql',import.meta.url),'utf8');
+const nova=readFileSync(new URL('../supabase/migrations/20261204173735_funil_cards_comercial_e_arquivo.sql',import.meta.url),'utf8');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const ctx={autor:'Pessoa fictícia',data:'2026-12-04T12:00:00Z'};
 test('servidor aceita do Comercial exatamente o que a tela grava: cards, detalhes, arquivar e restaurar',async()=>{

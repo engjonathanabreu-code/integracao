@@ -1,6 +1,10 @@
 -- Fluxo institucional do CRM: o Comercial passa a criar, mover e detalhar cards em Reserva, Preparação
--- e Venda, e a arquivar/restaurar municípios das Nuvens e da Prospecção. PREPARADO, NÃO APLICADO.
--- Reversão: funil-cards-comercial-e-arquivo-reversao.sql (mesma pasta; volta a função de 20261015234214).
+-- e Venda, e a arquivar/restaurar municípios das Nuvens e da Prospecção.
+-- APLICADA em 04/12/2026 às 14h37 (Brasília), versão remota 20261204173735, depois de ensaio em produção como
+-- usuário Comercial (arquivar, criar card com detalhes e mover aceitos; apagar card recusado; tudo desfeito).
+-- Prova logo depois: função nova ativa, gatilho habilitado, anon sem execução, fluxo intacto (6 municípios).
+-- Reversão: supabase/operacoes/funil-institucional-20261204/funil-cards-comercial-e-arquivo-reversao.sql
+--  (volta a função de 20261015234214).
 --
 -- Substitui só a função do gatilho proteger_funil_comercial (registro config/funilInstitucional).
 -- Diretoria e demais perfis continuam como estão (o gatilho só age para o perfil Comercial ativo);
