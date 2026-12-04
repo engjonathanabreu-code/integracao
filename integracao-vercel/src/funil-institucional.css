@@ -49,3 +49,7 @@
 
 .rb .fi-nuvem-cabeca{display:flex;flex-direction:column;align-items:center;gap:12px;margin-bottom:18px}
 .rb .fi-nuvem-cabeca .btn{min-height:44px}
+
+.rb .fi-etapa .fi-novo-card{width:100%;min-height:44px;margin:0 0 12px;justify-content:center}
+.rb .fi-confirmar{margin:16px 0 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.rb .fi-confirmar p{margin:0;overflow-wrap:anywhere}

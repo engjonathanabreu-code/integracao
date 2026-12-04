@@ -38,3 +38,32 @@ test('referência institucional anterior não exige disponibilidade nem é apaga
  const base={versao:1,cidades:[{id:'c0',nome:'Cidade antiga',uf:'RS',institucionalId:'i-antigo',municipioId:'m-antigo',etapa:'nuvens'}],nucleos:[],historico:[]};
  const f=alterarFunil(base,{...base.cidades[0],tipo:'cidade',etapa:'prospeccao'},contexto);assert.equal(f.cidades[0].institucionalId,'i-antigo');assert.equal(f.cidades[0].municipioId,'m-antigo');assert.equal(f.cidades[0].etapa,'prospeccao');assert.equal(base.cidades[0].etapa,'nuvens');
 });
+
+test('cards nas três etapas com título, município e detalhes do vendedor',()=>{
+ let f=alterarFunil(null,cidade(0),contexto);
+ for(const [i,carteira] of ['reserva','preparacao','venda'].entries())f=alterarFunil(f,{tipo:'nucleo',nucleoId:`n${i}`,cidadeId:'c0',nome:`Card ${i}`,carteira,descricao:`  Contexto ${i}  `},contexto);
+ assert.deepEqual(f.nucleos.map(n=>[n.carteira,n.descricao]),[['reserva','Contexto 0'],['preparacao','Contexto 1'],['venda','Contexto 2']]);
+ f=alterarFunil(f,{tipo:'nucleo',nucleoId:'n0',descricao:'Novo passo'},contexto);assert.equal(f.nucleos[0].descricao,'Novo passo');assert.equal(f.nucleos[0].carteira,'reserva');
+ f=alterarFunil(f,{tipo:'nucleo',nucleoId:'n0',descricao:'   '},contexto);assert.equal('descricao' in f.nucleos[0],false);
+ const semDetalhes=alterarFunil(f,{tipo:'nucleo',nucleoId:'n9',cidadeId:'c0',nome:'Sem detalhes',carteira:'venda'},contexto).nucleos.at(-1);assert.equal('descricao' in semDetalhes,false);
+ assert.throws(()=>alterarFunil(f,{tipo:'nucleo',nucleoId:'n0',descricao:'x'.repeat(2001)},contexto),/2000/);
+ assert.throws(()=>alterarFunil(f,{tipo:'nucleo',nucleoId:'n5',cidadeId:'c0',nome:'Sem etapa'},contexto),/etapa válida/);
+ assert.throws(()=>alterarFunil(f,{tipo:'nucleo',nucleoId:'n0'},contexto),/Nada a alterar/);
+});
+test('arquivar tira município das Nuvens/Prospecção do quadro, libera vaga e preserva tudo para restaurar',()=>{
+ let f=funilVazio();for(let i=0;i<4;i++)f=alterarFunil(f,cidade(i),contexto);
+ f=alterarFunil(f,cidade(4,'nuvens'),contexto);
+ f=alterarFunil(f,{tipo:'arquivo',id:'c0',nome:'Cidade 0',arquivar:true},contexto);
+ const c0=f.cidades.find(c=>c.id==='c0');assert.deepEqual(c0.arquivado,{em:contexto.data,por:contexto.autor});assert.equal(c0.etapa,'prospeccao');assert.equal(f.cidades.length,5);
+ f=alterarFunil(f,cidade(4),contexto);
+ assert.throws(()=>alterarFunil(f,{tipo:'arquivo',id:'c0',arquivar:false},contexto),/Libere uma vaga/);
+ assert.throws(()=>alterarFunil(f,{...cidade(0,'nuvens')},contexto),/arquivado/);
+ assert.throws(()=>alterarFunil(f,{tipo:'nucleo',nucleoId:'n',cidadeId:'c0',nome:'Card',carteira:'reserva'},contexto),/Prospecção/);
+ f=alterarFunil(f,{tipo:'arquivo',id:'c4',arquivar:true},contexto);
+ f=alterarFunil(f,{tipo:'arquivo',id:'c0',arquivar:false},contexto);assert.equal('arquivado' in f.cidades.find(c=>c.id==='c0'),false);
+ f=alterarFunil(f,{tipo:'nucleo',nucleoId:'n',cidadeId:'c1',nome:'Card',carteira:'reserva'},contexto);
+ assert.throws(()=>alterarFunil(f,{tipo:'arquivo',id:'c1',arquivar:true},contexto),/Nuvens ou em Prospecção/);
+ assert.throws(()=>alterarFunil(f,{tipo:'arquivo',id:'c4',arquivar:true},contexto),/já está arquivado/);
+ assert.throws(()=>alterarFunil(f,{tipo:'arquivo',id:'zz',arquivar:true},contexto),/não encontrado/);
+ assert.equal(f.historico.filter(h=>h.acao.tipo==='arquivo').length,3);
+});
