@@ -1,16 +1,18 @@
 # Fase final — operação do banco (PEND-31, PEND-32, PEND-33)
 
-Data: 03/12/2026. Nada aqui foi aplicado no Supabase. Todas as consultas citadas
-são só leitura (`select`, `explain` sem `analyze`). Os SQL preparados ficam em
-`supabase/operacoes/fase-final/`. Cada arquivo tem cabeçalho com efeito, risco,
-reversão e consulta de prova.
+Data: 03/12/2026 (preparação). **Aplicação: 04/12/2026**, com autorização do dono,
+das 09h23 às 09h44 (horário de Brasília). O dono escolheu aplicar já pela manhã
+(exceção combinada da regra 3.1), depois que a janela da noite de 03/12 não rodou.
+Cada passo teve prova antes e depois; ver a seção 5.
 
-Ordem sugerida, toda fora do horário comercial:
+Os SQL aplicados por migration estão em `supabase/migrations/` com cabeçalho
+"APLICADA em 04/12/2026"; as reversões continuam em `supabase/operacoes/fase-final/`.
 
-1. `pend32-aviso-por-registro.sql` (só depois que o build com o PEND-32 estiver publicado);
-2. `pend31-politica-ler-clientes.sql`;
-3. `pend31-indices-moradores-hot.sql` (um comando por vez, fora de transação);
-4. os dois `alter role` da seção 3.2.
+1. `20261204122305_pend32_aviso_por_registro.sql` — aplicada;
+2. `20261204122656_pend31_politica_ler_clientes.sql` — aplicada;
+3. `pend31-indices-moradores-hot.sql` — aplicado, um comando por vez, fora de
+   transação (fica em `operacoes/fase-final/`, porque CONCURRENTLY não roda numa migration);
+4. os dois `alter role` da seção 3.2 — aplicados.
 
 Cada passo tem reversão própria e independe dos outros.
 
@@ -99,7 +101,7 @@ select versao, count(*) instalacoes,
 
 ### 1.2 Política `ler` das 14 tabelas de complemento
 
-Arquivo: `pend31-politica-ler-clientes.sql`, com reversão. Teste:
+Arquivo: `supabase/migrations/20261204122656_pend31_politica_ler_clientes.sql` (APLICADA em 04/12/2026), com reversão. Teste:
 `tests/pend31-politica-ler-sql.test.js` (PGlite: mesmas linhas por perfil antes
 e depois, recusa se a premissa mudar, e reversão ao texto original).
 
@@ -142,7 +144,7 @@ Conferido em 03/12 por leitura:
 
 ### 1.3 Índices sem uso de `integracao_moradores`
 
-Arquivo: `pend31-indices-moradores-hot.sql`, com reversão.
+Arquivo: `pend31-indices-moradores-hot.sql` (APLICADO em 04/12/2026), com reversão.
 
 Prova em `pg_stat_user_indexes`, 03/12 ~17:55 UTC (contadores desde 25/11 20:15):
 
@@ -165,7 +167,7 @@ gravações.
 
 ### 2.1 O que mudou
 
-**Banco** (preparado): `pend32-aviso-por-registro.sql`, com reversão. Teste:
+**Banco** (APLICADO em 04/12/2026): `supabase/migrations/20261204122305_pend32_aviso_por_registro.sql`, com reversão. Teste:
 `tests/pend32-aviso-por-registro-sql.test.js`.
 
 - As 18 tabelas "folha" dos módulos processos, planos, calendário, chat,
@@ -245,7 +247,7 @@ antes e depois.
 
 ---
 
-## 3. PEND-33 — recomendações de operação (nada aplicado)
+## 3. PEND-33 — recomendações de operação (3.2 aplicada em 04/12/2026)
 
 ### 3.1 Migrations e SQL fora do horário comercial
 
@@ -262,10 +264,11 @@ antes e depois.
 - Os SQL da fase final já trazem `set local lock_timeout='3s'`: desistem em vez
   de enfileirar gravações.
 
-### 3.2 `idle_in_transaction_session_timeout` 30 s e `lock_timeout` 3 s
+### 3.2 `idle_in_transaction_session_timeout` 30 s e `lock_timeout` 3 s — APLICADA em 04/12/2026
 
-Hoje, em `authenticator`: `statement_timeout=8s`, `lock_timeout=8s`, sem
-`idle_in_transaction_session_timeout`.
+Antes, em `authenticator`: `statement_timeout=8s`, `lock_timeout=8s`, sem
+`idle_in_transaction_session_timeout`. Depois (04/12/2026, 09h27): `statement_timeout=8s`,
+`lock_timeout=3s`, `idle_in_transaction_session_timeout=30s`.
 
 ```sql
 -- Fora do horário comercial. Vale para as conexões que o PostgREST abrir
@@ -402,23 +405,90 @@ Ao subir:
 258 fotos sem ficha passaram a ter a referência da ficha que as cita (128 fichas). Migration
 `supabase/migrations/20261203181912_fotos_campo_ligar_fichas_d9.sql`; reversão em
 `supabase/operacoes/fase-final/fotos-campo-ligar-fichas-d9-reversao.sql`.
-Ainda preparado, sem aplicar: `fotos-referencia-pelo-autor.sql` (o autor liga depois uma foto que nasceu
-sem ficha). Até ele ser aplicado, o aplicativo tenta a ligação e para sem erro.
+O autor ligar depois uma foto que nasceu sem ficha: APLICADO em 04/12/2026,
+`supabase/migrations/20261204122426_fotos_referencia_pelo_autor.sql`.
 
 ### 4.2 Aparelho parado gera aviso (PEND-26)
-- `pend26_aparelhos_parados.sql`: coluna `ambiente` no relato e tabela de descartes ("este aparelho não existe mais").
-  Sem ele o aplicativo funciona e reenvia o relato sem o ambiente.
+- `supabase/migrations/20261204122349_pend26_aparelhos_parados.sql` (APLICADA em 04/12/2026): coluna `ambiente`
+  no relato e tabela de descartes ("este aparelho não existe mais").
 - A rotina diária `api/aparelhos-parados.js` precisa de `CRON_SECRET` e `ERP_SERVICE_ROLE_KEY` nas variáveis do
-  projeto no Vercel. Em 03/12/2026 nenhuma das duas aparecia nas variáveis do projeto, e os registros desde 01/12
-  não mostram execução das rotinas diárias que já existiam (`financeiro-lembretes`, `calendario-resumo`).
-  Sem elas a rotina responde "aguardando configuração"; o aviso dentro do aplicativo, ao entrar, funciona sem elas.
+  projeto no Vercel. O dono as configurou em 03/12/2026. Em 04/12/2026 às 11h30 UTC a rotina rodou: 7 aparelhos
+  parados, 4 no prazo de aviso, 4 notificações (3 para os donos dos aparelhos e 1 resumo para a Diretoria).
+- As rotinas `calendario-resumo` e `financeiro-lembretes` saem sem fazer nada por desenho: o envio do calendário
+  está desligado na configuração do banco (`habilitado=false`), e os lembretes do Financeiro esperam
+  `FINANCEIRO_LEMBRETES_ATIVOS`, `FINANCEIRO_TEMPLATE_APROVADO`, `FINANCEIRO_CHATWOOT_INBOX_ID` e
+  `CHATWOOT_INTEGRACAO_API_TOKEN`.
 - Web Push não foi feito: faltam chaves VAPID, tratador `push` no service worker, tabela de inscrições e o envio
   no servidor.
 
-### 4.3 Ordem sugerida, fora do horário comercial
-1. Publicar este build.
-2. `pend32-aviso-por-registro.sql`.
-3. `pend26_aparelhos_parados.sql`.
-4. `fotos-referencia-pelo-autor.sql`.
-5. `pend31-politica-ler-clientes.sql`.
-6. `pend31-indices-moradores-hot.sql` (cada comando sozinho, fora de transação).
+### 4.3 Ordem seguida em 04/12/2026
+1. Build publicado (PR 167, 03/12/2026).
+2. PEND-32 (20261204122305).
+3. PEND-26 (20261204122349) e recarga do PostgREST.
+4. Fotos pelo autor (20261204122426).
+5. PEND-31, política (20261204122656).
+6. PEND-31, índices (cada comando sozinho, fora de transação).
+7. Ajustes do `authenticator` (seção 3.2).
+8. Correção das fichas pelo gabarito (seção 5.6).
+
+---
+
+## 5. Aplicação de 04/12/2026 — provas
+
+Horários em UTC (Brasília = UTC−3). Todas as provas foram consultas só de leitura.
+
+### 5.1 PEND-32 (12h23)
+- Antes: 71 gatilhos de revisão por módulo e 23 por registro; `integracao_auditoria` com `integracao_revisao`.
+- Depois: 52 por módulo e 77 por registro; `integracao_auditoria` sem gatilho de revisão.
+
+### 5.2 PEND-26 (12h23)
+- Antes: coluna `ambiente` 0, tabela de descartes ausente.
+- Depois: coluna 1; tabela criada com `ler_descartes` e `registrar_descartes`; `service_role` sem DELETE.
+  `notify pgrst, 'reload schema'` rodado em seguida.
+
+### 5.3 Fotos pelo autor (12h24)
+- Antes: gatilho 0, sem UPDATE de referência, função ausente.
+- Depois: gatilho 1; `authenticated` com UPDATE em `referencia_tabela` e `referencia_id`;
+  `integracao_arquivo_referenciar` executável por `authenticated` e não por `anon`.
+
+### 5.4 PEND-31, política (12h26) e índices (12h28)
+- A conferência de equivalência da migration passou (premissa de `integracao_financeiro_consulta` intacta,
+  nenhuma política RESTRICTIVE).
+- 10 perfis (um de cada tipo ativo e um inativo) × 14 tabelas: as 140 contagens deram iguais antes e depois.
+  O perfil inativo continua vendo 0 em todas.
+- 14 políticas usam `clientes_ids_leitura()`; 0 com o ramo antigo.
+- Plano da página de moradores (perfil de Topografia, sem ANALYZE): custo de partida 37.146 → 536.
+- Índices: antes 6 (nucleo_idx 0 usos, atualizado_idx 2 usos; 1.093 updates, 0 HOT); depois 4, todos válidos.
+  Acompanhar `n_tup_hot_upd` nos próximos dias.
+
+### 5.5 `authenticator` (12h27)
+Ver 3.2. Vale para as conexões novas do PostgREST.
+
+### 5.6 Correção das fichas pelo gabarito (12h44)
+Correção pelos documentos da pasta de cada processo, conferida campo a campo, seguindo as regras do
+dono de 03/12/2026. Os valores ficam só no histórico de cada ficha no aplicativo (dados pessoais não
+vêm para o repositório).
+
+- 12 fichas do núcleo ILH04, 31 campos. Antes de gravar, o script conferiu que os 31 valores atuais
+  eram os mesmos da conferência (senão, não gravava nada); depois, que os 31 tinham o valor novo.
+- Cada ficha ganhou 1 registro "Cadastro alterado" no histórico (`integracao_auditoria`), com campo,
+  valor anterior e valor novo, em nome do dono ("correção da auditoria").
+- As filas dos aparelhos foram olhadas antes: nenhum aparelho com pendência tem histórico nessas fichas.
+
+| ficha | campos |
+|---|---|
+| ILH04_0064 | regime de bens, data da união |
+| ILH04_0065 | data da união, renda |
+| ILH04_0066 | nome da mãe, renda |
+| ILH04_0067 | CEP |
+| ILH04_0068 | CEP |
+| ILH04_0070 | data da união; cônjuge: órgão do RG, renda |
+| ILH04_0072 | renda, número do endereço |
+| ILH04_0073 | área do imóvel |
+| ILH04_0078 | naturalidade, data da união |
+| ILH04_0080 | regime de bens |
+| ILH04_0081 | dados do cônjuge esvaziados (13 campos) |
+| ILH04_0083 | data da união |
+
+Ficaram para a equipe (dependem do cadastro do Financeiro ou de conferência humana): nome e CPF da
+0064 no cadastro do Financeiro; logradouro e CEP de 0065, 0066, 0070 e 0080; profissão da 0067.

@@ -1,6 +1,12 @@
+-- APLICADA em 04/12/2026 no Supabase de produção (versão 20261204122305), com autorização do dono.
+-- Antes: 71 gatilhos de revisão por módulo e 23 por registro; integracao_auditoria com o gatilho integracao_revisao.
+-- Depois: 52 por módulo e 77 por registro (inserir/atualizar/excluir nas 18 tabelas); integracao_auditoria sem gatilho de revisão.
+-- Aplicada pelo apply_migration sem o begin/commit (a migration já roda numa transação).
+-- Reversão: supabase/operacoes/fase-final/pend32-aviso-por-registro-reversao.sql.
+
 -- PEND-32 — aviso de tempo real por registro nos outros 12 módulos e fim do
 -- aviso do módulo "auxiliar" a cada linha de auditoria.
--- PREPARADO, NÃO APLICADO. Aplicar fora do horário comercial (ver
+-- Operação descrita em
 -- docs/auditoria-pendencias-20261130/fase-final-operacao.md).
 --
 -- EFEITO

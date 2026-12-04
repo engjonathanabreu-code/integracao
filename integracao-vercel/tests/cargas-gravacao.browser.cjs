@@ -3,7 +3,7 @@
 // uma segunda aba da mesma conta. Os avisos injetados são os que o banco manda
 // para a gravação de uma meta com entrada de auditoria:
 //  - banco atual: metas:[id da meta] e auxiliar:null (a auditoria avisa o módulo inteiro);
-//  - banco com fase-final/pend32-aviso-por-registro.sql: só metas:[id da meta].
+//  - banco com a migration 20261204122305_pend32_aviso_por_registro (aplicada em 04/12/2026): só metas:[id da meta].
 // E, para outro módulo, um andamento: processos:null (atual) ou
 // processos:['processos_kanban_andamentos:<id>'] (com o SQL).
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
