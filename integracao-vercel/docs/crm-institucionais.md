@@ -15,3 +15,13 @@ O leitor genérico ordenava integracao_crm_chatwoot_resumo por id. A visão tem 
 ## Verificação
 
 Testes PostgreSQL isolados cobrem permissões, criação sem clientes, conclusão e cancelamento de FollowUp, motivo obrigatório, transferência, auditoria e concorrência. Testes de navegador em 1440 e 390 px cobrem o fluxo completo. Consultas no banco real validam a ordenação do resumo e as novas operações, com rollback dos dados de teste.
+
+## Cards nas etapas e arquivamento de municípios (04/12/2026)
+
+Comercial e Diretoria criam cards em Reserva, Preparação e Venda pelo botão "Novo card em …" de cada coluna: título (2 a 120 caracteres), município do fluxo que já passou pela Prospecção, etapa e detalhes (descrição do vendedor, até 2000 caracteres, opcional). O card mostra título, município e etapa; os detalhes ficam na janela Detalhes, onde podem ser editados. Mover o card entre as etapas continua no seletor "Mover para", agora também para o Comercial.
+
+Municípios nas Nuvens ou em Prospecção podem ser arquivados na janela Detalhes, com confirmação. O arquivado sai do quadro e da contagem de quatro da Prospecção, mas o registro, a etapa e o histórico ficam (campo `arquivado` = {em, por}). A lista "Municípios arquivados" permite restaurar; na Prospecção, só se houver vaga. Nada é apagado.
+
+Servidor: a função do gatilho `proteger_funil_comercial` passa a aceitar do Comercial exatamente essas mudanças (cards novos sem vínculos externos, carteira e detalhes dos existentes, arquivar/restaurar município) e continua recusando apagar município ou card, mudar outros campos e reescrever o histórico. SQL em `supabase/operacoes/funil-institucional-20261204/` (com reversão). Antes de publicar a tela, a função precisa estar aplicada; sem ela, o Comercial recebe recusa ao criar card ou arquivar.
+
+Verificação: regras do fluxo (`tests/funil-institucional.test.js`), servidor em PGlite com a mesma sequência gravada pela tela (`tests/funil-cards-comercial-sql.test.js`), tela por perfil (`tests/nuvem-comercial.test.js`) e jornada de navegador em 1440, 390 e 320 px (`tests/funil-notificacoes.browser.cjs`). Ensaio em produção como usuário Comercial (arquivar, criar card com detalhes, mover; apagar recusado), desfeito no fim.
