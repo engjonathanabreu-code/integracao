@@ -1,3 +1,6 @@
+import vm from 'node:vm';
+import { declaracoes } from './helpers/fonte-src.mjs';
+import { montar, dadosExemplo } from './documentos-comerciais.fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { enderecoResidencialDe } from '../src/endereco-requerente.js';
@@ -93,4 +96,24 @@ test('a escrita usa apenas o complemento do morador e a confirmação exige rele
  assert.equal(alteracoesConfirmadas(estado.db,depois,relido,{},ops),true);
  assert.equal(find(relido).corequerentes[0].pessoa.enderecoResidencial.logradouro,'Rua da Outra Pessoa');
  assert.deepEqual(prepararEdicao(relido,structuredClone(relido),projetar(base,blank()),estado.db.usuarios[0]),[]);
+});
+
+test('declaração padrão e modelo próprio apresentam só o titular e usam a cidade da residência', () => {
+ const p=ficha();
+ p.requerente.enderecoResidencial={...p.endereco,logradouro:'Rua Titular',municipio:'Cidade Residencial',uf:'PR'};
+ p.corequerentes[0].pessoa.enderecoResidencial={...p.endereco,logradouro:'Rua Outra Pessoa',municipio:'Cidade Outra',uf:'RS'};
+ const dados={...dadosExemplo,nome:p.requerente.nome,cpf:p.requerente.cpf,municipio:'Município do Projeto/SC',endereco:'Rua Titular',
+  municipioResidencia:'Cidade Residencial/PR',qualificacaoCompleta:qualificar(p).texto};
+ const ctx=vm.createContext({gerarQualificacao:qualificar});
+ vm.runInContext(declaracoes('AbaComercialCliente.jsx','dadosDeclaracaoResidencia')+';this.restringir=dadosDeclaracaoResidencia;',ctx);
+ const doc=ctx.restringir(dados,p);
+ for(const db of [{},{modelosDoc:{dec_endereco:'{{p:{{qualificacao}} declara residência na {{endereco}}, {{municipio}}.}}\n{{assinatura_todos}}'}}]){
+  const html=montar('dec_endereco',doc,db,{});
+  assert.match(html,/Titular Teste/);
+  assert.match(html,/Rua Titular/);
+  assert.match(html,/Cidade Residencial\/PR/);
+  assert.doesNotMatch(html,/Ana Exemplo|Conjuge Teste|Rua Outra Pessoa|Cidade Outra|Município do Projeto|\{\{/);
+ }
+ assert.match(dados.qualificacaoCompleta,/Ana Exemplo/,'qualificação coletiva continua disponível para os demais documentos');
+ assert.equal(dados.municipio,'Município do Projeto/SC');
 });

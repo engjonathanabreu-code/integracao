@@ -123,6 +123,16 @@ function dadosDocumento(db, p, usuario) {
   };
 }
 
+// A declaração de residência é assinada pelo titular, não pelo conjunto
+// de partes do contrato. O marcador antigo dos modelos próprios deve usar a
+// cidade da residência, mas só neste documento.
+function dadosDeclaracaoResidencia(d, p) {
+  const titular = { ...p, conjuge: {}, corequerentes: [] };
+  return { ...d, qualificacaoCompleta: gerarQualificacao(titular, "completa").texto,
+    municipio: d.municipioResidencia ?? d.municipio, conjuge: "", cpfConjuge: "", conjugeBeneficiario: false,
+    requerentes: d.nome, assinantes: [[d.nome, d.cpf]] };
+}
+
 function dadosDeclaranteComercial(d, op) {
   const x=op.pessoa, pj=ehPJ(x), cpf=pj?fmtCNPJ(x.cnpj):fmtCPF(x.cpf);
   const tipoDocumento=pj?"CNPJ":"CPF";
@@ -311,7 +321,8 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
     const texto = lista.length ? lista.map(qualificacaoAdvogado).join("; ") : "";
     const falta=faltandoPara(doc,dados,p,declarante);
     if(falta.length){setToast(`Falta preencher: ${falta.join(", ")}.`);return;}
-    const html = montarDocumentoComercial(doc.id, declarante?dadosDeclaranteComercial(dados,declarante):dados, db, { procuradores: texto });
+    const dadosGerados = doc.id === "dec_endereco" ? dadosDeclaracaoResidencia(dados,p) : declarante ? dadosDeclaranteComercial(dados,declarante) : dados;
+    const html = montarDocumentoComercial(doc.id, dadosGerados, db, { procuradores: texto });
     setPrevia({ doc, html, processoId:p.id, declarante:declarante?.pessoa?.nome, procuradores: lista.map((a) => a.nome) });
   };
   const abrirDoc = (doc, declarante) => {

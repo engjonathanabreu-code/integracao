@@ -1,5 +1,7 @@
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const JSZip=require('jszip');
 
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.TEST_CHROMIUM?{executablePath:process.env.TEST_CHROMIUM}:{})});
@@ -12,9 +14,10 @@ const assert=require('node:assert/strict');
   await page.getByLabel('E-mail',{exact:true}).waitFor();
   await page.evaluate(()=>{
    const b=window.baseFixture,c=b.fin_receb_clientes[0];c.cpf_cnpj='52998224725';
+   const qual={rg:'123456',profissao:'Analista',mae:'Mãe Fictícia'};
    const row={colecao:'processos',registro_id:c.id,referencia_id:c.id,referencia_tabela:'fin_receb_clientes',dados:{
-    nucleoId:b.processos_kanban[0].id, etapa:0, requerente:{estadoCivil:'União estável'},
-    conjuge:{nome:'Cônjuge Exemplo'}, corequerentes:[{id:'cr-ana',tipo:'normal',pessoa:{nome:'Outra Exemplo'},conjuge:{}}],
+    nucleoId:b.processos_kanban[0].id, etapa:0, requerente:{...qual,estadoCivil:'União estável'},
+    conjuge:{...qual,nome:'Cônjuge Exemplo',cpf:'11144477735'}, corequerentes:[{id:'cr-ana',tipo:'normal',pessoa:{...qual,nome:'Outra Exemplo',cpf:'39053344705',estadoCivil:'Solteiro(a)'},conjuge:{}}],
     endereco:{logradouro:'Rua Comum',municipio:'Cidade Comum'},enderecoImovel:{logradouro:'Rua do Imóvel'}
    }};
    b.integracao_moradores=b.integracao_moradores.filter(x=>x.registro_id!==c.id);b.integracao_moradores.push(row);
@@ -34,13 +37,15 @@ const assert=require('node:assert/strict');
   const titular=endereco('Morador Teste'),conjuge=endereco('Cônjuge Exemplo');
   assert.equal(await ligar(titular).isChecked(),false);
   assert.equal(await titular.getByLabel('Logradouro',{exact:true}).count(),0);
-  await ligar(titular).check();
-  await titular.getByLabel('Logradouro',{exact:true}).fill('Rua Titular');
-  await ligar(conjuge).check();
-  await conjuge.getByLabel('Logradouro',{exact:true}).fill('Rua Cônjuge');
+  const preencher=async(g,rua,cidade,uf)=>{
+   await ligar(g).check();
+   for(const [nome,valor] of [['Logradouro',rua],['Número','21'],['Bairro','Bairro Teste'],['Município',cidade],['UF',uf],['CEP','89140000']])
+    await g.getByLabel(nome,{exact:true}).fill(valor);
+  };
+  await preencher(titular,'Rua Titular','Cidade Titular','PR');
+  await preencher(conjuge,'Rua Cônjuge','Cidade Conjuge','SC');
   await page.getByRole('button',{name:'Outra Exemplo',exact:true}).click();
-  const outra=endereco('Outra Exemplo');await ligar(outra).check();
-  await outra.getByLabel('Logradouro',{exact:true}).fill('Rua Outra');
+  const outra=endereco('Outra Exemplo');await preencher(outra,'Rua Outra','Cidade Outra','RS');
   const salvar=page.getByRole('button',{name:'Salvar alterações',exact:true});
   await salvar.press('Enter');
   const dados=()=>{const b=window.baseFixture;return b.integracao_moradores.find(x=>x.registro_id===b.fin_receb_clientes[0].id)?.dados;};
@@ -51,6 +56,22 @@ const assert=require('node:assert/strict');
   assert.equal(d.conjuge.enderecoResidencial.logradouro,'Rua Cônjuge');
   assert.equal(d.endereco.logradouro,'Rua Comum');
   assert.equal(d.enderecoImovel.logradouro,'Rua do Imóvel');
+  await page.getByRole('tab',{name:/Comercial/}).click();
+  const nomeDoc='Declaração de residência';
+  await page.locator('.card').filter({has:page.locator('strong',{hasText:nomeDoc})}).last().getByRole('button',{name:'Ver e baixar'}).click();
+  const modal=page.getByRole('dialog',{name:nomeDoc,exact:true});
+  await modal.getByTitle(`Prévia de ${nomeDoc}`).waitFor();
+  const download=page.waitForEvent('download');
+  await modal.getByRole('button',{name:'Baixar Word',exact:true}).click();
+  const arquivo=await download;
+  const zip=await JSZip.loadAsync(await fs.readFile(await arquivo.path()));
+  const texto=(await zip.file('word/document.xml').async('string')).replace(/<[^>]+>/g,'');
+  assert.match(texto,/Morador Teste/);
+  assert.match(texto,/Rua Titular/);
+  assert.match(texto,/Cidade Titular\/PR/);
+  assert.doesNotMatch(texto,/Outra Exemplo|Cônjuge Exemplo|Rua Outra|Rua Cônjuge/);
+  await modal.getByRole('button',{name:'Fechar',exact:true}).last().click();
+  await page.getByRole('tab',{name:/Cadastro/}).click();
   await ligar(conjuge).uncheck();await salvar.press('Enter');
   await page.waitForFunction(()=>window.baseFixture.integracao_moradores.find(x=>x.registro_id===window.baseFixture.fin_receb_clientes[0].id)?.dados?.conjuge?.enderecoResidencial===null);
   d=await page.evaluate(dados);
