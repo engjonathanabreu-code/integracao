@@ -18,7 +18,7 @@ const JSZip=require('jszip');
    const row={colecao:'processos',registro_id:c.id,referencia_id:c.id,referencia_tabela:'fin_receb_clientes',dados:{
     nucleoId:b.processos_kanban[0].id, etapa:0, requerente:{...qual,estadoCivil:'União estável'},
     conjuge:{...qual,nome:'Cônjuge Exemplo',cpf:'11144477735'}, corequerentes:[{id:'cr-ana',tipo:'normal',pessoa:{...qual,nome:'Outra Exemplo',cpf:'39053344705',estadoCivil:'Solteiro(a)'},conjuge:{}}],
-    endereco:{logradouro:'Rua Comum',municipio:'Cidade Comum'},enderecoImovel:{logradouro:'Rua do Imóvel'}
+    social:{rendaFamiliar:'2400'},endereco:{logradouro:'Rua Comum',municipio:'Cidade Comum',uf:'SC'},enderecoImovel:{logradouro:'Rua do Imóvel'}
    }};
    b.integracao_moradores=b.integracao_moradores.filter(x=>x.registro_id!==c.id);b.integracao_moradores.push(row);
   });
@@ -57,20 +57,30 @@ const JSZip=require('jszip');
   assert.equal(d.endereco.logradouro,'Rua Comum');
   assert.equal(d.enderecoImovel.logradouro,'Rua do Imóvel');
   await page.getByRole('tab',{name:/Comercial/}).click();
-  const nomeDoc='Declaração de residência';
-  await page.locator('.card').filter({has:page.locator('strong',{hasText:nomeDoc})}).last().getByRole('button',{name:'Ver e baixar'}).click();
-  const modal=page.getByRole('dialog',{name:nomeDoc,exact:true});
-  await modal.getByTitle(`Prévia de ${nomeDoc}`).waitFor();
-  const download=page.waitForEvent('download');
-  await modal.getByRole('button',{name:'Baixar Word',exact:true}).click();
-  const arquivo=await download;
-  const zip=await JSZip.loadAsync(await fs.readFile(await arquivo.path()));
-  const texto=(await zip.file('word/document.xml').async('string')).replace(/<[^>]+>/g,'');
-  assert.match(texto,/Morador Teste/);
-  assert.match(texto,/Rua Titular/);
-  assert.match(texto,/Cidade Titular\/PR/);
-  assert.doesNotMatch(texto,/Outra Exemplo|Cônjuge Exemplo|Rua Outra|Rua Cônjuge/);
-  await modal.getByRole('button',{name:'Fechar',exact:true}).last().click();
+  for (const nomeDoc of ['Declaração de residência','Declaração de renda']) {
+   for (const [id,nome,rua,cidade,outro] of [
+    ['requerente','Morador Teste','Rua Titular','Cidade Titular/PR','Outra Exemplo'],
+    ['corequerentes:cr-ana','Outra Exemplo','Rua Outra','Cidade Outra/RS','Morador Teste'],
+   ]) {
+    const seletor=page.getByRole('combobox',{name:`Declarante para ${nomeDoc}`});
+    await seletor.selectOption(id);
+    const card=page.locator('.card').filter({has:seletor}).last();
+    const conteudo=await card.innerText();assert.doesNotMatch(conteudo,/Falta preencher/,`${nomeDoc} - ${id}: ${conteudo}`);
+    await card.getByRole('button',{name:'Ver e baixar'}).click();
+    const modal=page.getByRole('dialog',{name:nomeDoc,exact:true});
+    await modal.getByTitle(`Prévia de ${nomeDoc}`).waitFor();
+    const download=page.waitForEvent('download');
+    await modal.getByRole('button',{name:'Baixar Word',exact:true}).click();
+    const arquivo=await download;
+    const zip=await JSZip.loadAsync(await fs.readFile(await arquivo.path()));
+    const texto=(await zip.file('word/document.xml').async('string')).replace(/<[^>]+>/g,'');
+    for (const trecho of [nome,rua,cidade]) assert.ok(texto.includes(trecho),trecho);
+    assert.ok(!texto.includes(outro),outro);
+    assert.doesNotMatch(texto,/Rua Cônjuge|Cônjuge Exemplo/);
+    if (nomeDoc.endsWith('renda')) assert.match(texto,/2\.400,00/);
+    await modal.getByRole('button',{name:'Fechar',exact:true}).last().click();
+   }
+  }
   await page.getByRole('tab',{name:/Cadastro/}).click();
   await ligar(conjuge).uncheck();await salvar.press('Enter');
   await page.waitForFunction(()=>window.baseFixture.integracao_moradores.find(x=>x.registro_id===window.baseFixture.fin_receb_clientes[0].id)?.dados?.conjuge?.enderecoResidencial===null);

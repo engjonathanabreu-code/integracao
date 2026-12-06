@@ -2,7 +2,7 @@ import {pessoasDocumentais} from './documentos-pessoas.js';
 import {menorDeIdade,cpfDispensado} from './pessoa-menor.js';
 import {cpfValido,cnpjValido,ehPJ} from './requisitos-moradores.js';
 
-export const documentoPorDeclarante = tipo => ['dec_renda','termo_veracidade'].includes(tipo);
+export const documentoPorDeclarante = tipo => ['dec_renda','dec_endereco','termo_veracidade'].includes(tipo);
 
 export function declarantesComerciais(ficha,referencia) {
   return pessoasDocumentais(ficha).filter(({papel,pessoa})=>papel!=='ocupante'&&typeof pessoa.nome==='string'&&pessoa.nome.trim()).map(item=>{

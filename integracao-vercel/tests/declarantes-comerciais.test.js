@@ -15,7 +15,7 @@ const dia='2026-11-23';
 test('renda e veracidade permitem escolher o cônjuge e demais requerentes, sem mudar o contrato',()=>{
  const p=ficha();
  const esperado=['requerente','conjuge','corequerentes:outro','corequerentes:menor'];
- for(const tipo of ['dec_renda','termo_veracidade']) assert.deepEqual(opcoesDeclaracao(p,tipo,dia).map(x=>x.id),esperado);
+ for(const tipo of ['dec_renda','dec_endereco','termo_veracidade']) assert.deepEqual(opcoesDeclaracao(p,tipo,dia).map(x=>x.id),esperado);
  assert.deepEqual(opcoesDeclaracao(p,'contrato',dia),[]);
  assert.equal(documentoPorDeclarante('procuracao'),false);
  assert.equal(declarantesComerciais(p,dia)[1].pessoa,p.conjuge);

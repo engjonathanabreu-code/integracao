@@ -1,3 +1,7 @@
+import { opcoesDeclaracao } from '../src/declarantes-comerciais.js';
+import { ehPJ, preenchido } from '../src/requisitos-moradores.js';
+import { flexionarGenero } from '../src/genero.js';
+import { enderecoResidencialDe as enderecoDaPessoa } from '../src/endereco-requerente.js';
 import vm from 'node:vm';
 import { declaracoes } from './helpers/fonte-src.mjs';
 import { montar, dadosExemplo } from './documentos-comerciais.fixture.js';
@@ -98,21 +102,33 @@ test('a escrita usa apenas o complemento do morador e a confirmação exige rele
  assert.deepEqual(prepararEdicao(relido,structuredClone(relido),projetar(base,blank()),estado.db.usuarios[0]),[]);
 });
 
-test('declaração padrão e modelo próprio apresentam só o titular e usam a cidade da residência', () => {
+test('cada declaração usa só a pessoa escolhida, seu endereço e sua assinatura', () => {
  const p=ficha();
+ Object.assign(p.endereco,{municipio:'Cidade Comum',uf:'SC'});
  p.requerente.enderecoResidencial={...p.endereco,logradouro:'Rua Titular',municipio:'Cidade Residencial',uf:'PR'};
  p.corequerentes[0].pessoa.enderecoResidencial={...p.endereco,logradouro:'Rua Outra Pessoa',municipio:'Cidade Outra',uf:'RS'};
  const dados={...dadosExemplo,nome:p.requerente.nome,cpf:p.requerente.cpf,municipio:'Município do Projeto/SC',endereco:'Rua Titular',
-  municipioResidencia:'Cidade Residencial/PR',qualificacaoCompleta:qualificar(p).texto};
- const ctx=vm.createContext({gerarQualificacao:qualificar});
- vm.runInContext(declaracoes('AbaComercialCliente.jsx','dadosDeclaracaoResidencia')+';this.restringir=dadosDeclaracaoResidencia;',ctx);
- const doc=ctx.restringir(dados,p);
- for(const db of [{},{modelosDoc:{dec_endereco:'{{p:{{qualificacao}} declara residência na {{endereco}}, {{municipio}}.}}\n{{assinatura_todos}}'}}]){
-  const html=montar('dec_endereco',doc,db,{});
-  assert.match(html,/Titular Teste/);
-  assert.match(html,/Rua Titular/);
-  assert.match(html,/Cidade Residencial\/PR/);
-  assert.doesNotMatch(html,/Ana Exemplo|Conjuge Teste|Rua Outra Pessoa|Cidade Outra|Município do Projeto|\{\{/);
+  municipioResidencia:'Cidade Residencial/PR',cep:'89140000',qualificacaoCompleta:qualificar(p).texto,renda:'R$ 2.400,00'};
+ const ctx=vm.createContext({ehPJ,preenchido,flexionarGenero,enderecoResidencialDe:enderecoDaPessoa,fmtCPF:x=>x,fmtCNPJ:x=>x});
+ vm.runInContext(declaracoes('AbaComercialCliente.jsx','enderecoLinha','dadosDeclaranteComercial')+';this.individualizar=dadosDeclaranteComercial;',ctx);
+ for(const tipo of ['dec_endereco','dec_renda']){
+  const opcoes=opcoesDeclaracao(p,tipo);
+  assert.ok(opcoes.some(x=>x.id==='corequerentes:a'));
+  for(const [id,nome,rua,cidade,outro] of [
+   ['requerente','Titular Teste','Rua Titular','Cidade Residencial/PR','Ana Exemplo'],
+   ['corequerentes:a','Ana Exemplo','Rua Outra Pessoa','Cidade Outra/RS','Titular Teste'],
+   ['conjuge','Conjuge Teste','Rua Comum','Cidade Comum/SC','Titular Teste'],
+  ]){
+   const d=ctx.individualizar(dados,opcoes.find(x=>x.id===id),p,tipo);
+   assert.equal(d.firmaDeclarante.nome,nome);
+   assert.equal(d.renda,dados.renda);
+   for(const db of [{},{modelosDoc:{[tipo]:'{{p:{{qualificacao}} declara residência na {{endereco}}, {{municipio}}.}}\n{{assinatura_todos}}'}}]){
+    const html=montar(tipo,d,db,{});
+    for(const t of [nome,rua,cidade])assert.ok(html.includes(t),t);
+    assert.ok(!html.includes(outro));
+    assert.doesNotMatch(html,/Município do Projeto|\{\{/);
+   }
+  }
  }
  assert.match(dados.qualificacaoCompleta,/Ana Exemplo/,'qualificação coletiva continua disponível para os demais documentos');
  assert.equal(dados.municipio,'Município do Projeto/SC');

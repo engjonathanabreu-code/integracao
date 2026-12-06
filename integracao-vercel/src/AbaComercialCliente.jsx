@@ -123,17 +123,7 @@ function dadosDocumento(db, p, usuario) {
   };
 }
 
-// A declaração de residência é assinada pelo titular, não pelo conjunto
-// de partes do contrato. O marcador antigo dos modelos próprios deve usar a
-// cidade da residência, mas só neste documento.
-function dadosDeclaracaoResidencia(d, p) {
-  const titular = { ...p, conjuge: {}, corequerentes: [] };
-  return { ...d, qualificacaoCompleta: gerarQualificacao(titular, "completa").texto,
-    municipio: d.municipioResidencia ?? d.municipio, conjuge: "", cpfConjuge: "", conjugeBeneficiario: false,
-    requerentes: d.nome, assinantes: [[d.nome, d.cpf]] };
-}
-
-function dadosDeclaranteComercial(d, op) {
+function dadosDeclaranteComercial(d, op, p, tipo) {
   const x=op.pessoa, pj=ehPJ(x), cpf=pj?fmtCNPJ(x.cnpj):fmtCPF(x.cpf);
   const tipoDocumento=pj?"CNPJ":"CPF";
   const rep=op.representante;
@@ -141,7 +131,19 @@ function dadosDeclaranteComercial(d, op) {
   const identificacao=cpf?`${tipoDocumento} nº ${cpf}`:"sem CPF informado";
   const qual=[x.nome,pj?"pessoa jurídica":x.nacionalidade,op.estadoCivil,x.profissao,identificacao,x.rg?`RG nº ${x.rg}`:"",
     rep?.nome?`neste ato representado(a) por ${rep.nome}${firma.cpf?`, CPF nº ${firma.cpf}`:""}`:""].filter(Boolean).join(", ");
-  return {...d,nome:x.nome,cpf,tipoDocumento,rg:x.rg||"",nacionalidade:x.nacionalidade||"",sexo:x.sexo||"",estadoCivil:flexionarGenero(op.estadoCivil,x.sexo),
+  // Em ambas as declarações, nome, endereço e assinatura vêm da mesma pessoa.
+  // A renda familiar e os dados da unidade não são alterados ao trocar o declarante.
+  const declaraEndereco = tipo === "dec_endereco" || tipo === "dec_renda";
+  const residencia = declaraEndereco ? enderecoResidencialDe(p, x) : null;
+  const municipioResidencia = residencia
+    ? [residencia.municipio, residencia.uf].filter(preenchido).join("/") || d.municipio
+    : "";
+  const dadosResidencia = residencia ? {
+    endereco: enderecoLinha(residencia), cep: residencia.cep || "",
+    municipioResidencia, municipio: municipioResidencia,
+    ...(preenchido(residencia.logradouro) ? { residenciaDeclarante: [enderecoLinha(residencia), municipioResidencia, residencia.cep ? `CEP ${residencia.cep}` : ""].filter(Boolean).join(", ") } : {}),
+  } : {};
+  return {...d,...dadosResidencia,nome:x.nome,cpf,tipoDocumento,rg:x.rg||"",nacionalidade:x.nacionalidade||"",sexo:x.sexo||"",estadoCivil:flexionarGenero(op.estadoCivil,x.sexo),
     profissao:x.profissao||"",telefone:x.telefone||"",qualificacaoCompleta:qual,conjuge:"",cpfConjuge:"",conjugeBeneficiario:false,
     requerentes:x.nome,assinantes:[[firma.nome,firma.cpf]],firmaDeclarante:firma};
 }
@@ -155,9 +157,12 @@ function faltandoPara(doc, d, p, declarante) {
     if (doc.precisa.includes("nome") && !preenchido(p.requerente.nome)) falta.push("nome do requerente");
     if (doc.precisa.includes("cpf") && !(!ehPJ(p.requerente) && cpfDispensado(p.requerente)) && !preenchido(ehPJ(p.requerente) ? p.requerente.cnpj : p.requerente.cpf)) falta.push(ehPJ(p.requerente) ? "CNPJ" : "CPF");
   }
-  if (doc.precisa.includes("endereco") && !preenchido(enderecoResidencialDe(p,p.requerente).logradouro)) falta.push("endereço");
-  if (doc.id === "dec_endereco" && temEnderecoIndividual(p.requerente)) {
-    const residencia = enderecoResidencialDe(p,p.requerente);
+  const individual = doc.id === "dec_endereco" || doc.id === "dec_renda";
+  const pessoaEndereco = individual ? declarante?.pessoa : p.requerente;
+  const residencia = enderecoResidencialDe(p, pessoaEndereco);
+  if ((!individual || declarante) && doc.precisa.includes("endereco") && !preenchido(residencia.logradouro)) falta.push("endereço");
+  if (individual && declarante && temEnderecoIndividual(pessoaEndereco)) {
+    if (doc.id === "dec_renda" && !preenchido(residencia.logradouro)) falta.push("endereço do declarante");
     if (!preenchido(residencia.municipio) || !preenchido(residencia.uf)) falta.push("município e UF da residência");
   }
   if (doc.precisa.includes("nucleo") && !p.nucleoId) falta.push("núcleo");
@@ -321,7 +326,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
     const texto = lista.length ? lista.map(qualificacaoAdvogado).join("; ") : "";
     const falta=faltandoPara(doc,dados,p,declarante);
     if(falta.length){setToast(`Falta preencher: ${falta.join(", ")}.`);return;}
-    const dadosGerados = doc.id === "dec_endereco" ? dadosDeclaracaoResidencia(dados,p) : declarante ? dadosDeclaranteComercial(dados,declarante) : dados;
+    const dadosGerados = declarante ? dadosDeclaranteComercial(dados,declarante,p,doc.id) : dados;
     const html = montarDocumentoComercial(doc.id, dadosGerados, db, { procuradores: texto });
     setPrevia({ doc, html, processoId:p.id, declarante:declarante?.pessoa?.nome, procuradores: lista.map((a) => a.nome) });
   };

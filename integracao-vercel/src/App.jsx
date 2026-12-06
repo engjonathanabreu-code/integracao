@@ -4919,7 +4919,7 @@ const MODELOS_DOC = {
   dec_renda: {
     nome: "Declaração de renda",
     corpo: `{{titulo:DECLARAÇÃO DE RENDA FAMILIAR}}
-{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que a renda mensal do seu grupo familiar é de aproximadamente <strong>{{renda}}</strong>.}}
+{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que a renda mensal do seu grupo familiar é de aproximadamente <strong>{{renda}}</strong>.{{trecho_residencia_declarante}}}}
 {{p:A declaração é apresentada para fins de enquadramento na modalidade {{modalidade}} da regularização fundiária, nos termos da Lei 13.465/2017, ciente de que a falsidade da informação implica as sanções previstas em lei.}}
 {{assinatura}}`,
   },
@@ -5004,6 +5004,7 @@ function valoresDocumento(d, extras = {}) {
     assinatura_todos: blocoAssinaturaTodos(d),
     trecho_conjuge: d.conjuge ? escaparHtml(`, sendo ${d.conjuge}, CPF ${d.cpfConjuge || "____________"}, seu cônjuge ou companheiro(a)`) : "",
     municipioResidencia: escaparHtml(municipioResidencia || "____________"),
+    trecho_residencia_declarante: d.residenciaDeclarante ? escaparHtml(` Endereço do declarante: ${d.residenciaDeclarante}.`) : "",
     trecho_cep: d.cep ? escaparHtml(`, CEP ${d.cep}`) : "",
     observacoes_pagamento: d.condicoes?.observacoes ? escaparHtml(` ${d.condicoes.observacoes}`) : "",
     procuradores: escaparHtml(extras.procuradores || "____________"),
