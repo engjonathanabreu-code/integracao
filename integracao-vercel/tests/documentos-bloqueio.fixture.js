@@ -1,3 +1,4 @@
+import * as residencias from '../src/endereco-requerente.js';
 // Dados sintéticos. Carrega do App.jsx as funções reais da tela (lista de documentos,
 // conferência do que falta e qualificação) para os testes de bloqueio.
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import {declaracoes} from './helpers/fonte-src.mjs';
 const fonte=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const ctx={flexionarGenero,preenchido,ehPJ,temConjuge,normalizar,cpfValido,cnpjValido,so,COM_CONJUGE,cpfDispensado,documentoPorDeclarante,ENTRADA_PARCELADA,validarCondicoesVenda,...bloqueio,
  fmtCPF:x=>x,fmtCNPJ:x=>x,fmtCEP:x=>x,codigosUnidades:()=>['TESTE_0001']};
+Object.assign(ctx,residencias);
 vm.createContext(ctx);
 const fatia=(ini,fim)=>fonte.slice(fonte.indexOf(ini),fonte.indexOf(fim,fonte.indexOf(ini)));
 vm.runInContext(declaracoes('AbaComercialCliente.jsx','DOCS_COMERCIAIS','faltandoPara')+'\n'+declaracoes('App.jsx','gerarQualificacao')

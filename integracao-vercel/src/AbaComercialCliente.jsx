@@ -1,3 +1,4 @@
+import { enderecoResidencialDe, temEnderecoIndividual } from './endereco-requerente.js';
 import { acaoPermitida } from './permissoes-contrato.js';
 import { empresaDoMunicipio } from './empresa-municipio.js';
 import { opcoesDeclaracao, documentoPorDeclarante } from './declarantes-comerciais.js';
@@ -87,6 +88,7 @@ function dadosDocumento(db, p, usuario) {
   const c = condicoesDoCliente(db, p);
   const un = unidadesDe(p);
   const hoje = new Date();
+  const residencia = enderecoResidencialDe(p, p.requerente);
   return {
     elaboracao: empresaDoMunicipio(db, p.municipioId),
     remessa: remessaDe(db,p.remessaId)?.titulo || (remessaDe(db,p.remessaId) ? `Remessa ${remessaDe(db,p.remessaId).numero}` : "____________"),
@@ -98,7 +100,8 @@ function dadosDocumento(db, p, usuario) {
     profissao: p.requerente.profissao || "____________", telefone: p.requerente.telefone || "____________",
     conjugeBeneficiario: p.conjuge?.beneficiario !== "nao",
     conjuge: temConjuge(p) ? p.conjuge?.nome || "" : "", cpfConjuge: temConjuge(p) ? fmtCPF(p.conjuge?.cpf || "") || "" : "", // mesma conferência da qualificação: cônjuge de cadastro antigo não entra
-    endereco: enderecoLinha(p.endereco),
+    endereco: enderecoLinha(residencia),
+    municipioResidencia: temEnderecoIndividual(p.requerente) ? [residencia.municipio, residencia.uf].filter(Boolean).join("/") : undefined,
     enderecoImovel: temValor(p.enderecoImovel) ? enderecoLinha(p.enderecoImovel) : enderecoLinha(p.endereco),
     historicoPosse: p.imovel?.historicoPosse || "____________",
     qualificacaoCompleta: gerarQualificacao(p, "completa", true).texto,
@@ -108,7 +111,7 @@ function dadosDocumento(db, p, usuario) {
     motivo_distrato: p.distrato?.motivo || "____________", devolucao: textoDevolucao(p.distrato), comarca_distrato: p.distrato?.comarca || m?.comarca?.trim() || (m ? m.nome : "____________"), comarca: m?.comarca?.trim() || "",
     qualificacaoCompromisso: p.qualificacaoRequerente?.quali_compromisso || "",
     compromissos: textoCompromissos(p.compromisso, n?.prazosCompromisso), observacao_compromisso: p.compromisso?.observacao || "",
-    municipio: m ? `${m.nome}/${m.uf}` : "____________", cep: p.endereco?.cep || "",
+    municipio: m ? `${m.nome}/${m.uf}` : "____________", cep: residencia.cep || "",
     nucleo: n ? nomeNucleo(n) : "____________", codigo: p.codigo, unidades: codigosUnidades(p).join(", "),
     area: un[0]?.area || p.imovel?.area || "____________", listaUnidades: un.map((u, i) => ({ codigo: codigosUnidades(p)[i], area: u.area || "" })), tipoPosse: p.imovel?.tipoPosse || "posse",
     tempoPosse: p.imovel?.tempoPosse || p.extras?.tempo_posse || tempoDesde(p.imovel?.aquisicao) || "____________",
@@ -142,7 +145,11 @@ function faltandoPara(doc, d, p, declarante) {
     if (doc.precisa.includes("nome") && !preenchido(p.requerente.nome)) falta.push("nome do requerente");
     if (doc.precisa.includes("cpf") && !(!ehPJ(p.requerente) && cpfDispensado(p.requerente)) && !preenchido(ehPJ(p.requerente) ? p.requerente.cnpj : p.requerente.cpf)) falta.push(ehPJ(p.requerente) ? "CNPJ" : "CPF");
   }
-  if (doc.precisa.includes("endereco") && !preenchido(p.endereco?.logradouro)) falta.push("endereço");
+  if (doc.precisa.includes("endereco") && !preenchido(enderecoResidencialDe(p,p.requerente).logradouro)) falta.push("endereço");
+  if (doc.id === "dec_endereco" && temEnderecoIndividual(p.requerente)) {
+    const residencia = enderecoResidencialDe(p,p.requerente);
+    if (!preenchido(residencia.municipio) || !preenchido(residencia.uf)) falta.push("município e UF da residência");
+  }
   if (doc.precisa.includes("nucleo") && !p.nucleoId) falta.push("núcleo");
   if (doc.precisa.includes("condicoes") && (!d.condicoes || (d.condicoes.modalidade === ENTRADA_PARCELADA && validarCondicoesVenda(d.condicoes)))) falta.push("forma de pagamento");
   if (doc.precisa.includes("renda") && !preenchido(p.social?.rendaFamiliar)) falta.push("renda familiar");

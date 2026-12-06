@@ -1,0 +1,65 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.TEST_CHROMIUM?{executablePath:process.env.TEST_CHROMIUM}:{})});
+ try{for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:900}});page.setDefaultTimeout(15000);
+  const origin=process.env.BROWSER_TEST_ORIGIN||'http://127.0.0.1:5187';
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin+'/tests/browser.html');
+  await page.getByLabel('E-mail',{exact:true}).waitFor();
+  await page.evaluate(()=>{
+   const b=window.baseFixture,c=b.fin_receb_clientes[0];c.cpf_cnpj='52998224725';
+   const row={colecao:'processos',registro_id:c.id,referencia_id:c.id,referencia_tabela:'fin_receb_clientes',dados:{
+    nucleoId:b.processos_kanban[0].id, etapa:0, requerente:{estadoCivil:'União estável'},
+    conjuge:{nome:'Cônjuge Exemplo'}, corequerentes:[{id:'cr-ana',tipo:'normal',pessoa:{nome:'Outra Exemplo'},conjuge:{}}],
+    endereco:{logradouro:'Rua Comum',municipio:'Cidade Comum'},enderecoImovel:{logradouro:'Rua do Imóvel'}
+   }};
+   b.integracao_moradores=b.integracao_moradores.filter(x=>x.registro_id!==c.id);b.integracao_moradores.push(row);
+  });
+  await page.getByLabel('E-mail',{exact:true}).fill('teste@example.invalid');
+  await page.getByLabel('Senha',{exact:true}).fill('fixture');
+  await page.getByRole('button',{name:'Entrar',exact:true}).click();
+  async function abrir(){
+   await page.getByRole('button',{name:/Buscar cliente PF/}).click();
+   await page.getByRole('combobox',{name:'Buscar cliente por nome, cônjuge ou código'}).fill('Morador');
+   await page.getByRole('option',{name:/Morador Teste/}).click();
+   await page.getByRole('tab',{name:/Cadastro/}).click();
+  }
+  await abrir();
+  const endereco=(nome)=>page.getByRole('group',{name:'Residência de '+nome,exact:true});
+  const ligar=(g)=>g.getByRole('checkbox',{name:'Informar endereço diferente do compartilhado'});
+  const titular=endereco('Morador Teste'),conjuge=endereco('Cônjuge Exemplo');
+  assert.equal(await ligar(titular).isChecked(),false);
+  assert.equal(await titular.getByLabel('Logradouro',{exact:true}).count(),0);
+  await ligar(titular).check();
+  await titular.getByLabel('Logradouro',{exact:true}).fill('Rua Titular');
+  await ligar(conjuge).check();
+  await conjuge.getByLabel('Logradouro',{exact:true}).fill('Rua Cônjuge');
+  await page.getByRole('button',{name:'Outra Exemplo',exact:true}).click();
+  const outra=endereco('Outra Exemplo');await ligar(outra).check();
+  await outra.getByLabel('Logradouro',{exact:true}).fill('Rua Outra');
+  const salvar=page.getByRole('button',{name:'Salvar alterações',exact:true});
+  await salvar.press('Enter');
+  const dados=()=>{const b=window.baseFixture;return b.integracao_moradores.find(x=>x.registro_id===b.fin_receb_clientes[0].id)?.dados;};
+  await page.waitForFunction(()=>window.baseFixture.integracao_moradores.find(x=>x.registro_id===window.baseFixture.fin_receb_clientes[0].id)?.dados?.corequerentes?.[0]?.pessoa?.enderecoResidencial?.logradouro==='Rua Outra');
+  await page.getByText(/Gravação confirmada/).first().waitFor();
+  let d=await page.evaluate(dados);
+  assert.equal(d.requerente.enderecoResidencial.logradouro,'Rua Titular');
+  assert.equal(d.conjuge.enderecoResidencial.logradouro,'Rua Cônjuge');
+  assert.equal(d.endereco.logradouro,'Rua Comum');
+  assert.equal(d.enderecoImovel.logradouro,'Rua do Imóvel');
+  await ligar(conjuge).uncheck();await salvar.press('Enter');
+  await page.waitForFunction(()=>window.baseFixture.integracao_moradores.find(x=>x.registro_id===window.baseFixture.fin_receb_clientes[0].id)?.dados?.conjuge?.enderecoResidencial===null);
+  d=await page.evaluate(dados);
+  assert.equal(d.requerente.enderecoResidencial.logradouro,'Rua Titular');
+  assert.equal(d.corequerentes[0].pessoa.enderecoResidencial.logradouro,'Rua Outra');
+  assert.equal(d.endereco.logradouro,'Rua Comum');
+  assert.equal(d.enderecoImovel.logradouro,'Rua do Imóvel');
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS endereço por pessoa, compartilhado e retorno ao padrão',width);
+ }}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

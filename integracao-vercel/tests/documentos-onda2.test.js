@@ -1,3 +1,4 @@
+import * as residencias from '../src/endereco-requerente.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -81,7 +82,8 @@ export function carregarDadosDocumento(extra={}){
   temValor:o=>!!o&&Object.values(o).some(Boolean),fmtCPF:x=>x,fmtCNPJ:x=>x,dataBR:v=>String(v).slice(0,10).split('-').reverse().join('/'),
   gerarQualificacao:()=>({texto:'Qualificação.'}),assinantesDocumento:()=>[],textoDevolucao:()=>'',textoCompromissos:()=>'',codigosUnidades:p=>unidadesDe(p).map((_,i)=>codigoUnidade(p,i)),
   reais:v=>'R$ '+v,tempoDesde:()=>'',textoPagamento:()=>'',...extra};
- vm.createContext(ctx);
+ Object.assign(ctx,residencias);
+vm.createContext(ctx);
  vm.runInContext(declaracoes('AbaComercialCliente.jsx','enderecoLinha','dadosDocumento')+';this.dados=dadosDocumento;',ctx);
  return ctx.dados;
 }

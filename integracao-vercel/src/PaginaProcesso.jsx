@@ -50,6 +50,12 @@ function rotuloCaminho(k, defs) {
     return sub ? `${def.rotulo}: ${sub.rotulo}` : def.rotulo;
   }
   const ult = partes[partes.length - 1];
+  if (partes.includes("enderecoResidencial")) {
+    const papel = partes[0] === "corequerentes"
+      ? `${partes[2] === "conjuge" ? "cônjuge do " : ""}requerente ${Number(partes[1]) + 2}`
+      : SECAO_NOME[partes[0]];
+    return ult === "enderecoResidencial" ? `Endereço individual (${papel})` : `${ROTULOS[ult] || ult} (residência de ${papel})`;
+  }
   return `${ROTULOS[ult] || ult} (${SECAO_NOME[partes[0]] || partes[0]})`;
 }
 

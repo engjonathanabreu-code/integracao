@@ -1,3 +1,4 @@
+import * as residencias from '../src/endereco-requerente.js';
 import {cpfDispensado} from '../src/pessoa-menor.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +12,8 @@ import {documentoComBloqueio,pendenciasDocumento,unirPendencias} from '../src/do
 import {ENTRADA_PARCELADA,validarCondicoesVenda} from '../src/condicoes-venda.js';
 import {declaracoes} from './helpers/fonte-src.mjs';
 const source=fs.readFileSync(new URL('../src/AbaComercialCliente.jsx',import.meta.url),'utf8');
-const ctx={preenchido,ehPJ,cpfDispensado,documentoPorDeclarante,ENTRADA_PARCELADA,validarCondicoesVenda,documentoComBloqueio,pendenciasDocumento,unirPendencias};vm.createContext(ctx);
+const ctx={preenchido,ehPJ,cpfDispensado,documentoPorDeclarante,ENTRADA_PARCELADA,validarCondicoesVenda,documentoComBloqueio,pendenciasDocumento,unirPendencias};Object.assign(ctx,residencias);
+vm.createContext(ctx);
 vm.runInContext(declaracoes('AbaComercialCliente.jsx','faltandoPara')+';this.verificar=faltandoPara;',ctx);
 test('CNPJ satisfaz identificação de PJ sem exigir CPF, endereço ausente vira pendência',()=>{
  const doc={precisa:['nome','cpf','endereco']},p={requerente:{tipoPessoa:'juridica',nome:'Empresa',cnpj:'29212382000107'}};

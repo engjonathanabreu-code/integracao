@@ -1,3 +1,4 @@
+import { complementoResidencial } from './endereco-requerente.js';
 import {criarConfirmacaoMeta} from './confirmacao-criacao-meta.js';
 import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
@@ -2638,14 +2639,14 @@ function gerarQualificacao(p, modo) {
   const regime = (x) => (x.estadoCivil === "Casado(a)" ? `, casados sob o regime de ${minus(token(x.regimeBens, "regime de bens"))}` : ", em união estável");
   let t = pessoa(r, "requerente", true);
   if (casal) t += `, e ${pessoa(c, "cônjuge", false)}${regime(r)}`;
-  t += `, ${flexionarGenero(endTxt(p.endereco, !!casal), casal ? "" : r.sexo)}`;
+  t += `, ${complementoResidencial(p, r, casal ? c : null, (end, plural, sexo) => flexionarGenero(endTxt(end, plural), sexo))}`;
   outros.forEach((o, i) => {
     const rot = o.pessoa.nome || `requerente ${i + 2}`;
     const conj = !ehPJ(o.pessoa) && COM_CONJUGE.includes(o.pessoa.estadoCivil) && o.conjuge?.nome && o.conjuge.beneficiario !== "nao";
     t += `; e ${pessoa(o.pessoa, rot, true)}`;
     if (conj) t += `, e ${pessoa(o.conjuge, `cônjuge de ${rot}`, false)}${regime(o.pessoa)}`;
     if (o.tipo === "menor" || o.tipo === "representado") { const rep = o.representanteId === "principal" ? r.nome : (p.corequerentes || []).find((k) => k.id === o.representanteId)?.pessoa?.nome; t += `, neste ato ${flexionarGenero("representado(a)", o.pessoa.sexo)} por ${token(rep, `representante de ${rot}`)}`; }
-    t += `, ${flexionarGenero(endTxt(p.endereco, !!conj), conj ? "" : o.pessoa.sexo)}`;
+    t += `, ${complementoResidencial(p, o.pessoa, conj ? o.conjuge : null, (end, plural, sexo) => flexionarGenero(endTxt(end, plural), sexo))}`;
   });
   return { texto: `${t}.`.replace(/\s+,/g, ",").replace(/\.\./g, "."), faltas };
 }
@@ -4932,7 +4933,7 @@ const MODELOS_DOC = {
   dec_endereco: {
     nome: "Declaração de residência",
     corpo: `{{titulo:DECLARAÇÃO DE RESIDÊNCIA}}
-{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que reside na {{endereco}}{{trecho_cep}}, em {{municipio}}, e que não possui comprovante de residência em seu nome.}}
+{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que reside na {{endereco}}{{trecho_cep}}, em {{municipioResidencia}}, e que não possui comprovante de residência em seu nome.}}
 {{p:A declaração é apresentada para fins de instrução do processo de regularização fundiária da unidade {{unidades}}, no núcleo {{nucleo}}.}}
 {{assinatura}}`,
   },
@@ -4994,13 +4995,15 @@ function blocoAssinaturaTodos(d) {
 <table data-assinaturas="true" style="width:100%;margin-top:26px">${linhas.join("")}</table>`;
 }
 function valoresDocumento(d, extras = {}) {
-  const qualifica = d.qualificacaoCompleta && !/\[[^\]]+\]/.test(d.qualificacaoCompleta) ? d.qualificacaoCompleta.replace(/\.$/, "") : d.tipoDocumento === "CNPJ" ? `${d.nome}, pessoa jurídica inscrita no CNPJ sob o nº ${d.cpf}, com sede na ${d.endereco}, em ${d.municipio}` : flexionarGenero(`${d.nome}, ${d.nacionalidade}, ${d.estadoCivil}, ${d.profissao}, inscrito(a) no ${d.tipoDocumento || "CPF"} sob o nº ${d.cpf}, portador(a) do documento de identidade nº ${d.rg}, residente na ${d.endereco}, em ${d.municipio}`, d.sexo);
+  const municipioResidencia = d.municipioResidencia ?? d.municipio;
+  const qualifica = d.qualificacaoCompleta && !/\[[^\]]+\]/.test(d.qualificacaoCompleta) ? d.qualificacaoCompleta.replace(/\.$/, "") : d.tipoDocumento === "CNPJ" ? `${d.nome}, pessoa jurídica inscrita no CNPJ sob o nº ${d.cpf}, com sede na ${d.endereco}, em ${municipioResidencia || "____________"}` : flexionarGenero(`${d.nome}, ${d.nacionalidade}, ${d.estadoCivil}, ${d.profissao}, inscrito(a) no ${d.tipoDocumento || "CPF"} sob o nº ${d.cpf}, portador(a) do documento de identidade nº ${d.rg}, residente na ${d.endereco}, em ${municipioResidencia || "____________"}`, d.sexo);
   return {
     ...Object.fromEntries(Object.entries(d).map(([k,v]) => [k, typeof v === "string" ? escaparHtml(v) : v])),
     ...dadosContrato(d),
     qualificacao: escaparHtml(qualifica),
     assinatura_todos: blocoAssinaturaTodos(d),
     trecho_conjuge: d.conjuge ? escaparHtml(`, sendo ${d.conjuge}, CPF ${d.cpfConjuge || "____________"}, seu cônjuge ou companheiro(a)`) : "",
+    municipioResidencia: escaparHtml(municipioResidencia || "____________"),
     trecho_cep: d.cep ? escaparHtml(`, CEP ${d.cep}`) : "",
     observacoes_pagamento: d.condicoes?.observacoes ? escaparHtml(` ${d.condicoes.observacoes}`) : "",
     procuradores: escaparHtml(extras.procuradores || "____________"),

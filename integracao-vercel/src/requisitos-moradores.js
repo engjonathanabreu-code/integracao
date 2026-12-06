@@ -1,3 +1,4 @@
+import {enderecoResidencialDe} from './endereco-requerente.js';
 import {cpfDispensado} from './pessoa-menor.js';
 import {requisitosDoMunicipio,configuracaoMunicipio} from './regras-municipio.js';
 import { confrontantesFaltando, campoConfrontante } from './confrontantes.js';
@@ -203,7 +204,7 @@ function requisitosPadrao(etapaId, p, ctx) {
       if (temConjuge(p)) { const fc = faltantesPessoa(p.conjuge, false); auto("dados_conj", "Dados pessoais do cônjuge", fc.length === 0, `Falta ${fc.join(", ")}`); }
       (p.corequerentes || []).forEach((cr, i) => { const fx = faltantesPessoa(cr.pessoa, true); auto(`dados_coreq_${cr.id}`, `Dados de ${cr.pessoa.nome || `requerente ${i + 2}`}`, fx.length === 0, `Falta ${fx.join(", ")}`); });
       { const fo = (p.ocupantes || []).filter((o) => faltantesQualificacao(o.pessoa).length).map((o) => o.pessoa.nome || "ocupante sem nome"); if ((p.ocupantes || []).length) auto("dados_ocup", "Qualificação dos ocupantes", fo.length === 0, `Falta completar ${fo.slice(0, 3).join(", ")}${fo.length > 3 ? ` e mais ${fo.length - 3}` : ""}`); }
-      const e = p.endereco || {}; const fe = [];
+      const e = enderecoResidencialDe(p,p.requerente); const fe = [];
       if (!e.logradouro) fe.push("logradouro"); if (!e.numero) fe.push("número"); if (!e.bairro) fe.push("bairro");
       if (!e.municipio) fe.push("município"); if (!e.uf) fe.push("UF"); if (so(e.cep).length !== 8) fe.push("CEP");
       auto("endereco", "Endereço de residência", fe.length === 0, `Falta ${fe.join(", ")}`);
