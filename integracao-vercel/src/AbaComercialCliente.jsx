@@ -1,7 +1,7 @@
 import { enderecoResidencialDe, temEnderecoIndividual } from './endereco-requerente.js';
 import { acaoPermitida } from './permissoes-contrato.js';
 import { empresaDoMunicipio } from './empresa-municipio.js';
-import { opcoesDeclaracao, documentoPorDeclarante } from './declarantes-comerciais.js';
+import { opcoesDeclaracao, documentoPorDeclarante, modeloRendaRotulaValorComoFamiliar } from './declarantes-comerciais.js';
 import { documentoComBloqueio, unirPendencias, pendenciasDocumento, assinantesDocumento } from './documentos-bloqueio.js';
 import { cpfDispensado } from './pessoa-menor.js';
 import { permissoes } from './permissoes.js';
@@ -65,7 +65,7 @@ function textoCompromissos(c, remessaPrazos) {
 function documentosSugeridos(db, p) {
   const sugestoes = { contrato: "Base do serviço com o cliente", procuracao: "Para a Integral representar o cliente na prefeitura e no cartório", requerimento: "Pedido formal de regularização" };
   if (["Casado(a)", "União estável", "Separado(a)", "Divorciado(a)", "Viúvo(a)"].includes(p.social?.estadoCivil || p.requerente?.estadoCivil)) sugestoes.dec_estado_civil = "O estado civil declarado precisa de comprovação";
-  if (p.social?.modalidade === "REURB-S" || !preenchido(p.social?.rendaFamiliar)) sugestoes.dec_renda = "Necessária para enquadrar em REURB-S";
+  if (p.social?.modalidade === "REURB-S") sugestoes.dec_renda = "Auxilia na comprovação dos rendimentos para REURB-S";
   if (!p.docs?.some((d) => d.tipo === "comp_residencia" && d.status === "validado")) sugestoes.dec_endereco = "Sem comprovante de residência validado";
   if (!p.docs?.some((d) => d.tipo === "comp_posse" && d.status === "validado")) sugestoes.dec_posse = "Sem documento de posse validado";
   return sugestoes;
@@ -113,7 +113,7 @@ function dadosDocumento(db, p, usuario) {
     compromissos: textoCompromissos(p.compromisso, n?.prazosCompromisso), observacao_compromisso: p.compromisso?.observacao || "",
     municipio: m ? `${m.nome}/${m.uf}` : "____________", cep: residencia.cep || "",
     nucleo: n ? nomeNucleo(n) : "____________", codigo: p.codigo, unidades: codigosUnidades(p).join(", "),
-    area: un[0]?.area || p.imovel?.area || "____________", listaUnidades: un.map((u, i) => ({ codigo: codigosUnidades(p)[i], area: u.area || "" })), tipoPosse: p.imovel?.tipoPosse || "posse",
+    area: un[0]?.area || p.imovel?.area || "____________", listaUnidades: un.map((u, i) => ({ codigo: codigosUnidades(p)[i], area: u.area || "", ...(u.enderecoImovel ? { enderecoImovel:u.enderecoImovel } : {}) })), tipoPosse: p.imovel?.tipoPosse || "posse",
     tempoPosse: p.imovel?.tempoPosse || p.extras?.tempo_posse || tempoDesde(p.imovel?.aquisicao) || "____________",
     renda: preenchido(p.social?.rendaFamiliar) ? reais(p.social.rendaFamiliar, parseNum) : "____________",
     modalidade: p.social?.modalidade || "REURB-S",
@@ -132,7 +132,7 @@ function dadosDeclaranteComercial(d, op, p, tipo) {
   const qual=[x.nome,pj?"pessoa jurídica":x.nacionalidade,op.estadoCivil,x.profissao,identificacao,x.rg?`RG nº ${x.rg}`:"",
     rep?.nome?`neste ato representado(a) por ${rep.nome}${firma.cpf?`, CPF nº ${firma.cpf}`:""}`:""].filter(Boolean).join(", ");
   // Em ambas as declarações, nome, endereço e assinatura vêm da mesma pessoa.
-  // A renda familiar e os dados da unidade não são alterados ao trocar o declarante.
+  // Só a declaração de renda troca o valor pelo rendimento da pessoa escolhida.
   const declaraEndereco = tipo === "dec_endereco" || tipo === "dec_renda";
   const residencia = declaraEndereco ? enderecoResidencialDe(p, x) : null;
   const municipioResidencia = residencia
@@ -143,12 +143,12 @@ function dadosDeclaranteComercial(d, op, p, tipo) {
     municipioResidencia, municipio: municipioResidencia,
     ...(preenchido(residencia.logradouro) ? { residenciaDeclarante: [enderecoLinha(residencia), municipioResidencia, residencia.cep ? `CEP ${residencia.cep}` : ""].filter(Boolean).join(", ") } : {}),
   } : {};
-  return {...d,...dadosResidencia,nome:x.nome,cpf,tipoDocumento,rg:x.rg||"",nacionalidade:x.nacionalidade||"",sexo:x.sexo||"",estadoCivil:flexionarGenero(op.estadoCivil,x.sexo),
+  return {...d,...dadosResidencia,...(tipo === "dec_renda" ? { renda: reais(x.renda) } : {}),nome:x.nome,cpf,tipoDocumento,rg:x.rg||"",nacionalidade:x.nacionalidade||"",sexo:x.sexo||"",estadoCivil:flexionarGenero(op.estadoCivil,x.sexo),
     profissao:x.profissao||"",telefone:x.telefone||"",qualificacaoCompleta:qual,conjuge:"",cpfConjuge:"",conjugeBeneficiario:false,
     requerentes:x.nome,assinantes:[[firma.nome,firma.cpf]],firmaDeclarante:firma};
 }
 
-function faltandoPara(doc, d, p, declarante) {
+function faltandoPara(doc, d, p, declarante, modeloRenda = "") {
   const falta = [];
   if(documentoPorDeclarante(doc.id)){
     if(!declarante)falta.push("declarante no cadastro");
@@ -167,7 +167,11 @@ function faltandoPara(doc, d, p, declarante) {
   }
   if (doc.precisa.includes("nucleo") && !p.nucleoId) falta.push("núcleo");
   if (doc.precisa.includes("condicoes") && (!d.condicoes || (d.condicoes.modalidade === ENTRADA_PARCELADA && validarCondicoesVenda(d.condicoes)))) falta.push("forma de pagamento");
-  if (doc.precisa.includes("renda") && !preenchido(p.social?.rendaFamiliar)) falta.push("renda familiar");
+  if (doc.id === "dec_renda" && modeloRenda && modeloRendaRotulaValorComoFamiliar(modeloRenda)) falta.push("revisar o modelo personalizado em Configurações: o valor agora é de renda individual, não familiar");
+  if (doc.precisa.includes("renda") && declarante) {
+    const renda = numeroDinheiro(declarante.pessoa.renda);
+    if (!Number.isFinite(renda) || renda < 0) falta.push("renda mensal individual válida no cadastro do declarante");
+  }
   if (doc.precisa.includes("procurador") && !(d.advogados || []).length) falta.push("representante cadastrado em Configurações");
   if (doc.precisa.includes("distrato") && !p.distrato?.registradoEm) falta.push("distrato registrado na seção acima");
   else if (doc.precisa.includes("distrato") && !p.distrato?.dataContrato) falta.push("data de assinatura do contrato no distrato");
@@ -324,7 +328,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
   const gerar = (doc, procuradoresEscolhidos, declarante) => {
     const lista = (procuradoresEscolhidos || []).map((id) => (db.advogados || []).find((a) => a.id === id)).filter(Boolean);
     const texto = lista.length ? lista.map(qualificacaoAdvogado).join("; ") : "";
-    const falta=faltandoPara(doc,dados,p,declarante);
+    const falta=faltandoPara(doc,dados,p,declarante,db.modelosDoc?.dec_renda);
     if(falta.length){setToast(`Falta preencher: ${falta.join(", ")}.`);return;}
     const dadosGerados = declarante ? dadosDeclaranteComercial(dados,declarante,p,doc.id) : dados;
     const html = montarDocumentoComercial(doc.id, dadosGerados, db, { procuradores: texto });
@@ -377,7 +381,7 @@ function AbaComercialCliente({ db, p, usuario, ir, mutar, setToast }) {
         <div className="fg" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))" }}>
           {DOCS_COMERCIAIS.map((doc) => {
             const opcoes=declarantes(doc), declarante=declaranteAtual(doc,opcoes);
-            const falta = faltandoPara(doc, dados, p,declarante);
+            const falta = faltandoPara(doc, dados, p,declarante,db.modelosDoc?.dec_renda);
             const sugerido = sugeridos[doc.id];
             const jaGerado = gerados.filter((g) => g.tipo === doc.id).slice(-1)[0];
             return (

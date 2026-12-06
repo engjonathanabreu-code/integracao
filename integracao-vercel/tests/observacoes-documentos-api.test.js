@@ -42,3 +42,19 @@ test('conteúdo inválido não chega ao transporte', async () => {
   await assert.rejects(api.salvar('morador1', { id: registro.id, versao: 0, conteudo: { ...conteudo, html: '<script>1</script>' } }));
   assert.equal(chamou, false);
 });
+test('checklist envia só a intenção de um item e exige confirmação desse estado', async () => {
+  const chamadas = [];
+  const salvo = { ...registro, processo_id:'morador1' };
+  const dados = { id: registro.id, versao: 2, itemId: 'linha1', marcado: true };
+  const api = criarApiObservacoesDocumentos(async (path, options) => {
+    chamadas.push({ path, options, body: JSON.parse(options.body) }); return salvo;
+  });
+  assert.equal(await api.marcar('morador1', dados), salvo);
+  assert.equal(chamadas[0].path,'rpc/integracao_documentos_observacoes_marcar');
+  assert.deepEqual(chamadas[0].body,{ p_processo_id:'morador1', p_id:registro.id, p_versao:2, p_item_id:'linha1', p_marcado:true });
+  for (const resposta of [null, { ...salvo, processo_id:'outro' }, { ...salvo, versao: 4 }, { ...salvo, conteudo: { version:1, blocks:[{ ...conteudo.blocks[0], checked:false }] } }]) {
+    await assert.rejects(criarApiObservacoesDocumentos(async()=>resposta).marcar('morador1',dados),/confirmou/);
+  }
+  await assert.rejects(api.marcar('morador1',{ ...dados, itemId:'<invalido>' }),/inválida/);
+  assert.equal(chamadas.length,1);
+});

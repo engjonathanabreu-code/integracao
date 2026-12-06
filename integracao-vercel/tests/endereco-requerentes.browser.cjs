@@ -16,8 +16,8 @@ const JSZip=require('jszip');
    const b=window.baseFixture,c=b.fin_receb_clientes[0];c.cpf_cnpj='52998224725';
    const qual={rg:'123456',profissao:'Analista',mae:'Mãe Fictícia'};
    const row={colecao:'processos',registro_id:c.id,referencia_id:c.id,referencia_tabela:'fin_receb_clientes',dados:{
-    nucleoId:b.processos_kanban[0].id, etapa:0, requerente:{...qual,estadoCivil:'União estável'},
-    conjuge:{...qual,nome:'Cônjuge Exemplo',cpf:'11144477735'}, corequerentes:[{id:'cr-ana',tipo:'normal',pessoa:{...qual,nome:'Outra Exemplo',cpf:'39053344705',estadoCivil:'Solteiro(a)'},conjuge:{}}],
+    nucleoId:b.processos_kanban[0].id, etapa:0, requerente:{...qual,estadoCivil:'União estável',renda:'5305,12'},
+    conjuge:{...qual,nome:'Cônjuge Exemplo',cpf:'11144477735'}, corequerentes:[{id:'cr-ana',tipo:'normal',pessoa:{...qual,nome:'Outra Exemplo',cpf:'39053344705',estadoCivil:'Solteiro(a)',renda:'870,83'},conjuge:{}}],
     social:{rendaFamiliar:'2400'},endereco:{logradouro:'Rua Comum',municipio:'Cidade Comum',uf:'SC'},enderecoImovel:{logradouro:'Rua do Imóvel'}
    }};
    b.integracao_moradores=b.integracao_moradores.filter(x=>x.registro_id!==c.id);b.integracao_moradores.push(row);
@@ -77,7 +77,11 @@ const JSZip=require('jszip');
     for (const trecho of [nome,rua,cidade]) assert.ok(texto.includes(trecho),trecho);
     assert.ok(!texto.includes(outro),outro);
     assert.doesNotMatch(texto,/Rua Cônjuge|Cônjuge Exemplo/);
-    if (nomeDoc.endsWith('renda')) assert.match(texto,/2\.400,00/);
+    if (nomeDoc.endsWith('renda')) {
+     assert.match(texto,/renda mensal individual/);
+     assert.ok(texto.includes(id==='requerente'?'5.305,12':'870,83'));
+     assert.doesNotMatch(texto,/2\.400,00/);
+    }
     await modal.getByRole('button',{name:'Fechar',exact:true}).last().click();
    }
   }

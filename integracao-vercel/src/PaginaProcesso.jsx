@@ -30,7 +30,8 @@ import { avisoFichaSemVinculo, MENSAGEM_FICHA_SEM_VINCULO } from './vinculo-fich
 import { remessasParaNovaUnidade } from './nova-unidade.js';
 import { useState, useRef, useEffect } from "react";
 import { AbaDocumentos } from './AbaDocumentos.jsx';
-import { AbaCadastro } from './AbaCadastro.jsx';
+import { AbaCadastro, BlocoEndereco } from './AbaCadastro.jsx';
+import { temEnderecoDaUnidade, conciliarEnderecoDaUnidade, editarEnderecoDaUnidade } from './endereco-unidade.js';
 import { AbaComercialCliente } from './AbaComercialCliente.jsx';
 import { FinanceiroCliente, HistoricoAtendimento, NUCLEO_ETAPAS, TOTAL_NUCLEO, TAG_FINANCEIRO, TAG_CRM, ROTULOS, clone, uid, dataBR, dataHoraBR, getPath, setPath, SECOES, extrair, bloqueioPeloNucleo, municipioDe, remessaDe, nucleoDe, nomeRemessa, nomeNucleo, codigosUnidades, codigoCliente, IconeEtapa, Tag, Secao, Modal, ModalMotivo, ModalConfirmar, ListaHistorico, caminho, Migalhas, Aviso, Trilha, ListaRequisitos, gerarQualificacao, procurarDocumentoRepetido, ondeCadastro, Miniatura, AMBIENTE, coordBR, useConfirmacaoEdicao, EstadoConfirmacaoEdicao, useCadastros } from './App.jsx';
 
@@ -628,6 +629,32 @@ function ModalSituacao({ p, envio, onSalvar, onFechar }) {
 }
 
 /* ---------------- unidades do cliente e memorial do núcleo ---------------- */
+function EnderecoImovelDaUnidade({ unidade, codigo, enderecoComum, pode, atualizar }) {
+  const [aberto, setAberto] = useState(false);
+  const temProprio = temEnderecoDaUnidade(unidade);
+  const proprio = temProprio || (pode && aberto);
+  const base = `endereco-${unidade.id}`;
+  const form = { rascunho: { [base]: unidade.enderecoImovel }, ia: [], set: (path, valor) => {
+    const campo = path.split(".").at(-1);
+    atualizar(campo, valor);
+  } };
+  const resumo = [enderecoComum?.logradouro, enderecoComum?.numero, enderecoComum?.bairro,
+    [enderecoComum?.municipio, enderecoComum?.uf].filter(Boolean).join("/")].filter(Boolean).join(", ");
+  return <fieldset className="grupo-campo" style={{ marginTop: 14 }}>
+    <legend>Endereço do imóvel da unidade {codigo}</legend>
+    {pode && <label className="flex items-center gap-2" style={{ marginBottom: 8 }}>
+      <input type="checkbox" checked={proprio} onChange={e => {
+        setAberto(e.target.checked);
+        if (!e.target.checked && unidade.enderecoImovel) atualizar(null, null);
+      }} />
+      Informar endereço próprio desta unidade
+    </label>}
+    {proprio
+      ? <BlocoEndereco form={form} base={base} dis={!pode} />
+      : <p className="ajuda" style={{ margin: 0 }}>{resumo ? `Usa o endereço do imóvel no Cadastro: ${resumo}.` : "Usa o endereço do imóvel no Cadastro, ainda não informado."}</p>}
+  </fieldset>;
+}
+
 function AbaUnidades({ db, p, usuario, mutar, setToast }) {
   const perm = permissoes(usuario);
   const inativo = !ativo(p);
@@ -635,6 +662,7 @@ function AbaUnidades({ db, p, usuario, mutar, setToast }) {
   const podeArea = !inativo && perm.areaUnidade;
   const podeProjeto = !inativo && perm.loteQuadraUnidade;
   const podeEstrutura = !inativo && perm.editarClientes;
+  const podeEnderecoUnidade = !inativo && perm.editarClientes && perm.acao("clientes", "editar");
   const uns = unidadesDe(p);
   const [rasc, setRasc] = useState(() => clone(uns));
   const baseUnidades = useRef(clone(uns));
@@ -659,10 +687,17 @@ function AbaUnidades({ db, p, usuario, mutar, setToast }) {
   useEffect(() => { if (!sujo) return; const avisar = e => { e.preventDefault(); e.returnValue = ""; }; window.addEventListener("beforeunload", avisar); return () => window.removeEventListener("beforeunload", avisar); }, [sujo]);
   const log = { processoId: p.id, remessaId: p.remessaId, municipioId: p.municipioId, nucleoId: p.nucleoId || undefined };
   const setCampo = (i, k, v) => setRasc((r) => r.map((u, j) => { if(j !== i)return u; if(k === "lote" || k === "quadra"){const separado=separarQuadraLote(u.loteQuadra);const novo={...u,lote:u.lote ?? separado.lote,quadra:u.quadra ?? separado.quadra,[k]:v};return {...novo,loteQuadra:novo.lote && novo.quadra ? `Lote ${novo.lote}, Quadra ${novo.quadra}` : ""};}return {...u,[k]:v}; }));
+  const setEndereco = (id, campo, valor) => setRasc(r => r.map(u => u.id !== id ? u
+    : editarEnderecoDaUnidade(u, baseUnidades.current.find(antiga => antiga.id === id), campo, valor)));
   const erroArea = (u) => (u.area && !(parseNum(u.area) > 0) ? "Informe um número maior que zero" : "");
   const salvar = async () => {
     if (salvandoRef.current) return;
     if (!tentativaUnidades.current?.retentar && rasc.some(erroArea)) { setToast("Corrija a área antes de salvar."); return; }
+    if (!tentativaUnidades.current?.retentar && podeEnderecoUnidade && rasc.some(u => {
+      const antes = baseUnidades.current.find(x => x.id === u.id);
+      return JSON.stringify(u.enderecoImovel) !== JSON.stringify(antes?.enderecoImovel)
+        && u.enderecoImovel?.cep && so(u.enderecoImovel.cep).length !== 8;
+    })) { setToast("Corrija o CEP da unidade antes de salvar."); return; }
     const tentativa = tentativaUnidades.current?.retentar ? tentativaUnidades.current : { rascunho: clone(rasc), base: clone(baseUnidades.current) };
     const mud = [];
     tentativa.rascunho.forEach((u, i) => {
@@ -671,13 +706,33 @@ function AbaUnidades({ db, p, usuario, mutar, setToast }) {
       if ((antes.area || "") !== u.area) partes.push(`área ${u.area || "apagada"}`);
       if ((antes.loteQuadra || "") !== u.loteQuadra) partes.push(`lote e quadra ${u.loteQuadra || "apagado"}`);
       if ((antes.memorial || "") !== u.memorial) partes.push(`memorial com ${u.memorial.trim().length} caracteres`);
+      if (podeEnderecoUnidade && JSON.stringify(antes.enderecoImovel) !== JSON.stringify(u.enderecoImovel))
+        partes.push(temEnderecoDaUnidade(u) ? "endereço próprio atualizado" : "voltou ao endereço do cadastro");
       if (partes.length) mud.push(`${codigoUnidade(p, i)}: ${partes.join(", ")}`);
     });
     tentativaUnidades.current=tentativa;
     salvandoRef.current=true;setSalvando(true);setErroSalvar("");
     try {
     if (tentativa.retentar) await tentativa.retentar();
-    else await mutar.confirmado((d) => { const q = d.processos.find((x) => x.id === p.id); if(!q)throw new Error("O cadastro não está mais disponível. Reabra a unidade antes de salvar."); q.unidades = unidadesDe(q).map(atual => {const editada=tentativa.rascunho.find(u=>u.id===atual.id), antes=tentativa.base.find(u=>u.id===atual.id);if(!editada || !antes)return atual;const novo={...atual};for(const k of Object.keys(editada))if(JSON.stringify(editada[k])!==JSON.stringify(antes[k])){if(JSON.stringify(atual[k])!==JSON.stringify(antes[k]))throw new Error("A unidade foi alterada. Reabra o cadastro antes de salvar.");novo[k]=clone(editada[k]);}return novo;}); return d; }, "Unidades atualizadas", { ...log, detalhe: mud.join(". ") });
+    else await mutar.confirmado((d) => {
+      const q = d.processos.find((x) => x.id === p.id);
+      if (!q) throw new Error("O cadastro não está mais disponível. Reabra a unidade antes de salvar.");
+      q.unidades = unidadesDe(q).map(atual => {
+        const editada = tentativa.rascunho.find(u => u.id === atual.id), antes = tentativa.base.find(u => u.id === atual.id);
+        if (!editada || !antes) return atual;
+        const novo = { ...atual };
+        for (const k of Object.keys(editada)) if (JSON.stringify(editada[k]) !== JSON.stringify(antes[k])) {
+          if (k === "enderecoImovel") {
+            if (podeEnderecoUnidade) novo[k] = conciliarEnderecoDaUnidade(antes[k], editada[k], atual[k]);
+            continue;
+          }
+          if (JSON.stringify(atual[k]) !== JSON.stringify(antes[k])) throw new Error("A unidade foi alterada. Reabra o cadastro antes de salvar.");
+          novo[k] = clone(editada[k]);
+        }
+        return novo;
+      });
+      return d;
+    }, "Unidades atualizadas", { ...log, detalhe: mud.join(". ") });
     baseUnidades.current=clone(tentativa.rascunho);
     tentativaUnidades.current=null;setConfirmacaoPendente(false);
     setToast("Unidades salvas.");
@@ -737,6 +792,9 @@ function AbaUnidades({ db, p, usuario, mutar, setToast }) {
                 {!podeProjeto && <div className="ajuda">Preenchido pelo Projeto</div>}
               </div>
             </div>
+            {(uns.length > 1 || u.enderecoImovel) && <EnderecoImovelDaUnidade unidade={u} codigo={codigo}
+              enderecoComum={p.enderecoImovel} pode={podeEnderecoUnidade}
+              atualizar={(campo, valor) => setEndereco(u.id, campo, valor)} />}
             <label className="rot" htmlFor={`memorial-${u.id}`} style={{ marginTop: 14 }}>Memorial descritivo da unidade {codigo}</label>
             <textarea id={`memorial-${u.id}`} className="inp memorial-texto" rows={9} value={u.memorial} disabled={!podeTopo} placeholder="Cole aqui o texto do memorial descritivo desta unidade." onChange={(e) => setCampo(i, "memorial", e.target.value)} />
             <div className="ajuda" style={{ color: u.memorial && !c.memorial ? "var(--warning)" : undefined }}>
@@ -745,7 +803,7 @@ function AbaUnidades({ db, p, usuario, mutar, setToast }) {
           </section>
         );
       })}
-      {(podeTopo || podeProjeto || podeArea) && (
+      {(podeTopo || podeProjeto || podeArea || podeEnderecoUnidade) && (
         <div className="salvar-flutuante">
           <span>{confirmacaoPendente ? "O salvamento aguarda confirmação. Suas alterações estão preservadas." : sujo ? "Há alterações não salvas nas unidades." : "Unidades salvas."}</span>
           <span className="flex gap-2">

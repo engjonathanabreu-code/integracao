@@ -1,3 +1,4 @@
+import { numeroDinheiro } from '../src/leitor-dinheiro.js';
 import { opcoesDeclaracao } from '../src/declarantes-comerciais.js';
 import { ehPJ, preenchido } from '../src/requisitos-moradores.js';
 import { flexionarGenero } from '../src/genero.js';
@@ -109,23 +110,26 @@ test('cada declaração usa só a pessoa escolhida, seu endereço e sua assinatu
  p.corequerentes[0].pessoa.enderecoResidencial={...p.endereco,logradouro:'Rua Outra Pessoa',municipio:'Cidade Outra',uf:'RS'};
  const dados={...dadosExemplo,nome:p.requerente.nome,cpf:p.requerente.cpf,municipio:'Município do Projeto/SC',endereco:'Rua Titular',
   municipioResidencia:'Cidade Residencial/PR',cep:'89140000',qualificacaoCompleta:qualificar(p).texto,renda:'R$ 2.400,00'};
- const ctx=vm.createContext({ehPJ,preenchido,flexionarGenero,enderecoResidencialDe:enderecoDaPessoa,fmtCPF:x=>x,fmtCNPJ:x=>x});
+ p.requerente.renda='1.275,10'; p.corequerentes[0].pessoa.renda='854,63'; p.conjuge.renda=0;
+ const ctx=vm.createContext({ehPJ,preenchido,flexionarGenero,enderecoResidencialDe:enderecoDaPessoa,fmtCPF:x=>x,fmtCNPJ:x=>x, reais:x=>numeroDinheiro(x)?.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})});
  vm.runInContext(declaracoes('AbaComercialCliente.jsx','enderecoLinha','dadosDeclaranteComercial')+';this.individualizar=dadosDeclaranteComercial;',ctx);
  for(const tipo of ['dec_endereco','dec_renda']){
   const opcoes=opcoesDeclaracao(p,tipo);
   assert.ok(opcoes.some(x=>x.id==='corequerentes:a'));
-  for(const [id,nome,rua,cidade,outro] of [
-   ['requerente','Titular Teste','Rua Titular','Cidade Residencial/PR','Ana Exemplo'],
-   ['corequerentes:a','Ana Exemplo','Rua Outra Pessoa','Cidade Outra/RS','Titular Teste'],
-   ['conjuge','Conjuge Teste','Rua Comum','Cidade Comum/SC','Titular Teste'],
+  for(const [id,nome,rua,cidade,outro,renda] of [
+   ['requerente','Titular Teste','Rua Titular','Cidade Residencial/PR','Ana Exemplo','1.275,10'],
+   ['corequerentes:a','Ana Exemplo','Rua Outra Pessoa','Cidade Outra/RS','Titular Teste','854,63'],
+   ['conjuge','Conjuge Teste','Rua Comum','Cidade Comum/SC','Titular Teste','0,00'],
   ]){
    const d=ctx.individualizar(dados,opcoes.find(x=>x.id===id),p,tipo);
    assert.equal(d.firmaDeclarante.nome,nome);
-   assert.equal(d.renda,dados.renda);
+   if (tipo==='dec_renda') {assert.ok(d.renda.endsWith(renda));assert.notEqual(d.renda,dados.renda);}
+   else assert.equal(d.renda,dados.renda);
    for(const db of [{},{modelosDoc:{[tipo]:'{{p:{{qualificacao}} declara residência na {{endereco}}, {{municipio}}.}}\n{{assinatura_todos}}'}}]){
     const html=montar(tipo,d,db,{});
     for(const t of [nome,rua,cidade])assert.ok(html.includes(t),t);
     assert.ok(!html.includes(outro));
+    if (tipo==='dec_renda'&&!db.modelosDoc) {assert.match(html,/renda mensal individual/);assert.ok(html.includes(renda));assert.ok(!html.includes('2.400,00'));}
     assert.doesNotMatch(html,/Município do Projeto|\{\{/);
    }
   }

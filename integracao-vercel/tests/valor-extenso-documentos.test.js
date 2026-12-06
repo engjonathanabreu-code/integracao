@@ -1,3 +1,4 @@
+import {montar,dadosExemplo} from './documentos-comerciais.fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,7 +68,10 @@ test('COD-C5: prévia da forma de pagamento e cláusula do contrato saem do mesm
   if(!/^(Isento|Custeado)/.test(c.modalidade))assert.equal(contrato.pagamentoContrato,tela,c.modalidade);
  }
  const parcelas=ctx.pagamento(formas[1]);
- assert.match(parcelas,/^Em um pagamento inicial no valor de R\$\s500,00 \(quinhentos reais\), a ser pago no ato da assinatura deste contrato, mais 20 \(vinte\) parcelas de R\$\s150,00 \(cento e cinquenta reais\) com vencimento no dia 15 \(quinze\) de cada mês, com primeiro vencimento em 15\/01\/2027\.$/);
+ assert.match(parcelas,/^Em um pagamento inicial no valor de R\$\s500,00 \(quinhentos reais\) e mais 20 \(vinte\) parcelas de R\$\s150,00 \(cento e cinquenta reais\) com vencimento no dia 15 \(quinze\) de cada mês, com primeiro vencimento em 15\/01\/2027\.$/);
+ assert.doesNotMatch(parcelas,/ato da assinatura/i);
+ const acordado=montar('contrato',{...dadosExemplo,condicoes:{...formas[1],observacoes:'Entrada paga no ato da assinatura, por acordo expresso.'}},{},{});
+ assert.match(acordado,/Entrada paga no ato da assinatura, por acordo expresso/);
  // O aviso de reajuste continua só na tela e no campo {{pagamento}}; no contrato ele tem cláusula própria.
  const comReajuste={...formas[2],reajuste:'IPCA anual'};
  assert.equal(ctx.pagamento(comReajuste),textoPagamentoCondicoes(comReajuste)+' As parcelas são corrigidas pelo IPCA, uma vez por ano.');

@@ -4918,8 +4918,8 @@ const MODELOS_DOC = {
   },
   dec_renda: {
     nome: "Declaração de renda",
-    corpo: `{{titulo:DECLARAÇÃO DE RENDA FAMILIAR}}
-{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que a renda mensal do seu grupo familiar é de aproximadamente <strong>{{renda}}</strong>.{{trecho_residencia_declarante}}}}
+    corpo: `{{titulo:DECLARAÇÃO DE RENDIMENTOS INDIVIDUAIS}}
+{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que sua renda mensal individual é de <strong>{{renda}}</strong>.{{trecho_residencia_declarante}}}}
 {{p:A declaração é apresentada para fins de enquadramento na modalidade {{modalidade}} da regularização fundiária, nos termos da Lei 13.465/2017, ciente de que a falsidade da informação implica as sanções previstas em lei.}}
 {{assinatura}}`,
   },
@@ -4927,7 +4927,8 @@ const MODELOS_DOC = {
     nome: "Termo de responsabilidade pela veracidade das informações",
     corpo: `{{titulo:TERMO DE RESPONSABILIDADE PELA VERACIDADE DAS INFORMAÇÕES}}
 {{p:{{qualificacao}}, declara, para instrução do processo de regularização fundiária urbana referente à unidade {{unidades}}, no núcleo {{nucleo}}, em {{municipio}}, que as informações prestadas e os documentos apresentados por si correspondem à realidade, conforme seu conhecimento na data deste termo.}}
-{{p:Compromete-se a comunicar ao responsável pelo atendimento qualquer correção ou alteração relevante de que tenha conhecimento e está ciente de que informações ou documentos falsos podem acarretar as consequências previstas em lei.}}
+{{p:Compromete-se a comunicar ao responsável pelo atendimento qualquer correção ou alteração relevante de que tenha conhecimento. O termo integra a instrução do procedimento administrativo de Reurb, previsto no art. 28 da Lei nº 13.465/2017, e não substitui a análise do Município, a expedição da Certidão de Regularização Fundiária ou o registro imobiliário.}}
+{{p:O declarante está ciente de que omitir deliberadamente informação que deveria constar de documento, ou inserir ou mandar inserir declaração falsa, pode configurar falsidade ideológica nos termos do art. 299 do Decreto-Lei nº 2.848/1940 (Código Penal), quando presentes os requisitos legais, inclusive a finalidade de prejudicar direito, criar obrigação ou alterar a verdade sobre fato juridicamente relevante.}}
 {{assinatura}}`,
   },
   dec_endereco: {
@@ -4943,7 +4944,12 @@ const MODELOS_DOC = {
 {{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que exerce a posse do imóvel situado na {{enderecoImovel}}, no núcleo {{nucleo}}, com área aproximada de {{area}} m², de forma mansa, pacífica, contínua e sem oposição de terceiros, há {{tempoPosse}}.}}
 {{p:<strong>Histórico da posse:</strong> {{historicoPosse}}}}
 {{p:Declara ainda que utiliza o imóvel para fins de moradia, que desconhece qualquer ação judicial sobre a área e que não é proprietário de outro imóvel.}}
-{{assinatura_com_conjuge}}`,
+{{assinatura_com_conjuge}}
+{{p:<strong>Testemunhas da posse</strong>}}
+{{p:<strong>Testemunha 1</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}
+{{p:<strong>Testemunha 2</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}
+{{p:<strong>Testemunha 3</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}
+{{p:<strong>Testemunha 4</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}`,
   },
   distrato: {
     nome: "Distrato do contrato",

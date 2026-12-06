@@ -453,4 +453,4 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
   );
 }
 
-export { AbaCadastro };
+export { AbaCadastro, BlocoEndereco };
