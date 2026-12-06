@@ -662,7 +662,7 @@ function AbaUnidades({ db, p, usuario, mutar, setToast }) {
   const podeArea = !inativo && perm.areaUnidade;
   const podeProjeto = !inativo && perm.loteQuadraUnidade;
   const podeEstrutura = !inativo && perm.editarClientes;
-  const podeEnderecoUnidade = !inativo && perm.editarClientes && perm.acao("clientes", "editar");
+  const podeEnderecoUnidade = podeEstrutura && perm.acao("clientes", "editar");
   const uns = unidadesDe(p);
   const [rasc, setRasc] = useState(() => clone(uns));
   const baseUnidades = useRef(clone(uns));
