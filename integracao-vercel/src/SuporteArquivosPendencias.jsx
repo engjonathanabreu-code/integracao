@@ -68,7 +68,7 @@ export default function SuporteArquivosPendencias({conta,sinal,habilitado,dispos
   if(!globalThis.confirm?.('Apagar agora este arquivo do servidor? Não é possível desfazer.'))return;
   await api.apagar(a.id);if(valido(contexto)){setAviso('Arquivo apagado do servidor.');await carregar(contexto);}
  },'Não foi possível confirmar que o arquivo foi apagado.');
- return <section aria-label="Arquivos de pendências"><h3>Arquivos de pendências</h3>
+ return <section className="suporte-arquivos" aria-label="Arquivos de pendências"><h3>Arquivos de pendências</h3>
   <p>Peça a um aparelho o arquivo de pendências dele (o mesmo do botão “Baixar somente pendências”, sem fotos nem documentos). Só o operador do suporte lê o arquivo; ele fica guardado por {guarda} dias depois do envio e é apagado sozinho.</p>
   {erro&&<p role="alert" className="msg-erro">{erro}</p>}{aviso&&<p role="status">{aviso}</p>}
   <label className="rot" htmlFor="suporte-arquivo-aparelho">Aparelho</label>
