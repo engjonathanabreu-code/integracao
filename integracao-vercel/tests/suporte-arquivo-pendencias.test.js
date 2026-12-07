@@ -134,7 +134,7 @@ test('tela do operador: explica a guarda, lista os estados e só oferece baixar 
     resolveDir:fileURLToPath(new URL('../',import.meta.url)),sourcefile:'ui.jsx',loader:'jsx'},jsx:'automatic',bundle:true,platform:'node',format:'cjs',outfile:arquivo,logLevel:'silent',define:{'import.meta.env':'{}'}});
   const {render,textoEstadoArquivo}=createRequire(import.meta.url)(arquivo);
   const html=render({conta:id(1),habilitado:true,dispositivos:[{usuario_id:id(2),instalacao_id:id(20),nome:'Conta A'}],disponivel:()=>true,api:{listar:async()=>({arquivos:[]})}});
-  assert.match(html,/<section aria-label="Arquivos de pendências">/);
+  assert.match(html,/<section class="suporte-arquivos" aria-label="Arquivos de pendências">/);
   assert.match(html,/Só o operador do suporte lê o arquivo; ele fica guardado por 15 dias/);
   assert.match(html,/Pedir arquivo de pendências/);assert.match(html,/Conta A · 00000000/);
   assert.doesNotMatch(html,/role="alert"/);
