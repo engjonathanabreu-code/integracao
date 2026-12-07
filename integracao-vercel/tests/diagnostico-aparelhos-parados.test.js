@@ -37,6 +37,12 @@ test('USO-C4/PEND-26: o painel é da Diretoria; o aviso das próprias instalaç�
  assert.match(c,/aparelhosComPendenciaParada\(usuarios,relatos,agora,undefined,descartes\.descartes\)/);
  assert.match(c,/minhasInstalacoesParadas\(rows,\{conta,instalacaoAtual:instalacaoDiagnostico\(\)/);
  assert.match(c,/Aparelhos com pendência há mais de 2 dias/);
+ // 07/12/2026: o painel não fica fixo; só aparece com aparelho parado, como aviso amarelo com borda.
+ assert.match(c,/if\(!parados\.length\)return aviso\|\|null;/);
+ assert.match(c,/AVISO_AMARELO=\{[^}]*background:'var\(--warning-bg,#F8EED8\)',border:'1px solid #E3B23C'/);
+ assert.doesNotMatch(c,/return <>\{aviso\}<details/);
+ // Descartar pelo aviso próprio atualiza também o painel (senão o aparelho descartado reaparece nele).
+ assert.match(c,/aposDescartarMeu=\(\)=>\{carregarMeus\(\);if\(atual\.current\.usuario\.setor==='diretoria'\)consultar\(\{silencioso:true\}\);\}/);
  // Toda a rede passa pelo módulo de transporte do relato (relato-dispositivo.js).
  assert.doesNotMatch(c,/requisicao\(|integracao_sincronizacao_dispositivos/);
 });

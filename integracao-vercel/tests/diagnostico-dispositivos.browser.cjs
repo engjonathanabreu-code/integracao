@@ -1,7 +1,7 @@
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const assert=require('node:assert/strict');
 // PEND-26: o relato e o aviso de aparelho parado não dependem mais de VITE_DIAGNOSTICO_SINCRONIZACAO.
-const abrir=async(b,semSql)=>{const p=await b.newPage();await p.goto('http://127.0.0.1:5178/tests/diagnostico-interface.html');await p.waitForFunction(()=>window.pronto);
- await p.evaluate(s=>{window.bancoSemSqlNovo=s;window.montar();},semSql);return p;};
+const abrir=async(b,semSql,outroParado=false)=>{const p=await b.newPage();await p.goto('http://127.0.0.1:5178/tests/diagnostico-interface.html');await p.waitForFunction(()=>window.pronto);
+ await p.evaluate(([s,o])=>{window.bancoSemSqlNovo=s;window.outroParado=o;window.montar();},[semSql,outroParado]);return p;};
 (async()=>{const b=await chromium.launch({headless:true});try{
  // Banco com o SQL da fase final aplicado.
  const p=await abrir(b,false);
@@ -19,10 +19,17 @@ const abrir=async(b,semSql)=>{const p=await b.newPage();await p.goto('http://127
  await aviso.waitFor({state:'detached'});
  const descarte=await p.evaluate(()=>relatorioCalls.find(c=>c.opts.method==='POST'&&String(c.url).includes('descartes')));
  assert.deepEqual(JSON.parse(descarte.opts.body),{usuario_id:'00000000-0000-4000-8000-000000000001',instalacao_id:'00000000-0000-4000-8000-000000000011',motivo:'celular trocado'});
- // Painel da Diretoria.
- await p.getByText('Diagnóstico dos dispositivos',{exact:true}).click();await p.getByRole('button',{name:'Consultar relatos'}).click();await p.getByText('Pessoa sem contato · sem relato · Estado desconhecido',{exact:true}).waitFor();
- await p.getByText('Nenhum aparelho com pendência parada há mais de 2 dias nos relatos consultados.').waitFor();
- await p.screenshot({path:'diagnostico-dispositivos.png',fullPage:true});
+ // Painel da Diretoria: sem aparelho parado de outra pessoa, nada fica fixo na tela.
+ await p.waitForTimeout(1000);
+ assert.equal(await p.getByText('Diagnóstico dos dispositivos',{exact:true}).count(),0,'o diagnóstico não fica fixo');
+ assert.equal(await p.getByRole('button',{name:'Consultar relatos'}).count(),0);
+ // Com aparelho parado de outra pessoa: aviso amarelo, com borda em outro tom.
+ const r=await abrir(b,false,true);const painel=r.getByRole('status',{name:'Diagnóstico dos dispositivos'});await painel.waitFor();
+ await painel.getByText('Aparelhos com pendência há mais de 2 dias: 1',{exact:false}).waitFor();await painel.getByText(/Pessoa sem contato · Aparelho 00000000 · sem contato há 5 dias/).waitFor();
+ const cores=await painel.evaluate(e=>{const c=getComputedStyle(e);return {fundo:c.backgroundColor,borda:c.borderTopColor,largura:c.borderTopWidth};});
+ assert.equal(cores.borda,'rgb(227, 178, 60)');assert.equal(cores.largura,'1px');assert.notEqual(cores.fundo,cores.borda);assert.notEqual(cores.fundo,'rgba(0, 0, 0, 0)');
+ await painel.getByText('Diagnóstico dos dispositivos',{exact:true}).click();await painel.getByText('Diretoria fictícia',{exact:false}).first().waitFor();
+ await r.screenshot({path:'diagnostico-dispositivos.png',fullPage:true});
  // Banco de hoje (sem o SQL): relato sem ambiente, aviso sem o botão, nenhum erro na tela.
  const q=await abrir(b,true);
  await q.waitForFunction(()=>relatorioCalls.some(c=>c.opts.method==='POST'&&!('ambiente' in JSON.parse(c.opts.body))));
