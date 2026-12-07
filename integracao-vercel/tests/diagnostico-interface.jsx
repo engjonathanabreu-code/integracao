@@ -21,7 +21,9 @@ window.fetch=async(url,opts={})=>{
  if(opts.method==='POST'){if(semSql&&'ambiente' in JSON.parse(opts.body))return json({code:'PGRST204',message:'coluna ausente'},400);return new Response(null,{status:204});}
  if(semSql&&caminho.includes(',ambiente'))return json({code:'42703',message:'coluna ausente'},400);
  const atual={usuario_id:id(1),instalacao_id:localStorage.getItem('integracao-diagnostico-instalacao'),versao:'test',ultimo_contato:new Date(Date.now()-600000).toISOString(),resumo:[]};
- return json([atual,parado].map(r=>semSql?(({ambiente,...x})=>x)(r):r));
+ // `window.outroParado`: outra pessoa com aparelho parado (o painel da Diretoria aparece).
+ const outro={usuario_id:id(2),instalacao_id:id(22),versao:'antiga',ultimo_contato:new Date(Date.now()-5*86400000-3600000).toISOString(),resumo:[{estado:'pendente_local',modulo:'clientes',codigo:'SEM_ERRO',quantidade:2}]};
+ return json([atual,parado,...(window.outroParado===true?[outro]:[])].map(r=>semSql?(({ambiente,...x})=>x)(r):r));
 };
 definirSessao({user:{id:id(1)},access_token:'token-ficticio',expires_in:3600});
 const usuarios=[{erpRef:id(1),nome:'Diretoria fictícia',ativo:true,setor:'diretoria'},{erpRef:id(2),nome:'Pessoa sem contato',ativo:true}];

@@ -489,7 +489,7 @@ function ConfigCampos({ db, mutar, setToast }) {
 
 /* ---------------- usuários ---------------- */
 function ModalUsuario({ db, inicial, editor, onSalvar, onFechar }) {
-  const [u, setU] = useState(() => (inicial ? clone(inicial) : { id: uid("u"), nome: "", email: "", setor: "comercial", funcao: "Analista", ativo: true, origem: "manual" }));
+  const [u, setU] = useState(() => (inicial ? { ...clone(inicial), nome: String(inicial.nome || ""), email: String(inicial.email || "") } : { id: uid("u"), nome: "", email: "", setor: "comercial", funcao: "Analista", ativo: true, origem: "manual" }));
   const set = (k, v) => setU((x) => ({ ...x, [k]: v }));
   const dupEmail = u.email && (db.usuarios || []).find((x) => x.id !== u.id && normalizar(x.email) === normalizar(u.email));
   const erros = [];
@@ -508,7 +508,7 @@ function ModalUsuario({ db, inicial, editor, onSalvar, onFechar }) {
         <div><label className="rot" htmlFor="umail">Endereço de acesso (e-mail)</label><input id="umail" className="inp" type="email" value={u.email || ""} onChange={(e) => set("email", e.target.value)} autoComplete="off" /></div>
         <div><label className="rot" htmlFor="ufunc">Função</label><select id="ufunc" className="inp" value={u.funcao} onChange={(e) => set("funcao", e.target.value)}>{Array.from(new Set([...FUNCOES, u.funcao])).map((f) => <option key={f}>{f}</option>)}</select></div>
       </div>
-      <div className="tag tag-neutra" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px", whiteSpace: "normal" }}>{SETORES[u.setor].nome}: {SETORES[u.setor].descricao}.</div>
+      <div className="tag tag-neutra" style={{ marginTop: 12, borderRadius: 10, padding: "8px 12px", whiteSpace: "normal" }}>{SETORES[u.setor]?.nome || "Sem setor"}{SETORES[u.setor] ? `: ${SETORES[u.setor].descricao}.` : ""}</div>
       <label className="flex items-center gap-2" style={{ marginTop: 14 }}><span className="chave"><input type="checkbox" checked={u.ativo} onChange={(e) => set("ativo", e.target.checked)} /><span /></span>Usuário ativo</label>
       {u.origem === "ERP" && <p className="ajuda">Usuário vindo do ERP. Nome e e-mail são atualizados na próxima sincronização.</p>}
       {erros.length > 0 && u.nome && <div className="msg-erro" style={{ marginTop: 10 }}>{erros.join(". ")}.</div>}
@@ -519,8 +519,8 @@ function ModalUsuario({ db, inicial, editor, onSalvar, onFechar }) {
 function SincronizarUsuariosERP({ db, onImportar, onFechar }) {
   const linhas = LEITURA_USUARIOS_ERP.map((e) => {
     const vinculado = (db.usuarios || []).find((u) => u.erpRef === e.ref) || null;
-    const primeiro = normalizar(e.nome.split(" ")[0]);
-    const parecido = !vinculado ? (db.usuarios || []).find((u) => !u.erpRef && normalizar(u.nome.split(" ")[0]) === primeiro) || null : null;
+    const primeiro = normalizar(String(e.nome || "").split(" ")[0]);
+    const parecido = !vinculado ? (db.usuarios || []).find((u) => !u.erpRef && normalizar(String(u.nome || "").split(" ")[0]) === primeiro) || null : null;
     const setorSugerido = setorDoPerfilERP(e, MAPA_TIPO_ERP);
     const avisos = [];
     if (e.tipo === "Diretor de Projetos") avisos.push("Confirme se diretor de projetos terá acesso total ou só ao setor Projeto");
@@ -597,9 +597,9 @@ function ConfigUsuarios({ db, usuario, mutar, setToast }) {
         {lista.map((u) => (
           <section key={u.id} className="card cartao-usuario" style={!u.ativo ? { opacity: 0.65 } : undefined}>
             <div className="flex items-start gap-3">
-              <span className="avatar-usuario">{u.nome.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase()}</span>
+              <span className="avatar-usuario">{String(u.nome || "").split(" ").filter(Boolean).map((x) => x[0]).slice(0, 2).join("").toUpperCase() || "?"}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
-                <strong style={{ color: "var(--titulo)", display: "flex", alignItems: "center", gap: 6 }}><Presenca online={estaOnline(u)} />{u.nome}{u.id === usuario.id && <span className="ajuda" style={{ margin: 0 }}>você</span>}</strong>
+                <strong style={{ color: "var(--titulo)", display: "flex", alignItems: "center", gap: 6 }}><Presenca online={estaOnline(u)} />{u.nome || "Usuário sem nome"}{u.id === usuario.id && <span className="ajuda" style={{ margin: 0 }}>você</span>}</strong>
                 <span className="ajuda" style={{ margin: 0, wordBreak: "break-all" }}>{u.email || "sem endereço de acesso"}</span>
               </span>
               {u.ativo ? <Tag tipo="ok">Ativo</Tag> : <Tag>Inativo</Tag>}
