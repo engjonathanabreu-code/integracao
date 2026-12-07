@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {criarExecutorSuporte,atualizarSuporteComSeguranca} from './suporte-remoto-executor.js';
 import {SUPORTE_REMOTO_HABILITADO} from './suporte-remoto-api.js';
+import {criarEnvioArquivoPendencias} from './suporte-arquivo-pendencias.js';
 
 export default function SuporteRemotoExecutor({usuario,sync}){
  const atual=useRef();atual.current={usuario,sync};
@@ -11,10 +12,14 @@ export default function SuporteRemotoExecutor({usuario,sync}){
   if(!SUPORTE_REMOTO_HABILITADO||!owner)return;
   const executor=criarExecutorSuporte({usuario:owner,sync:()=>atual.current.sync,ativo:()=>atual.current.usuario?.erpRef===owner,
    onAtualizacao:()=>{if(atual.current.usuario?.erpRef===owner)setAviso({owner,erro:false});}});
-  const passo=()=>{executor.passo().catch(()=>{});};
+  // Arquivo de pendências pedido pelo operador: canal próprio, consultado a cada
+  // minuto, depois do passo do suporte (que registra esta instalação no servidor).
+  const arquivo=criarEnvioArquivoPendencias({usuario:owner,sync:()=>atual.current.sync,ativo:()=>atual.current.usuario?.erpRef===owner});
+  let voltas=0;
+  const passo=()=>{const enviar=voltas++%2===0;executor.passo().catch(()=>{}).finally(()=>{if(enviar)arquivo.passo().catch(()=>{});});};
   passo();const timer=setInterval(passo,30000);
   globalThis.window?.addEventListener('online',passo);globalThis.window?.addEventListener('pageshow',passo);globalThis.document?.addEventListener('visibilitychange',passo);
-  return()=>{executor.fechar();clearInterval(timer);globalThis.window?.removeEventListener('online',passo);globalThis.window?.removeEventListener('pageshow',passo);globalThis.document?.removeEventListener('visibilitychange',passo);};
+  return()=>{executor.fechar();arquivo.fechar();clearInterval(timer);globalThis.window?.removeEventListener('online',passo);globalThis.window?.removeEventListener('pageshow',passo);globalThis.document?.removeEventListener('visibilitychange',passo);};
  },[owner]);
  if(!SUPORTE_REMOTO_HABILITADO||!owner)return null;
  const atualizar=async()=>{

@@ -723,12 +723,20 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       return true;
     }catch(e){if(gen===generation.current)setError(e.message);return false;}
   };
-  const exportarSomentePendencias=async()=>{
+  // O mesmo arquivo do botão e do envio ao suporte (suporte-arquivo-pendencias.js).
+  const gerarArquivoPendencias=async()=>{
     const gen=generation.current,d=diario.current;
-    if(!d||!actor.current)return;
+    if(!d||!actor.current)return null;
+    const quando=new Date(),usuario=actor.current.nome;
+    const dados=identificarExportacao(somentePendencias(await d.snapshotPendencias()),{usuario,versaoApp:VERSAO_CLIENTE,quando});conferirGeracao(gen);
+    return {dados,usuario,quando};
+  };
+  const exportarSomentePendencias=async()=>{
+    const gen=generation.current;
+    if(!diario.current||!actor.current)return;
     try{
-      const quando=new Date(),usuario=actor.current.nome;
-      const dados=identificarExportacao(somentePendencias(await d.snapshotPendencias()),{usuario,versaoApp:VERSAO_CLIENTE,quando});conferirGeracao(gen);
+      const gerado=await gerarArquivoPendencias();if(!gerado)return;
+      const {dados,usuario,quando}=gerado;
       const url=URL.createObjectURL(new Blob([JSON.stringify(dados,null,2)],{type:'application/json'}));
       try{const a=document.createElement('a');a.href=url;a.download=nomeArquivoPendencias(usuario,quando);a.click();}
       finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -901,5 +909,5 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const erroFila=pendencias.some(i=>i.estado==='persistencia_falhou')?'O navegador não conseguiu guardar uma alteração. Baixe uma cópia antes de sair.':'';
   const filaRevisavel=pendencias.some(i=>pedeRevisao(i));
   const erroGlobal=[erroFila,error,avisoExportacao].filter(Boolean).join(' ');
-  return {avisoSessao,avisoSemEnvio,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
+  return {avisoSessao,avisoSemEnvio,exportarSomentePendencias,gerarArquivoPendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
 }
