@@ -71,9 +71,11 @@ export default function DiagnosticoSincronizacao({sync,usuario,usuarios,relato=r
   const ver=()=>{if(globalThis.navigator?.onLine!==false)consultar({silencioso:true});};
   ver();const t=setInterval(ver,REVER_MEUS_MS);return()=>clearInterval(t);
  },[usuario.erpRef,usuario.setor]);
+ // Descartar pelo aviso próprio também atualiza o painel da Diretoria, que lê os mesmos descartes.
+ const aposDescartarMeu=()=>{carregarMeus();if(atual.current.usuario.setor==='diretoria')consultar({silencioso:true});};
  const aviso=meus?.length>0&&!fechado&&<section role="status" aria-label="Seus aparelhos com pendência parada" style={AVISO_AMARELO}>
   <p><strong>{meus.length>1?`${meus.length} aparelhos seus têm alterações que ainda não chegaram ao servidor.`:'Um aparelho seu tem alterações que ainda não chegaram ao servidor.'}</strong> Abra o Integração nesse aparelho, com internet, para enviar. Não limpe os dados do navegador nem reinstale: o que está lá só existe lá.</p>
-  <ul>{meus.map(r=><li key={r.instalacao_id}>{textoParado(r)}{meusDescartes&&<div><Descartar alvo={r} relato={relato} aoConcluir={carregarMeus}/></div>}</li>)}</ul>
+  <ul>{meus.map(r=><li key={r.instalacao_id}>{textoParado(r)}{meusDescartes&&<div><Descartar alvo={r} relato={relato} aoConcluir={aposDescartarMeu}/></div>}</li>)}</ul>
   <button className="btn btn-sm" onClick={()=>setFechado(true)}>Fechar</button>
  </section>;
  if(usuario.setor!=='diretoria')return aviso||null;
