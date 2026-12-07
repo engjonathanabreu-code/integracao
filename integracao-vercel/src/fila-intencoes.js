@@ -27,6 +27,7 @@ import {avisoSemOrigemGravada} from './divisao-intencoes.js';
 import {terminal} from './estado-sincronizacao.js';
 import {ehPacoteAparelho,pedidosDeCopiasAntigas} from './pacotes-aparelho.js';
 import {intencoesParaPodar,podarBytesIntencao} from './poda-intencoes.js';
+import {dependenciasSemRetencao} from './retencao-historico.js';
 
 // Protocol 2 has its own database. Legacy clients cannot write its entries.
 // An entry is one explicitly defined atomic business operation, never one table.
@@ -287,6 +288,18 @@ export function abrirFilaIntencoes({indexedDB=globalThis.indexedDB,nome='integra
     await requisicao(s.intencoes.put(item));
    }
    if(!somenteLeitura){await coalescerArquivos(s,items,tempo);await congelarEscopos(s,items,tempo);}
+   // Espera criada só pela linha de histórico aparada no aparelho (retencao-historico.js):
+   // sai da dependência guardada, com registro do que saiu. Nada é enviado nem encerrado aqui.
+   if(!somenteLeitura)for(const item of items){
+    if(item.leaseAte>tempo)continue;
+    const falsas=dependenciasSemRetencao(item,items,recursosEfetivosDaIntencao);
+    if(!falsas)continue;
+    const manter=d=>!falsas.includes(d);
+    if(Array.isArray(item.dependencias))item.dependencias=item.dependencias.filter(manter);
+    if(Array.isArray(item.escopoArquivos?.dependencias))item.escopoArquivos={...item.escopoArquivos,dependencias:item.escopoArquivos.dependencias.filter(manter)};
+    item.dependenciasRetencaoRemovidas=[...new Set([...(item.dependenciasRetencaoRemovidas||[]),...falsas])];item.atualizadoEm=tempo;
+    await requisicao(s.intencoes.put(item));
+   }
    // PEND-10: which waits no longer hold in this snapshot (liberacao-dependentes.js).
    const liberacao=liberacaoDependentes(items,tempo);
    for(const item of items){

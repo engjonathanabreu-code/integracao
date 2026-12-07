@@ -251,10 +251,24 @@ export function marcarStatusCrmRearmado(i,agora){
 // fila-intencoes checks it with the whole queue.
 export const LIMITE_REENVIOS_VERSAO=5;
 export const reenviosPorVersao=i=>Number.isSafeInteger(i?.reenvioVersao?.reenvios)&&i.reenvioVersao.reenvios>0?i.reenvioVersao.reenvios:0;
+// Recusa gravada pelo aplicativo de antes de 12/11/2026: o erro guardava só
+// {status, codigo}, sem a regra, a fase nem a marca de recusa comprovada, e a
+// fase do item ficava "preparacao" mesmo depois do envio. O pedido saiu do
+// aparelho (enviadoEm, tentativas) e o servidor respondeu 400/422: nada foi
+// gravado. Nenhuma regra de retomada reconhecia esse formato, então o item
+// ficava parado para sempre, mesmo depois de o servidor ser corrigido (caso do
+// aparelho com 23514 em processos desde 10/11/2026). 401, 403 e 404 ficam de
+// fora: sessão, permissão e registro indisponível não se resolvem reenviando.
+export const recusaFormatoAntigo=i=>{
+ const e=i?.erro;
+ return !!e&&typeof e==='object'&&i.estado==='bloqueado_validacao'&&!i.recibo&&
+  !Object.hasOwn(e,'rejeicaoConfirmada')&&!Object.hasOwn(e,'categoria')&&!Object.hasOwn(e,'fase')&&
+  [400,422].includes(e.status)&&typeof e.codigo==='string'&&Number.isFinite(i.enviadoEm)&&i.tentativas>=1;
+};
 export function podeReenviarPorVersao(i,versaoAtual,agora){
  const e=i?.erro,o=i?.original;
  return typeof versaoAtual==='string'&&!!versaoAtual&&i?.estado==='bloqueado_validacao'&&!i.recibo&&!(i.leaseAte>agora)&&
-  revisaoDeRecusa(i)&&e?.rejeicaoConfirmada===true&&(e.fase??i.fase)==='envio'&&Number.isFinite(i.enviadoEm)&&
+  (recusaFormatoAntigo(i)||revisaoDeRecusa(i)&&e?.rejeicaoConfirmada===true&&(e.fase??i.fase)==='envio')&&Number.isFinite(i.enviadoEm)&&
   Array.isArray(i.payload)&&i.payload.length>0&&!!o&&!o.legado&&
   !['conflito','versao','sessao','permissao','registro_indisponivel'].includes(e.categoria)&&e.codigo!=='PT409'&&!e.versaoEsgotada&&!CODIGOS_VERSAO_SISTEMA.includes(e.codigo)&&
   e.codigo!=='CLIENTE_SEM_VINCULO_CANONICO'&&!i.vinculoCanonicoReavaliado&&!i.vinculoFixadoReavaliado&&

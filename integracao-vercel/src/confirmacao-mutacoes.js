@@ -320,7 +320,11 @@ export const MENSAGEM_SEGUNDO_PLANO = 'Enviando em segundo plano — você pode 
 // operation id may still be confirmed later. Never treat it as "Salvo".
 export const emSegundoPlano = e => e?.code === 'CONFIRMACAO_SEGUNDO_PLANO' || e?.segundoPlano === true;
 
-export function criarConfirmacoesMutacoes({ timeout = 45000, setTimer = setTimeout, clearTimer = clearTimeout, exigeRevisao = () => false } = {}) {
+const MENSAGEM_REVISAO = 'Esta alteração precisa de revisão. As alterações continuam preservadas; confira Pendências de sincronização.';
+// `exigeRevisao(id)` may answer with its own text (a request held behind another
+// one that needs review). `conferirEm` (ms, 0 = off) asks it once, early, so a
+// request that cannot leave this device is not held for the whole timeout.
+export function criarConfirmacoesMutacoes({ timeout = 45000, conferirEm = 0, setTimer = setTimeout, clearTimer = clearTimeout, exigeRevisao = () => false } = {}) {
   const pendentes = new Map(), registros = new Map();
   const concluir = (id, erro, resultado) => {
     const registro = registros.get(id);
@@ -331,13 +335,18 @@ export function criarConfirmacoesMutacoes({ timeout = 45000, setTimer = setTimeo
     }
     const item = pendentes.get(id);
     if (!item) return;
-    pendentes.delete(id); clearTimer(item.timer);
+    pendentes.delete(id); clearTimer(item.timer); if (item.cedo != null) clearTimer(item.cedo);
     if (erro) item.reject(erro); else item.resolve(resultado);
   };
-  const expirou = id => {
+  const revisaoAgora = id => {
     let revisar = false;
-    try { revisar = !!exigeRevisao(id); } catch { revisar = false; }
-    if (revisar) return concluir(id, erroConfirmacao('Esta alteração precisa de revisão. As alterações continuam preservadas; confira Pendências de sincronização.', 'REVISAO_NECESSARIA'));
+    try { revisar = exigeRevisao(id); } catch { revisar = false; }
+    if (!revisar) return false;
+    concluir(id, erroConfirmacao(typeof revisar === 'string' ? revisar : MENSAGEM_REVISAO, 'REVISAO_NECESSARIA'));
+    return true;
+  };
+  const expirou = id => {
+    if (revisaoAgora(id)) return;
     const erro = erroConfirmacao(MENSAGEM_SEGUNDO_PLANO, 'CONFIRMACAO_SEGUNDO_PLANO');
     erro.segundoPlano = true;
     concluir(id, erro);
@@ -352,6 +361,7 @@ export function criarConfirmacoesMutacoes({ timeout = 45000, setTimer = setTimeo
     const item = { resolve, reject, promessa };
     pendentes.set(id, item);
     item.timer = setTimer(() => expirou(id), timeout);
+    if (conferirEm > 0) item.cedo = setTimer(() => { if (pendentes.get(id) === item) revisaoAgora(id); }, conferirEm);
     return promessa;
   };
   return {
