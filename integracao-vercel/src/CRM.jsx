@@ -2,6 +2,8 @@ import {criarCacheCarteira} from './carteira-cache.js';
 import {followupsPrioritarios,podeUsarAgenteComercial} from './agente-comercial-regras.js';
 import MetasVendas from './MetasVendas.jsx';
 import FollowUpCRM,{ResumoFollowUp,ResumoChatwoot} from './FollowUpCRM.jsx';
+import FollowUpGrupoCRM from './FollowUpGrupoCRM.jsx';
+import {elegiveisFollowUpGrupo} from './crm-followup-grupo.js';
 import ArquivoCRM from './ArquivoCRM.jsx';
 import InstitucionaisCRM from './InstitucionaisCRM.jsx';
 import DashboardCRM from './DashboardCRM.jsx';
@@ -70,6 +72,7 @@ export default function CRM({usuario,db,ir,mutar,abrirCliente,pedidoAgente,onReg
   const [preferenciaVisao,setPreferenciaVisao]=useState(()=>({chave:chaveVisao,modo:lerVisaoFunil(chaveVisao)}));
   const visao=preferenciaVisao.chave===chaveVisao?preferenciaVisao.modo:lerVisaoFunil(chaveVisao);
   const escolherVisao=modo=>{if(modo==='reduzido'&&visao!=='reduzido'&&document.querySelector('.crm-hf-quadro [data-edicao-pendente="true"]')){setAvisoLead('Há uma negociação em edição. Salve ou descarte antes de trocar a visualização.');return;}setPreferenciaVisao({chave:chaveVisao,modo});try{localStorage.setItem(chaveVisao,modo);}catch{/* A escolha continua disponível nesta sessão. */}};
+  const [grupoFollowUp,setGrupoFollowUp]=useState(null),[grupoSalvando,setGrupoSalvando]=useState(false);
   const [novoLead,setNovoLead]=useState(pedidoAgente?.tipo==='Lead');
   const [arquivar,setArquivar]=useState(null),[motivoArquivo,setMotivoArquivo]=useState('');
   const [comerciaisLead,setComerciaisLead]=useState(null),[erroComerciais,setErroComerciais]=useState('');
@@ -119,6 +122,7 @@ export default function CRM({usuario,db,ir,mutar,abrirCliente,pedidoAgente,onReg
   const reurb=carteira==='reurb',filtros={busca,responsavel};
   const filtrados=filtrarItens(carteiraDados.cards,filtros),cards=filtrados.map(i=>i.card);
   const abertos=filtrados.filter(i=>ETAPAS_ABERTAS.includes(i.etapa)),cadastrosFiltrados=filtrarItens(carteiraDados.semCartao,filtros);
+  const elegiveisGrupo=elegiveisFollowUpGrupo(abertos,m.dados?.followups);
   const itemPorId=new Map(carteiraDados.cards.map(i=>[i.id,i]));
   const followupsDaCarteira=followupsPrioritarios(cards,m.dados?.followups||[],usuario);
   const itensFollowup=podeUsarAgenteComercial(usuario)?followupsDaCarteira.map(f=>itemPorId.get(f.card.id)).filter(Boolean):null;
@@ -166,6 +170,8 @@ export default function CRM({usuario,db,ir,mutar,abrirCliente,pedidoAgente,onReg
     <div className="crm-carteiras" role="group" aria-label="Tipo de cliente">{[['reurb','CRM Reurb'],['institucional','CRM Institucional']].map(([id,nome])=><button key={id} className={`btn crm-aba${carteira===id?' btn-primario':''}`} aria-pressed={carteira===id} onClick={()=>trocarCarteira(id)}>{nome}</button>)}</div>
     {reurb&&<div className="crm-abas" role="group" aria-label="Seções do CRM">{abasUso.map(botaoAba)}<span className="crm-abas-sep" aria-hidden="true"/>{abasGestao.map(botaoAba)}</div>}
     {comFiltros&&<div className="crm-acoes"><input className="inp" aria-label="Buscar no CRM" placeholder="Nome, CPF, telefone ou município" value={busca} onChange={e=>setBusca(e.target.value)}/>{acesso.admin&&<select className="inp" aria-label="Filtrar comercial" value={responsavel} onChange={e=>setResponsavel(e.target.value)}><option value="">Todos os comerciais</option>{comerciais.map(u=><option key={u.id} value={u.erpRef}>{u.nome}</option>)}{opcoesResponsavel(carteiraDados.cards,db.usuarios).map(o=><option key={o.valor} value={o.valor}>{o.rotulo}</option>)}</select>}</div>}
+    {reurb&&m.dados&&['hoje','funil'].includes(aba)&&<button type="button" className="btn" disabled={m.ocupado||elegiveisGrupo.length<2} onClick={()=>{setGrupoSalvando(false);setGrupoFollowUp(usuario.id);}}>Agendar FollowUp em grupo</button>}
+    {grupoFollowUp===usuario.id&&<FichaCliente titulo="Agendar FollowUp em grupo" compacta ocupado={grupoSalvando} fechar={()=>setGrupoFollowUp(null)}><FollowUpGrupoCRM key={usuario?.id} itens={elegiveisGrupo} ocupado={grupoSalvando} setOcupado={setGrupoSalvando} atualizar={m.atualizar} fechar={()=>setGrupoFollowUp(null)}/></FichaCliente>}
     {reurb&&aba==='funil'&&<div className="crm-visoes" role="group" aria-label="Visualização do funil"><span>Visualização</span>{visoesFunil.map(([id,nome])=><button key={id} className={`btn btn-sm${visao===id?' btn-primario':''}`} aria-pressed={visao===id} onClick={()=>escolherVisao(id)}>{nome}</button>)}</div>}
     {reurb&&aba==='funil'&&<p className="ajuda">Clientes marcados como Cliente ativo saem das colunas do funil e ficam na lista Clientes ativos, abaixo delas. A ativação fica registrada{acesso.admin?' no relatório Clientes ativados do Dashboard comercial':' para os relatórios de desempenho'}.</p>}
     <EstadoModulo modulo={m}/>

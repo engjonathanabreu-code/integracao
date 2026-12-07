@@ -1,3 +1,4 @@
+import {enderecoDaUnidade,temEnderecoDaUnidade} from './endereco-unidade.js';
 import {numeroExtenso} from './cadastros-prf.js';
 import {numeroDinheiro as parseNum} from './leitor-dinheiro.js';
 import {ENTRADA_PARCELADA,calcularEntradaParcelada,descreverEntradaParcelada,ultimaParcela} from './condicoes-venda.js';
@@ -47,7 +48,7 @@ export function textoPagamentoCondicoes(c){
  if(modalidade.startsWith('Custeado'))return 'Os serviços são custeados integralmente pela prefeitura, conforme o contrato firmado com o município.';
  const data=v=>v.split('-').reverse().join('/');
  if(modalidade==='À vista')return 'O valor de '+moedaExtenso(c.valorTotal)+' será pago à vista'+(c.primeiroVencimento?', até '+data(c.primeiroVencimento):'')+'.';
- const entrada=modalidade==='Entrada e parcelas'?'Em um pagamento inicial no valor de '+moedaExtenso(c.entrada)+', a ser pago no ato da assinatura deste contrato, mais ':'';
+ const entrada=modalidade==='Entrada e parcelas'?'Em um pagamento inicial no valor de '+moedaExtenso(c.entrada)+' e mais ':'';
  const dia=Number(c.diaVencimento);
  return entrada+quantidadeParcelas(c.parcelas)+' de '+moedaExtenso(c.valorParcela)+(dia?' com vencimento no dia '+dia+' ('+numeroExtenso(dia)+') de cada mês':'')+(c.primeiroVencimento?', com primeiro vencimento em '+data(c.primeiroVencimento):'')+'.';
 }
@@ -64,19 +65,28 @@ function textosGratuidade(c){
   pagamento:'Nenhum pagamento é devido pela CONTRATANTE em razão deste contrato.',
  };
 }
-const COBRANCA_CONTRATO=['5.2. O pagamento referente à prestação de serviços contratados por este contrato começará a ser efetuado após a assinatura de contratos.',
+const COBRANCA_CONTRATO=['5.2. O pagamento referente à prestação dos serviços observará as condições e os vencimentos convencionados nesta cláusula.',
  '5.3. Fica desde já estabelecido que, o atraso no pagamento do boleto nas condições aqui convencionados, a CONTRATANTE estará automaticamente em mora, arcando com juros de 1% (um por cento) ao mês referente ao boleto mais multa de 5% (cinco por cento) sobre a parcela em atraso.',
  '5.4. Após a conclusão e entrega dos serviços pela CONTRATADA, dar-se-á como resolvido o objeto do contrato.',
  '5.5. Em caso de atraso consecutivo no pagamento de 4 (quatro) boletos, o presente contrato poderá ser rescindido automaticamente pela CONTRATADA com direito a cobrança de multa de 20% (vinte por cento) do valor integral do contrato estipulado na cláusula terceira, e poderá ser a CONTRATANTE executada judicialmente.'];
 const COBRANCA_GRATUITA=['5.2. Após a conclusão e entrega dos serviços pela CONTRATADA, dar-se-á como resolvido o objeto do contrato.'];
 // Itens 5.2 em diante da cláusula quinta, já como parágrafos do modelo.
 export const cobrancaContrato=c=>(contratoGratuito(c)?COBRANCA_GRATUITA:COBRANCA_CONTRATO).map(t=>'{{p:'+esc(t)+'}}').join('\n');
-// Cláusula 1.2: uma frase por unidade do cliente. Com uma unidade, o texto da transcrição.
-// As unidades do cliente ficam no mesmo endereço do imóvel (o cadastro não tem endereço por unidade).
+// Cláusula 1.2: mantém a redação anterior se nenhuma unidade tem endereço próprio.
+function enderecoProprioContrato(unidade){
+ const e=enderecoDaUnidade({},unidade);
+ return [e.logradouro,e.numero?`nº ${e.numero}`:'',e.complemento,e.bairro?`bairro ${e.bairro}`:'',e.localidade,
+  [e.municipio,e.uf].filter(Boolean).join('/'),e.cep?`CEP ${e.cep}`:''].map(v=>String(v??'').trim()).filter(Boolean).join(', ');
+}
 export function clausulaUnidadesContrato(d){
  const lista=Array.isArray(d.listaUnidades)?d.listaUnidades:[],m2=a=>(a||'____________')+' m²',endereco=d.enderecoImovelContrato??'____________';
- if(lista.length<2)return 'A unidade imobiliária a ser regularizada, código de processo '+(d.codigo??'____________')+', possui área de '+m2(d.area)+' e está localizada na '+endereco+'.';
+ const enderecoDa=(u)=>temEnderecoDaUnidade(u)?enderecoProprioContrato(u):endereco;
+ if(lista.length<2)return 'A unidade imobiliária a ser regularizada, código de processo '+(d.codigo??'____________')+', possui área de '+m2(d.area)+' e está localizada na '+enderecoDa(lista[0])+'.';
  const itens=lista.map(u=>'unidade '+u.codigo+', com '+m2(u.area));
+ if(lista.some(temEnderecoDaUnidade)){
+  const identificadas=itens.map((item,i)=>`${item}, endereço: ${enderecoDa(lista[i])}`);
+  return 'As unidades imobiliárias a serem regularizadas, código de processo '+(d.codigo??'____________')+', são: '+identificadas.join('; ')+'.';
+ }
  return 'As unidades imobiliárias a serem regularizadas, código de processo '+(d.codigo??'____________')+', estão localizadas na '+endereco+' e possuem as seguintes áreas: '+itens.slice(0,-1).join('; ')+'; e '+itens.at(-1)+'.';
 }
 export function dadosContrato(d){

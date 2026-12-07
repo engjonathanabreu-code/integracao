@@ -1,3 +1,4 @@
+import { temEnderecoIndividual } from './endereco-requerente.js';
 import { menorDeIdade } from './pessoa-menor.js';
 import { secaoRecolhida, progressoFichaContrato, cepDoNucleo } from './ficha-progresso.js';
 import { normalizarCodigoMorador, erroCodigoMorador } from "./codigo-morador.js";
@@ -204,6 +205,24 @@ function BlocoEndereco({ form, base, dis, aoCopiar, rotuloCopiar }) {
   );
 }
 
+function EnderecoIndividual({ form, base, pessoa, dis }) {
+  const path = `${base}.enderecoResidencial`;
+  const salvoNoRascunho = temEnderecoIndividual(getPath(form.rascunho, base));
+  const [aberto, setAberto] = useState(false);
+  const proprio = salvoNoRascunho || (!dis && aberto);
+  if (dis && !proprio) return null;
+  return (
+    <fieldset className="grupo-campo" style={{ marginTop: 10 }}>
+      <legend>Residência de {pessoa}</legend>
+      <label className="flex items-center gap-2" style={{ marginBottom: proprio ? 10 : 0 }}>
+        <input type="checkbox" checked={proprio} disabled={dis} onChange={(e) => { setAberto(e.target.checked); if (!e.target.checked && salvoNoRascunho) form.set(path, null); }} />
+        Informar endereço diferente do compartilhado
+      </label>
+      {proprio && <BlocoEndereco form={form} base={path} dis={dis} />}
+    </fieldset>
+  );
+}
+
 // Lista editável de pessoas ligadas ao processo (outros requerentes ou ocupantes)
 function ListaPessoas({ form, chave, dis, perm, titulo, vazio, novo, cabecalho }) {
   const lista = getPath(form.rascunho, chave) || [];
@@ -269,12 +288,14 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
     requerente: (
       <Secao titulo="Requerente" nota={ehPJ(req) ? "Pessoa jurídica: o contrato e a procuração saem em nome da empresa, assinados pelo representante legal." : ""}>
         <BlocoPessoa form={form} base="requerente" papel="requerente" dis={disCad} perm={perm} crm={crm} permitirPJ representantes={representantes.slice(1)} campoCodigoMorador={<Campo form={form} rot="Código do cliente" path="codigo" dis={disCad} fmt={normalizarCodigoMorador} erro={rascunho.codigo !== p.codigo ? erroCodigoMorador(rascunho.codigo, (db._baseArquivo || db).processos, p) : ""} ajuda="A alteração será aplicada ao salvar o cadastro." />} />
+        <EnderecoIndividual form={form} base="requerente" pessoa={req.nome || "requerente principal"} dis={disCad} />
         <ExtrasSecao defs={defs} secaoId="requerente" form={form} dis={disCad} />
       </Secao>
     ),
     conjuge: mostraConj ? (
       <Secao titulo="Cônjuge ou companheiro(a)">
         <BlocoPessoa form={form} base="conjuge" papel="conjuge" dis={disCad} perm={perm} />
+        <EnderecoIndividual form={form} base="conjuge" pessoa={rascunho.conjuge.nome || "cônjuge"} dis={disCad} />
         <ExtrasSecao defs={defs} secaoId="conjuge" form={form} dis={disCad} />
       </Secao>
     ) : null,
@@ -298,10 +319,12 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
                     {unidadesDe(pd).length > 1 && <Campo form={form} rot="Unidade" path={`${B}.unidadeId`} opcoes={unidadesDe(pd).map((u, k) => ({ v: u.id, t: codigoUnidade(pd, k) }))} vazio="Todas as unidades" dis={disCad} />}
                   </div>
                   <BlocoPessoa form={form} base={`${B}.pessoa`} papel="requerente" dis={disCad} perm={perm} crm={crm} permitirPJ={c.tipo === "juridica"} representantes={representantes.filter((r) => r.v !== c.id)} />
+                  <EnderecoIndividual form={form} base={`${B}.pessoa`} pessoa={c.pessoa.nome || `requerente ${i + 2}`} dis={disCad} />
                   {conj && (
                     <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 10 }}>
                       <div className="rot" style={{ marginBottom: 8 }}>Cônjuge ou companheiro(a) de {c.pessoa.nome || "requerente"}</div>
                       <BlocoPessoa form={form} base={`${B}.conjuge`} papel="conjuge" dis={disCad} perm={perm} />
+                      <EnderecoIndividual form={form} base={`${B}.conjuge`} pessoa={c.conjuge?.nome || "cônjuge"} dis={disCad} />
                     </div>
                   )}
                 </div>
@@ -332,7 +355,7 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
       </Secao>
     ),
     endereco: (
-      <Secao titulo="Endereço de residência" nota="Onde o requerente mora hoje. Se for o próprio imóvel em regularização, copie do endereço do imóvel.">
+      <Secao titulo="Endereço de residência" nota="Endereço compartilhado por padrão. Para informar outro endereço, abra o cadastro da pessoa. O endereço do imóvel em regularização continua separado.">
         {!disCad && cepDoNucleo(nucleoDraft, rascunho.endereco) && <div style={{ marginBottom: 10 }}><button type="button" className="btn btn-sm" onClick={() => form.set("endereco.cep", cepDoNucleo(nucleoDraft, rascunho.endereco))}><MapPin size={13} />Usar o CEP do núcleo ({cepDoNucleo(nucleoDraft, rascunho.endereco)})</button></div>}
         <BlocoEndereco form={form} base="endereco" dis={disCad} aoCopiar={() => copiarEndereco("enderecoImovel", "endereco")} rotuloCopiar="Usar o endereço do imóvel" />
         <ExtrasSecao defs={defs} secaoId="endereco" form={form} dis={disCad} />
@@ -430,4 +453,4 @@ function AbaCadastro({ p, db, rascunho, setRascunho, iaPaths, faltando, perm, ca
   );
 }
 
-export { AbaCadastro };
+export { AbaCadastro, BlocoEndereco };

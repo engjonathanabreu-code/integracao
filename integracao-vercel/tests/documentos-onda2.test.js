@@ -1,3 +1,4 @@
+import * as residencias from '../src/endereco-requerente.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -81,7 +82,8 @@ export function carregarDadosDocumento(extra={}){
   temValor:o=>!!o&&Object.values(o).some(Boolean),fmtCPF:x=>x,fmtCNPJ:x=>x,dataBR:v=>String(v).slice(0,10).split('-').reverse().join('/'),
   gerarQualificacao:()=>({texto:'Qualificação.'}),assinantesDocumento:()=>[],textoDevolucao:()=>'',textoCompromissos:()=>'',codigosUnidades:p=>unidadesDe(p).map((_,i)=>codigoUnidade(p,i)),
   reais:v=>'R$ '+v,tempoDesde:()=>'',textoPagamento:()=>'',...extra};
- vm.createContext(ctx);
+ Object.assign(ctx,residencias);
+vm.createContext(ctx);
  vm.runInContext(declaracoes('AbaComercialCliente.jsx','enderecoLinha','dadosDocumento')+';this.dados=dadosDocumento;',ctx);
  return ctx.dados;
 }
@@ -115,6 +117,19 @@ test('DOC-C10: contrato lista todas as unidades do cliente, com a área de cada 
  assert.match(um,/1\.2\. A unidade imobiliária a ser regularizada, código de processo TESTE-001, possui área de 200 m² e está localizada na Rua das Flores, nº 123, Município Exemplo\/SC\./);
 });
 
+test('contrato distingue endereço próprio do lote B do endereço do imóvel e da residência',()=>{
+ const dadosDocumento=carregarDadosDocumento();
+ const p=morador({endereco:{logradouro:'Rua de Residência'},enderecoImovel:{logradouro:'Rua do Imóvel'},unidades:[
+  {id:'u1',area:'200'},{id:'u2',area:'150',enderecoImovel:{logradouro:'Rua do Lote B',municipio:'Cidade do Lote B',uf:'RS',cep:'90000-001'}},
+ ]});
+ const d=dadosDocumento(db,p,{nome:'Teste'});
+ const t=texto(montar('contrato',{...dadosExemplo,...d,condicoes:parcelado},{},{}));
+ assert.match(t,/unidade TESTE_001A, com 200 m², endereço: Rua do Imóvel, Município Exemplo\/SC; unidade TESTE_001B, com 150 m², endereço: Rua do Lote B, Cidade do Lote B\/RS, CEP 90000-001/);
+ assert.doesNotMatch(t,/Rua de Residência/);
+ const h=montar('contrato',{...dadosExemplo,...d,condicoes:parcelado,listaUnidades:d.listaUnidades.map((u,i)=>i?{...u,enderecoImovel:{logradouro:'Rua <a-test> & lote'}}:u)},{},{});
+ assert.match(h,/Rua &lt;a-test&gt; &amp; lote/);
+ assert.doesNotMatch(h,/<a-test>/);
+});
 test('DOC-C8: documento gerado guarda código do conteúdo e versão do modelo',async()=>{
  const {identificacaoDocumento,textoIdentificacao}=await import('../src/documento-registro.js');
  const a=await identificacaoDocumento({html:'<p>Contrato A</p>',modelo:'{{p:modelo}}',proprio:false});

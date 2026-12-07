@@ -19,7 +19,7 @@ async function extrair(download){
     const b=window.baseFixture,c=b.fin_receb_clientes[0];c.cpf_cnpj='52998224725';
     b.integracao_moradores.push({colecao:'processos',registro_id:c.id,referencia_id:c.id,referencia_tabela:'fin_receb_clientes',dados:{
      nucleoId:b.processos_kanban[0].id,etapa:4,requerente:{estadoCivil:'Casado(a)',profissao:'Autônomo'},
-     conjuge:{nome:'Conjugue Teste',cpf:'11144477735',profissao:'Professora',beneficiario:'nao'},
+     conjuge:{nome:'Conjugue Teste',cpf:'11144477735',profissao:'Professora',renda:'750,50',beneficiario:'nao'},
      corequerentes:[{id:'outro-teste',tipo:'normal',pessoa:{nome:'Pessoa Requerente B',cpf:'12345678909'}}],
      endereco:{logradouro:'Rua Fictícia',numero:'12'},social:{rendaFamiliar:'2400',modalidade:'REURB-S'}
     }});
@@ -44,7 +44,7 @@ async function extrair(download){
     const texto=await extrair(await dl);
     assert.ok(texto.includes(esperado));assert.ok(texto.includes(cpf));assert.ok(!texto.includes('529.982.247-25'));
     assert.ok(!texto.includes('Morador Teste'));
-    if(op==='conjuge')assert.ok(texto.includes('2.400,00'));
+    if(op==='conjuge'){assert.ok(texto.includes('750,50'));assert.ok(!texto.includes('2.400,00'));}
     else assert.ok(texto.includes('VERACIDADE DAS INFORMAÇÕES'));
     await modal.getByRole('button',{name:'Fechar',exact:true}).last().click();
    }

@@ -1,3 +1,4 @@
+import { complementoResidencial } from './endereco-requerente.js';
 import {criarConfirmacaoMeta} from './confirmacao-criacao-meta.js';
 import {exigirAcao} from './atribuicoes-api.js';
 import {acaoPermitida} from './permissoes-contrato.js';
@@ -2638,14 +2639,14 @@ function gerarQualificacao(p, modo) {
   const regime = (x) => (x.estadoCivil === "Casado(a)" ? `, casados sob o regime de ${minus(token(x.regimeBens, "regime de bens"))}` : ", em união estável");
   let t = pessoa(r, "requerente", true);
   if (casal) t += `, e ${pessoa(c, "cônjuge", false)}${regime(r)}`;
-  t += `, ${flexionarGenero(endTxt(p.endereco, !!casal), casal ? "" : r.sexo)}`;
+  t += `, ${complementoResidencial(p, r, casal ? c : null, (end, plural, sexo) => flexionarGenero(endTxt(end, plural), sexo))}`;
   outros.forEach((o, i) => {
     const rot = o.pessoa.nome || `requerente ${i + 2}`;
     const conj = !ehPJ(o.pessoa) && COM_CONJUGE.includes(o.pessoa.estadoCivil) && o.conjuge?.nome && o.conjuge.beneficiario !== "nao";
     t += `; e ${pessoa(o.pessoa, rot, true)}`;
     if (conj) t += `, e ${pessoa(o.conjuge, `cônjuge de ${rot}`, false)}${regime(o.pessoa)}`;
     if (o.tipo === "menor" || o.tipo === "representado") { const rep = o.representanteId === "principal" ? r.nome : (p.corequerentes || []).find((k) => k.id === o.representanteId)?.pessoa?.nome; t += `, neste ato ${flexionarGenero("representado(a)", o.pessoa.sexo)} por ${token(rep, `representante de ${rot}`)}`; }
-    t += `, ${flexionarGenero(endTxt(p.endereco, !!conj), conj ? "" : o.pessoa.sexo)}`;
+    t += `, ${complementoResidencial(p, o.pessoa, conj ? o.conjuge : null, (end, plural, sexo) => flexionarGenero(endTxt(end, plural), sexo))}`;
   });
   return { texto: `${t}.`.replace(/\s+,/g, ",").replace(/\.\./g, "."), faltas };
 }
@@ -4917,8 +4918,8 @@ const MODELOS_DOC = {
   },
   dec_renda: {
     nome: "Declaração de renda",
-    corpo: `{{titulo:DECLARAÇÃO DE RENDA FAMILIAR}}
-{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que a renda mensal do seu grupo familiar é de aproximadamente <strong>{{renda}}</strong>.}}
+    corpo: `{{titulo:DECLARAÇÃO DE RENDIMENTOS INDIVIDUAIS}}
+{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que sua renda mensal individual é de <strong>{{renda}}</strong>.{{trecho_residencia_declarante}}}}
 {{p:A declaração é apresentada para fins de enquadramento na modalidade {{modalidade}} da regularização fundiária, nos termos da Lei 13.465/2017, ciente de que a falsidade da informação implica as sanções previstas em lei.}}
 {{assinatura}}`,
   },
@@ -4926,13 +4927,14 @@ const MODELOS_DOC = {
     nome: "Termo de responsabilidade pela veracidade das informações",
     corpo: `{{titulo:TERMO DE RESPONSABILIDADE PELA VERACIDADE DAS INFORMAÇÕES}}
 {{p:{{qualificacao}}, declara, para instrução do processo de regularização fundiária urbana referente à unidade {{unidades}}, no núcleo {{nucleo}}, em {{municipio}}, que as informações prestadas e os documentos apresentados por si correspondem à realidade, conforme seu conhecimento na data deste termo.}}
-{{p:Compromete-se a comunicar ao responsável pelo atendimento qualquer correção ou alteração relevante de que tenha conhecimento e está ciente de que informações ou documentos falsos podem acarretar as consequências previstas em lei.}}
+{{p:Compromete-se a comunicar ao responsável pelo atendimento qualquer correção ou alteração relevante de que tenha conhecimento. O termo integra a instrução do procedimento administrativo de Reurb, previsto no art. 28 da Lei nº 13.465/2017, e não substitui a análise do Município, a expedição da Certidão de Regularização Fundiária ou o registro imobiliário.}}
+{{p:O declarante está ciente de que omitir deliberadamente informação que deveria constar de documento, ou inserir ou mandar inserir declaração falsa, pode configurar falsidade ideológica nos termos do art. 299 do Decreto-Lei nº 2.848/1940 (Código Penal), quando presentes os requisitos legais, inclusive a finalidade de prejudicar direito, criar obrigação ou alterar a verdade sobre fato juridicamente relevante.}}
 {{assinatura}}`,
   },
   dec_endereco: {
     nome: "Declaração de residência",
     corpo: `{{titulo:DECLARAÇÃO DE RESIDÊNCIA}}
-{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que reside na {{endereco}}{{trecho_cep}}, em {{municipio}}, e que não possui comprovante de residência em seu nome.}}
+{{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que reside na {{endereco}}{{trecho_cep}}, em {{municipioResidencia}}, e que não possui comprovante de residência em seu nome.}}
 {{p:A declaração é apresentada para fins de instrução do processo de regularização fundiária da unidade {{unidades}}, no núcleo {{nucleo}}.}}
 {{assinatura}}`,
   },
@@ -4942,7 +4944,12 @@ const MODELOS_DOC = {
 {{p:{{qualificacao}}, <strong>DECLARA</strong>, sob as penas da lei, que exerce a posse do imóvel situado na {{enderecoImovel}}, no núcleo {{nucleo}}, com área aproximada de {{area}} m², de forma mansa, pacífica, contínua e sem oposição de terceiros, há {{tempoPosse}}.}}
 {{p:<strong>Histórico da posse:</strong> {{historicoPosse}}}}
 {{p:Declara ainda que utiliza o imóvel para fins de moradia, que desconhece qualquer ação judicial sobre a área e que não é proprietário de outro imóvel.}}
-{{assinatura_com_conjuge}}`,
+{{assinatura_com_conjuge}}
+{{p:<strong>Testemunhas da posse</strong>}}
+{{p:<strong>Testemunha 1</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}
+{{p:<strong>Testemunha 2</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}
+{{p:<strong>Testemunha 3</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}
+{{p:<strong>Testemunha 4</strong> · Nome: _______________________________________<br/>CPF: _________________________ · Assinatura: ___________________________}}`,
   },
   distrato: {
     nome: "Distrato do contrato",
@@ -4994,13 +5001,16 @@ function blocoAssinaturaTodos(d) {
 <table data-assinaturas="true" style="width:100%;margin-top:26px">${linhas.join("")}</table>`;
 }
 function valoresDocumento(d, extras = {}) {
-  const qualifica = d.qualificacaoCompleta && !/\[[^\]]+\]/.test(d.qualificacaoCompleta) ? d.qualificacaoCompleta.replace(/\.$/, "") : d.tipoDocumento === "CNPJ" ? `${d.nome}, pessoa jurídica inscrita no CNPJ sob o nº ${d.cpf}, com sede na ${d.endereco}, em ${d.municipio}` : flexionarGenero(`${d.nome}, ${d.nacionalidade}, ${d.estadoCivil}, ${d.profissao}, inscrito(a) no ${d.tipoDocumento || "CPF"} sob o nº ${d.cpf}, portador(a) do documento de identidade nº ${d.rg}, residente na ${d.endereco}, em ${d.municipio}`, d.sexo);
+  const municipioResidencia = d.municipioResidencia ?? d.municipio;
+  const qualifica = d.qualificacaoCompleta && !/\[[^\]]+\]/.test(d.qualificacaoCompleta) ? d.qualificacaoCompleta.replace(/\.$/, "") : d.tipoDocumento === "CNPJ" ? `${d.nome}, pessoa jurídica inscrita no CNPJ sob o nº ${d.cpf}, com sede na ${d.endereco}, em ${municipioResidencia || "____________"}` : flexionarGenero(`${d.nome}, ${d.nacionalidade}, ${d.estadoCivil}, ${d.profissao}, inscrito(a) no ${d.tipoDocumento || "CPF"} sob o nº ${d.cpf}, portador(a) do documento de identidade nº ${d.rg}, residente na ${d.endereco}, em ${municipioResidencia || "____________"}`, d.sexo);
   return {
     ...Object.fromEntries(Object.entries(d).map(([k,v]) => [k, typeof v === "string" ? escaparHtml(v) : v])),
     ...dadosContrato(d),
     qualificacao: escaparHtml(qualifica),
     assinatura_todos: blocoAssinaturaTodos(d),
     trecho_conjuge: d.conjuge ? escaparHtml(`, sendo ${d.conjuge}, CPF ${d.cpfConjuge || "____________"}, seu cônjuge ou companheiro(a)`) : "",
+    municipioResidencia: escaparHtml(municipioResidencia || "____________"),
+    trecho_residencia_declarante: d.residenciaDeclarante ? escaparHtml(` Endereço do declarante: ${d.residenciaDeclarante}.`) : "",
     trecho_cep: d.cep ? escaparHtml(`, CEP ${d.cep}`) : "",
     observacoes_pagamento: d.condicoes?.observacoes ? escaparHtml(` ${d.condicoes.observacoes}`) : "",
     procuradores: escaparHtml(extras.procuradores || "____________"),

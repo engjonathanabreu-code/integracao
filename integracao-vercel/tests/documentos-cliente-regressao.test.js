@@ -1,17 +1,18 @@
+import * as residencias from '../src/endereco-requerente.js';
 import {cpfDispensado} from '../src/pessoa-menor.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
+import {numeroDinheiro} from '../src/leitor-dinheiro.js';
 import {parseHTML} from 'linkedom';
 import {montar,dadosExemplo} from './documentos-comerciais.fixture.js';
 import {preenchido,ehPJ} from '../src/requisitos-moradores.js';
-import {documentoPorDeclarante} from '../src/declarantes-comerciais.js';
+import {documentoPorDeclarante,modeloRendaRotulaValorComoFamiliar} from '../src/declarantes-comerciais.js';
 import {documentoComBloqueio,pendenciasDocumento,unirPendencias} from '../src/documentos-bloqueio.js';
 import {ENTRADA_PARCELADA,validarCondicoesVenda} from '../src/condicoes-venda.js';
 import {declaracoes} from './helpers/fonte-src.mjs';
-const source=fs.readFileSync(new URL('../src/AbaComercialCliente.jsx',import.meta.url),'utf8');
-const ctx={preenchido,ehPJ,cpfDispensado,documentoPorDeclarante,ENTRADA_PARCELADA,validarCondicoesVenda,documentoComBloqueio,pendenciasDocumento,unirPendencias};vm.createContext(ctx);
+const ctx={numeroDinheiro,preenchido,ehPJ,cpfDispensado,documentoPorDeclarante,modeloRendaRotulaValorComoFamiliar,ENTRADA_PARCELADA,validarCondicoesVenda,documentoComBloqueio,pendenciasDocumento,unirPendencias};Object.assign(ctx,residencias);
+vm.createContext(ctx);
 vm.runInContext(declaracoes('AbaComercialCliente.jsx','faltandoPara')+';this.verificar=faltandoPara;',ctx);
 test('CNPJ satisfaz identificação de PJ sem exigir CPF, endereço ausente vira pendência',()=>{
  const doc={precisa:['nome','cpf','endereco']},p={requerente:{tipoPessoa:'juridica',nome:'Empresa',cnpj:'29212382000107'}};
@@ -29,10 +30,43 @@ test('assinatura e qualificação de PJ usam CNPJ',()=>{
  const html=montar('procuracao',{...dadosExemplo,tipoDocumento:'CNPJ',qualificacaoCompleta:'',nome:'Empresa',cpf:'29.212.382/0001-07'},{},{procuradores:'Representante'});
  assert.match(html,/CNPJ 29\.212/);assert.doesNotMatch(html,/inscrito\(a\) no CPF|Empresa, brasileira/);
 });
-test('renda numérica zero é formatada e renda ausente continua em branco',()=>{
- const expr=source.match(/renda: (preenchido\(p\.social\?\.rendaFamiliar\)[^\n]+),/)[1];
- const avaliar=new Function('p','preenchido','reais','parseNum','return '+expr);
- const reais=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
- assert.match(avaliar({social:{rendaFamiliar:0}},preenchido,reais),/0,00/);
- assert.equal(avaliar({social:{}},preenchido,reais),'____________');
+test('renda individual ausente ou inválida bloqueia mesmo com valor familiar; zero é válido',()=>{
+ const doc={id:'dec_renda',precisa:['nome','cpf','renda']};
+ const p={requerente:{nome:'Titular Teste',renda:'700,00'},social:{rendaFamiliar:'8500,00'}};
+ const declarante={pessoa:{nome:'Outro requerente'},falta:[]};
+ const faltas=()=>Array.from(ctx.verificar(doc,{},p,declarante));
+ for(const invalido of [undefined,'','-3','texto',-3]){
+  declarante.pessoa.renda=invalido;
+  assert.deepEqual(faltas(),['renda mensal individual válida no cadastro do declarante']);
+ }
+ for(const valido of [0,'0,00','3.750,50',1250]){declarante.pessoa.renda=valido;assert.deepEqual(faltas(),[]);}
+});
+test('modelo de posse reserva quatro espaços para testemunhas; termo contextualiza sem declarar crime automático',()=>{
+ const posse=montar('dec_posse',dadosExemplo,{},{});
+ assert.deepEqual([...posse.matchAll(/<strong>Testemunha (\d)<\/strong>/g)].map(x=>x[1]),['1','2','3','4']);
+ assert.equal(Array.from(posse.matchAll(/CPF: _+ · Assinatura: _+/g)).length,4);
+ const termo=montar('termo_veracidade',dadosExemplo,{},{});
+ assert.match(termo,/art\. 28 da Lei nº 13\.465\/2017/);
+ assert.match(termo,/pode configurar falsidade ideológica.*art\. 299.*quando presentes os requisitos legais/);
+ assert.match(termo,/não substitui a análise do Município/);
+});
+test('modelo próprio que rotula o valor como familiar impede emitir renda individual',()=>{
+ const doc={id:'dec_renda',precisa:['renda']},p={requerente:{nome:'Titular'}},declarante={pessoa:{nome:'Outra pessoa',renda:1234.56},falta:[]};
+ const antigos=[
+  '{{titulo:DECLARAÇÃO DE RENDA FAMILIAR}}\n{{p:Valor informado {{renda}}.}}',
+  '<h1>Declaração de Renda Familiar</h1><p>Valor {{renda}}</p>',
+  '{{p:O valor de {{renda}} corresponde à renda familiar.}}',
+  '{{p:Declaro que meu grupo familiar recebe {{renda}} por mês.}}',
+  '{{p:Declaro que a renda mensal do seu grupo familiar é de\n<strong>{{renda}}</strong>.}}',
+ ];
+ for(const modelo of antigos){
+  assert.equal(modeloRendaRotulaValorComoFamiliar(modelo),true,modelo);
+  assert.match(Array.from(ctx.verificar(doc,{},p,declarante,modelo))[0],/revisar o modelo personalizado em Configurações/);
+  assert.deepEqual(Array.from(ctx.verificar({id:'dec_endereco',precisa:[]},{},p,declarante,modelo)),[]);
+ }
+ for(const modelo of [
+  '{{titulo:Declaração de renda individual}}\n{{p:Renda individual de {{renda}}. Renda familiar apurada separadamente.}}',
+  '{{p:Para apuração de renda familiar, declaro renda mensal individual de {{renda}}.}}',
+  '{{p:Renda pessoal: {{renda}}.}}\n{{p:Para a renda familiar, serão solicitados outros documentos.}}',
+ ])assert.deepEqual(Array.from(ctx.verificar(doc,{},p,declarante,modelo)),[],modelo);
 });
