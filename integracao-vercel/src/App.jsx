@@ -4896,7 +4896,7 @@ const MODELOS_DOC = {
 {{p:<strong>OUTORGADOS:</strong> {{procuradores}}.}}
 {{p:<strong>PODERES:</strong> representar o outorgante perante a Prefeitura Municipal de {{municipio}}, o Cartório de Registro de Imóveis, o INCRA, a Receita Federal, as concessionárias de serviços públicos e demais órgãos, podendo requerer, assinar, protocolar, retirar documentos, prestar declarações, apresentar recursos e acompanhar o processo de regularização fundiária da unidade {{unidades}}, no núcleo {{nucleo}}, até a emissão e o registro do título.}}
 {{p:Os poderes não incluem venda, doação ou qualquer forma de transferência do imóvel.}}
-{{assinatura_com_conjuge}}`,
+{{assinatura_todos}}`,
   },
   requerimento: {
     nome: "Requerimento de REURB",
@@ -5039,6 +5039,12 @@ function montarDocumentoComercial(tipo, d, db, extras) {
   const condicional = aplicarCondicionais(corpoDoModelo(db, tipo), dados);
   const expandido = expandirLacos(condicional, dados);
   const valores = valoresDocumento(d, extras);
+  if (tipo === "procuracao") {
+    // A ficha comercial já calcula os signatários elegíveis, inclusive os
+    // co-requerentes e seus cônjuges. Modelos salvos podem usar os marcadores antigos.
+    const assinaturas = d.assinantes?.length ? valores.assinatura_todos : valores.assinatura_com_conjuge;
+    valores.assinatura_todos = valores.assinatura_com_conjuge = valores.assinatura = assinaturas;
+  }
   if (tipo === "termo_compromisso") valores.qualificacao = escaparHtml(d.qualificacaoCompromisso || "{{qualificacao}}");
   const html=preencherModelo(expandido, valores);
   return tipo==="contrato"?`<div data-documento="contrato">${html}</div>`:html;
