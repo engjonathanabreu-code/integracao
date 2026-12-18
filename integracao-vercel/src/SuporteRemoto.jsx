@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {capturarSessao} from './dados-compartilhados.js';
 import {suporteRemotoApi} from './suporte-remoto-api.js';
 import {restricaoPermitida} from './diagnostico-validacao.js';
+import SuporteArquivosPendencias from './SuporteArquivosPendencias.jsx';
 import './suporte-remoto.css';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,7 +62,7 @@ function Resultado({resultado,reciboNoServidor}){
  </div>;
 }
 
-export default function SuporteRemoto({usuario,acesso,api=suporteRemotoApi}){
+export default function SuporteRemoto({usuario,acesso,api=suporteRemotoApi,arquivosApi}){
  const conta=idSeguro(usuario?.erpRef),sinal=acesso?.sinal;
  const permitido=!!conta&&acesso?.operador===true&&acesso.conta===conta&&!sinal?.aborted;
  const atual=useRef();atual.current={conta,sinal,permitido,api};
@@ -139,6 +140,7 @@ export default function SuporteRemoto({usuario,acesso,api=suporteRemotoApi}){
      </article>;
     })}</div>
    </section>
+   <SuporteArquivosPendencias conta={conta} sinal={sinal} habilitado={habilitado} dispositivos={dispositivos} disponivel={d=>estadoDispositivo(d,agora)==='disponivel'} agora={agora} api={arquivosApi}/>
    <section aria-label="Solicitações"><h3>Solicitações</h3><p>Resultado relatado pelo aparelho e presença de recibo no servidor são verificações diferentes.</p>
     {!(dados.solicitacoes||[]).length&&<p>Nenhuma solicitação registrada.</p>}
     {(Array.isArray(dados.solicitacoes)?dados.solicitacoes:[]).slice(0,100).map((s,n)=><article className="card suporte-solicitacao" key={idSeguro(s.id)||n}><h4>{Object.hasOwn(tipos,s.tipo)?tipos[s.tipo]:'Ação não reconhecida'} · {Object.hasOwn(estados,s.estado)?estados[s.estado]:'Estado não reconhecido'}</h4><p>Solicitação <code>{idSeguro(s.id)||'Identificador indisponível'}</code> · criada {hora(s.criado_em)} · validade {hora(s.expira_em)}</p><p>Conta alvo: <code>{idSeguro(s.usuario_id)||'Não informada'}</code> · instalação: <code>{idSeguro(s.instalacao_id)||'Não informada'}</code></p>{idSeguro(s.pedido)&&<p>Pedido original: <code>{s.pedido}</code></p>}<Resultado resultado={s.resultado} reciboNoServidor={s.recibo_no_servidor}/>{idSeguro(s.id)&&['criada','recebida','iniciada'].includes(s.estado)&&<button className="btn btn-sm" disabled={ocupado||!habilitado} onClick={()=>cancelar(s.id)}>Solicitar cancelamento</button>}</article>)}

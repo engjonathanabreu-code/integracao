@@ -1,4 +1,4 @@
-import {somentePendencias} from './exportar-somente-pendencias.js';
+import {somentePendencias,nomeArquivoPendencias,identificarExportacao} from './exportar-somente-pendencias.js';
 import {exportarCopiaRecuperacao} from './copia-recuperacao.js';
 import {recuperarAnexosMetas} from './recuperacao-anexos-metas.js';
 import {criarDiarioCompartilhado} from './diario-compartilhado.js';
@@ -29,10 +29,10 @@ import {abrirArquivos,fecharArquivos,capturarArquivos,arquivosPendentes,arquivos
 import {lerPacotesDoAparelho} from './pacotes-aparelho.js';
 import {podarAparelho} from './manutencao-aparelho.js';
 import {useRef,useState,useEffect} from 'react';
-import {diagnosticoOperacao,motivoEsperaLocal} from './diagnostico-sincronizacao.js';
+import {diagnosticoOperacao,motivoEsperaLocal,VERSAO_CLIENTE} from './diagnostico-sincronizacao.js';
 import {reciboComprovaGravacao} from './recibo-operacoes.js';
 import {podeRetomarLeituraAutomaticamente} from './estado-sincronizacao.js';
-import {pedeRevisao,auditoriasSemEnvio,TEXTO_NADA_A_ENVIAR} from './acoes-pendencias.js';
+import {pedeRevisao,esperaPorRevisao,mensagemEsperaRevisao,auditoriasSemEnvio,TEXTO_NADA_A_ENVIAR} from './acoes-pendencias.js';
 import {atrasoProximaPassagem} from './agenda-passagem.js';
 import {diagnosticosSuporte,prepararRecuperacaoAtualizacao,edicaoVisivelParaAtualizar,filaPermiteAtualizar} from './suporte-remoto-local.js';
 // estadoSessao (C2) may be absent until the session work is integrated.
@@ -71,8 +71,10 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   // A timed-out confirmation is reported as background work only while its
   // queued intention does not require review.
   // PEND-09: after a composition the audit line is also in the archived entries; the live request answers.
-  const exigeRevisao=id=>{const item=pedidoDaAuditoria(diario.current?.itens()||[],id);return !!item&&pedeRevisao(item);};
-  if(!confirmacoes.current)confirmacoes.current=criarConfirmacoesMutacoes({exigeRevisao});
+  // A request queued behind an earlier one of the same record that needs review
+  // cannot leave this device: say so within seconds, with its own text.
+  const exigeRevisao=id=>{const itens=diario.current?.itens()||[],item=pedidoDaAuditoria(itens,id);if(!item)return false;if(pedeRevisao(item))return true;const raiz=esperaPorRevisao(item,itens);return raiz?mensagemEsperaRevisao(raiz):false;};
+  if(!confirmacoes.current)confirmacoes.current=criarConfirmacoesMutacoes({exigeRevisao,conferirEm:4000});
   const rejeitarConfirmacoes=(mensagem,codigo,causa)=>confirmacoes.current.falhar(erroConfirmacao(mensagem,codigo,causa));
   const municipioAtivo=useRef(null),desatualizados=useRef(new Set());
   const municipios=useRef(new Set()), opening=useRef(false), municipalityLoads=useRef(new Map());
@@ -721,13 +723,22 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
       return true;
     }catch(e){if(gen===generation.current)setError(e.message);return false;}
   };
-  const exportarSomentePendencias=async()=>{
+  // O mesmo arquivo do botão e do envio ao suporte (suporte-arquivo-pendencias.js).
+  const gerarArquivoPendencias=async()=>{
     const gen=generation.current,d=diario.current;
-    if(!d||!actor.current)return;
+    if(!d||!actor.current)return null;
+    const quando=new Date(),usuario=actor.current.nome;
+    const dados=identificarExportacao(somentePendencias(await d.snapshotPendencias()),{usuario,versaoApp:VERSAO_CLIENTE,quando});conferirGeracao(gen);
+    return {dados,usuario,quando};
+  };
+  const exportarSomentePendencias=async()=>{
+    const gen=generation.current;
+    if(!diario.current||!actor.current)return;
     try{
-      const dados=somentePendencias(await d.snapshotPendencias());conferirGeracao(gen);
+      const gerado=await gerarArquivoPendencias();if(!gerado)return;
+      const {dados,usuario,quando}=gerado;
       const url=URL.createObjectURL(new Blob([JSON.stringify(dados,null,2)],{type:'application/json'}));
-      try{const a=document.createElement('a');a.href=url;a.download='integracao-somente-pendencias.json';a.click();}
+      try{const a=document.createElement('a');a.href=url;a.download=nomeArquivoPendencias(usuario,quando);a.click();}
       finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
     }catch(e){if(gen===generation.current)setError('Não foi possível exportar somente as pendências. O diário permanece intacto.');}
   };
@@ -898,5 +909,5 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
   const erroFila=pendencias.some(i=>i.estado==='persistencia_falhou')?'O navegador não conseguiu guardar uma alteração. Baixe uma cópia antes de sair.':'';
   const filaRevisavel=pendencias.some(i=>pedeRevisao(i));
   const erroGlobal=[erroFila,error,avisoExportacao].filter(Boolean).join(' ');
-  return {avisoSessao,avisoSemEnvio,exportarSomentePendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
+  return {avisoSessao,avisoSemEnvio,exportarSomentePendencias,gerarArquivoPendencias,erroGlobal,statusExportacao,executarSuporte,prepararAtualizacaoSuporte,diagnosticarPendencia,falhasAtualizacao,diagnosticoPronto:()=>!!diario.current&&!opening.current&&!!server.current,pendencias,previaPendencia,abrirPendencia,resolverPendencia,reconhecerPendencia,descartarPendencia,arquivarPendencia,dispensarAvisoLegado,descartarEmLote,todasIntencoes:()=>diario.current?.itens()||[],fecharPrevia:()=>setPreviaPendencia(null),definirMunicipioAtivo:id=>{municipioAtivo.current=id;},open,mutate,mutateConfirmed,close,flush:tentarNovamente,refresh,reopen,loadMunicipio,status,error:[filaRevisavel?'Abra Pendências para revisar cada alteração.':'',erroGlobal].filter(Boolean).join(' '),reservasPreservadas,conflitos,resolverConflitos,summaryReady,summaryError,tempoReal,salvamentoConfirmado:!!attempt.current?.confirmacao,ready:()=>!!server.current};
 }

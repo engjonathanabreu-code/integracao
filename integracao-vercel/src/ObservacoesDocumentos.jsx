@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bold, Italic, List, ListOrdered, ListChecks, Undo2, Redo2, RemoveFormatting, Plus, Save, Pencil, Trash2, RotateCcw, X } from 'lucide-react';
-import { criarHistoricoEditor, erroObservacao, lerTrechosDOM, marcarItem, mudarTipoBloco, novoBloco, observacaoVazia, podeEditarObservacao, textoObservacao, validarObservacao } from './observacoes-documentos.js';
+import { criarHistoricoEditor, erroObservacao, lerTrechosDOM, mudarTipoBloco, novoBloco, observacaoVazia, podeEditarObservacao, textoObservacao, validarObservacao } from './observacoes-documentos.js';
 import { observacoesDocumentosApi } from './observacoes-documentos-api.js';
 import './observacoes-documentos.css';
 
@@ -15,8 +15,13 @@ export function ConteudoObservacao({ conteudo, onMarcar, disabled }) {
   return <div className="obs-doc-conteudo">{validado.blocks.map(b => {
     numero = b.type === 'ordered' ? numero + 1 : 0;
     return <div key={b.id} className={`obs-doc-linha obs-doc-${b.type}`}>
-      {b.type === 'check' ? <input type="checkbox" checked={b.checked} disabled={disabled || !onMarcar} aria-label={`Concluir item: ${b.runs.map(r => r.text).join('')}`} onChange={e => onMarcar?.(b.id, e.target.checked)} /> : b.type !== 'paragraph' ? <span className="obs-doc-marcador" aria-hidden="true">{b.type === 'bullet' ? '•' : `${numero}.`}</span> : null}
-      <div className="obs-doc-texto"><ConteudoTrechos runs={b.runs} /></div>
+      {b.type === 'check' ? <label className="obs-doc-check-area">
+        <input type="checkbox" checked={b.checked} disabled={disabled || !onMarcar} aria-label={`Concluir item: ${b.runs.map(r => r.text).join('')}`} onChange={e => onMarcar?.(b.id, e.target.checked)} />
+        <span className="obs-doc-texto"><ConteudoTrechos runs={b.runs} /></span>
+      </label> : <>
+        {b.type !== 'paragraph' && <span className="obs-doc-marcador" aria-hidden="true">{b.type === 'bullet' ? '•' : `${numero}.`}</span>}
+        <div className="obs-doc-texto"><ConteudoTrechos runs={b.runs} /></div>
+      </>}
     </div>;
   })}</div>;
 }
@@ -111,6 +116,10 @@ export default function ObservacoesDocumentos({ processoId, usuario, podeCriar =
     if (String(editor.processoId) !== String(processoId)) throw Error('O cliente selecionado mudou. Seu texto foi mantido; retorne ao cadastro de origem para salvar.');
     return api.salvar(editor.processoId, { id: editor.id, versao: editor.versao, conteudo });
   }, 'Observação salva.', true);
+  const marcar = (o, itemId, marcado) => executar(async () => {
+    const confirmado = await api.marcar(processoId, { id: o.id, versao: o.versao, itemId, marcado });
+    if (montado.current) setItens(atual => atual.map(item => item.id === o.id ? confirmado : item));
+  }, 'Checklist salvo.');
   const fechar = () => { if (sujo) setConfirmacao({ acao: 'descartar' }); else { setEditor(null); setConteudo(null); } };
   const confirmar = () => {
     if (confirmacao.acao === 'descartar') { setEditor(null); setConteudo(null); setConfirmacao(null); return; }
@@ -128,7 +137,7 @@ export default function ObservacoesDocumentos({ processoId, usuario, podeCriar =
     {!carregando && !itens.length && <p className="ajuda">{excluidas ? 'Nenhuma observação excluída.' : 'Nenhuma observação registrada nos documentos.'}</p>}
     <div className="obs-doc-lista">{itens.map(o => {
       const pode = podeCriar && podeEditarObservacao(o, usuario, podeGerenciar);
-      return <article key={o.id} className="obs-doc-item"><div className="obs-doc-cabecalho"><div><strong>{o.autor_nome || 'Equipe'}</strong><span className="ajuda obs-doc-metadados">{o.autor_setor ? `${o.autor_setor} · ` : ''}{data(o.criado_em)}{o.atualizado_em !== o.criado_em ? ` · Editada em ${data(o.atualizado_em)}` : ''}{o.excluido_em ? ` · Excluída em ${data(o.excluido_em)}` : ''}</span></div>{pode && !editor && <div className="obs-doc-acoes">{!o.excluido_em ? <><button type="button" className="btn-icone" title="Editar observação" aria-label="Editar observação" disabled={ocupado} onClick={() => abrirEditor(o)}><Pencil size={14} /></button><button type="button" className="btn-icone" title="Excluir observação" aria-label="Excluir observação" disabled={ocupado} onClick={() => setConfirmacao({ acao: 'excluir', item: o })}><Trash2 size={14} /></button></> : <button type="button" className="btn btn-sm" disabled={ocupado} onClick={() => setConfirmacao({ acao: 'restaurar', item: o })}><RotateCcw size={14} />Restaurar</button>}</div>}</div><ConteudoObservacao conteudo={o.conteudo} disabled={ocupado || !!editor || !pode || !!o.excluido_em} onMarcar={(id, checked) => executar(() => api.salvar(processoId, { id: o.id, versao: o.versao, conteudo: marcarItem(o.conteudo, id, checked) }), 'Checklist salvo.')} /></article>;
+      return <article key={o.id} className="obs-doc-item"><div className="obs-doc-cabecalho"><div><strong>{o.autor_nome || 'Equipe'}</strong><span className="ajuda obs-doc-metadados">{o.autor_setor ? `${o.autor_setor} · ` : ''}{data(o.criado_em)}{o.atualizado_em !== o.criado_em ? ` · Editada em ${data(o.atualizado_em)}` : ''}{o.excluido_em ? ` · Excluída em ${data(o.excluido_em)}` : ''}</span></div>{pode && !editor && <div className="obs-doc-acoes">{!o.excluido_em ? <><button type="button" className="btn-icone" title="Editar observação" aria-label="Editar observação" disabled={ocupado} onClick={() => abrirEditor(o)}><Pencil size={14} /></button><button type="button" className="btn-icone" title="Excluir observação" aria-label="Excluir observação" disabled={ocupado} onClick={() => setConfirmacao({ acao: 'excluir', item: o })}><Trash2 size={14} /></button></> : <button type="button" className="btn btn-sm" disabled={ocupado} onClick={() => setConfirmacao({ acao: 'restaurar', item: o })}><RotateCcw size={14} />Restaurar</button>}</div>}</div><ConteudoObservacao conteudo={o.conteudo} disabled={ocupado || !!editor || !podeCriar || !!o.excluido_em} onMarcar={(itemId, marcado) => marcar(o, itemId, marcado)} /></article>;
     })}</div>
     {total > 20 && <div className="obs-doc-acoes"><button type="button" className="btn btn-sm" disabled={ocupado || carregando || !inicio} onClick={() => setInicio(Math.max(0, inicio - 20))}>Anterior</button><span className="ajuda">{inicio + 1}–{Math.min(inicio + 20, total)} de {total}</span><button type="button" className="btn btn-sm" disabled={ocupado || carregando || inicio + 20 >= total} onClick={() => setInicio(inicio + 20)}>Próxima</button></div>}
     {confirmacao && <div className="obs-doc-confirmacao" role="alertdialog" aria-modal="true" aria-label={confirmacao.acao === 'descartar' ? 'Descartar alterações?' : confirmacao.acao === 'excluir' ? 'Excluir observação?' : 'Restaurar observação?'}><p>{confirmacao.acao === 'descartar' ? 'Descartar as alterações que ainda não foram salvas?' : confirmacao.acao === 'excluir' ? 'Excluir esta observação? Ela permanecerá disponível em Excluídas para recuperação.' : 'Restaurar esta observação?'}</p><div className="obs-doc-acoes"><button type="button" className="btn" disabled={ocupado} onClick={() => setConfirmacao(null)}><X size={14} />Cancelar</button><button type="button" className="btn btn-primario" disabled={ocupado} onClick={confirmar}>{ocupado ? 'Salvando…' : 'Confirmar'}</button></div></div>}

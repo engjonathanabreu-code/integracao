@@ -32,3 +32,19 @@ O painel informa mensagens sem identificação e autores humanos sem vínculo. A
 - Testes da API: sessão, acesso de diretor, cursor, paginação, identificação do remetente e somente leitura no Chatwoot.
 - Testes de navegador: desktop e celular, agendamento e conclusão, histórico, tema escuro, filtro por comercial e botão oculto para comercial.
 - Teste no banco real com rollback: criação, conclusão, dashboard de diretor e bloqueio de comercial. Nenhum registro de teste persistido.
+
+### Agendamento em grupo (CRM Reurb)
+
+Em **Hoje** ou **Funil comercial**, a opção **Agendar FollowUp em grupo**
+marca de 2 a 20 cartões da carteira filtrada com o mesmo prazo. Só entram
+cartões das etapas abertas sem follow-up pendente. A ficha do cliente
+continua oferecendo agendamento, conclusão com resumo e reagendamento
+individuais.
+
+Cada cartão usa o mesmo RPC individual, com validação de permissão e chave
+de pedido própria. O lote não substitui pendências nem envia WhatsApp.
+O resultado é por cartão: caso só parte confirme, os confirmados não são
+reenviados; o botão de tentar novamente usa as mesmas chaves do formulário.
+Ao cruzar a virada do dia de Brasília, o formulário pede revisão em vez
+de deslocar automaticamente a data do calendário. Nenhuma mudança no
+schema, no serviço de sincronização ou no fluxo individual.

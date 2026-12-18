@@ -27,6 +27,9 @@ const atrasada=i=>!!i.erro&&(i.falhas||0)>=8&&categoriaDe(i)==='transitoria'&&!r
 // (no aplicativo, sempre: "Baixar cópia" existe para todo item).
 const LIGACOES={corrigir:'abrirRegistro',revisar:'abrirPendencia',enviar:'flush',descartar:'descartarPendencia',arquivar:'arquivarPendencia',dispensar_legado:'dispensarAvisoLegado',baixar:'reopen'};
 const botoes={display:'flex',flexWrap:'wrap',gap:6,alignItems:'center'};
+// Janela de resolução: três blocos (qual alteração, o que aconteceu, o que fazer).
+const blocoPrevia={border:'1px solid var(--line)',borderRadius:12,padding:'12px 14px',overflowWrap:'anywhere'};
+const etiquetaPrevia={fontSize:12,fontWeight:700,letterSpacing:'.04em',textTransform:'uppercase',color:'var(--muted)',marginBottom:6};
 const registroIndisponivel=i=>categoriaDe(i)==='registro_indisponivel';
 function tituloPendencia(i){
  const e=(i?.original?.intencao?.edicoes||[]).find(e=>e.colecao!=='auditoria'),v=[e?.depois?.valor,e?.antes?.valor].find(x=>x&&typeof x==='object')||{};
@@ -96,6 +99,7 @@ export default function PendenciasSincronizacao({sync,abrirRegistro,agora:agoraF
  const correcao=p&&!p.somenteExportar&&typeof abrirRegistro==='function'?correcaoPelaTela(p.item):null;
  const jaGuardada=!!correcao&&correcaoJaGuardada(p.item,sync.pendencias);
  const [lote,setLote]=useState('');
+ const liberaAoResolver=p?agruparPorCausa(sync.pendencias||[]).find(g=>g.raiz.id===p.id)?.dependentes.length||0:0;
  const executar=async fn=>{if(ocupado)return;setOcupado(true);try{await fn();}finally{setOcupado(false);}};
  const agora=agoraFixo??Date.now(),todas=typeof sync.todasIntencoes==='function'?sync.todasIntencoes():sync.pendencias||[];
  // PEND-09: "Corrigir e reenviar" também na lista, não só na prévia.
@@ -127,9 +131,12 @@ export default function PendenciasSincronizacao({sync,abrirRegistro,agora:agoraF
  };
  if(!sync.pendencias?.length&&!p&&!sync.falhasAtualizacao?.length)return null;
  const aguardandoEnvio=avisoAguardandoEnvio(sync.pendencias,{online:temConexao(),sessao:temSessao()});
+ // Atalho fora da lista: abre a janela de resolução da primeira pendência que a pessoa pode revisar.
+ const resolverAgora=typeof sync.abrirPendencia==='function'?agruparPorCausa(sync.pendencias||[]).filter(g=>g.listada).map(g=>g.raiz).find(r=>acoesPendencia(r,{itens:todas,agora,atrasada:atrasada(r)}).some(x=>x.tipo==='revisar')):null;
  return <section style={{padding:'8px 18px'}} aria-label="Sincronização de alterações">
   {aguardandoEnvio&&<p role="status" style={{margin:'0 0 6px',fontSize:13}}>{aguardandoEnvio}</p>}
   {sync.pendencias?.some(i=>pedeRevisao(i,agora))&&!sync.erroGlobal&&<div className="topo-acoes" aria-label="Ações da fila">
+   {resolverAgora&&!p&&<button className="btn btn-sm btn-primario" disabled={ocupado} onClick={()=>executar(()=>sync.abrirPendencia(resolverAgora.id))}>Resolver pendência agora</button>}
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.flush)}>Retomar tentativas automáticas</button>
    <button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(sync.reopen)}>Baixar cópia completa de recuperação</button>
   </div>}
@@ -145,9 +152,23 @@ export default function PendenciasSincronizacao({sync,abrirRegistro,agora:agoraF
   <ul>{agruparPorCausa(sync.pendencias||[]).map(({raiz,dependentes,listada})=><li key={raiz.id}>{listada?item(raiz):<span>{tituloPendencia(raiz)}</span>}
    {dependentes.length>0&&<p role="note">{textoCausaRaiz(raiz,dependentes.length)}</p>}
    {dependentes.length>0&&<ul aria-label={`Aguardando ${tituloPendencia(raiz)}`}>{dependentes.map(i=><li key={i.id}>{item(i,raiz)}</li>)}</ul>}</li>)}</ul>
-  {p&&<section aria-label="Prévia da recuperação"><strong>Revisão: {p.item.original.modulo}</strong>
-   <p>Pedido {p.id.slice(0,8)}. {orientacaoPendencia(p.item)}</p>
-   <DetalhesValidacao item={p.item}/>
+ </details>
+ {p&&<div className="modal-fundo" role="dialog" aria-modal="true" aria-label="Resolver pendência" onKeyDown={e=>{if(e.key==='Escape'&&!ocupado)sync.fecharPrevia?.();}}>
+  <div className="modal" style={{maxWidth:680}} tabIndex={-1} ref={el=>{if(el&&typeof document!=='undefined'&&!el.contains(document.activeElement))el.focus?.({preventScroll:true});}}>
+   <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:8,marginBottom:14}}>
+    <h2 style={{margin:0,fontSize:20}}>Resolver pendência</h2>
+    <button className="btn-icone" aria-label="Fechar janela da pendência" disabled={ocupado} onClick={sync.fecharPrevia}>×</button>
+   </div>
+   <section aria-label="Prévia da recuperação" style={{display:'grid',gap:12}}>
+    <div style={blocoPrevia}><div style={etiquetaPrevia}>Alteração</div>
+     <strong>Revisão: {p.item.original.modulo}</strong>{p.item.original?.intencao&&<span> · {tituloPendencia(p.item)}</span>}
+     {liberaAoResolver>0&&<p style={{margin:'6px 0 0'}}>{liberaAoResolver===1?'Há 1 outra alteração esperando por esta. Ela segue sozinha assim que você resolver aqui.':`Há ${liberaAoResolver} outras alterações esperando por esta. Elas seguem sozinhas assim que você resolver aqui.`}</p>}
+    </div>
+    <div style={blocoPrevia}><div style={etiquetaPrevia}>O que aconteceu</div>
+     <p style={{margin:0}}>Pedido {p.id.slice(0,8)}. {orientacaoPendencia(p.item)}</p>
+     <DetalhesValidacao item={p.item}/>
+    </div>
+    <div style={blocoPrevia}><div style={etiquetaPrevia}>O que você precisa fazer</div>
    {correcao&&<div role="group" aria-label="Corrigir e reenviar">
     <p>{jaGuardada?TEXTO_JA_GUARDADA:TEXTO_CORRIGIR}</p>
     {!jaGuardada&&<button className="btn btn-sm btn-primario" disabled={ocupado} onClick={()=>{sync.fecharPrevia?.();abrirRegistro(correcao.rota);}}>Corrigir e reenviar</button>}
@@ -162,9 +183,16 @@ export default function PendenciasSincronizacao({sync,abrirRegistro,agora:agoraF
      <button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm('Reconhecer os valores e arquivos atuais desta prévia sem reenviar a alteração? O pedido e o conteúdo original continuarão arquivados neste aparelho.'))executar(sync.reconhecerPendencia);}}>Reconhecer valores atuais sem reenviar</button>
     </section>:p.conflitos.length&&!(p.item.estado.startsWith('bloqueado')&&!revisaoDeRecusa(p.item)&&!p.item.recibo)?<RevisaoConcorrencia key={p.id} conflitos={p.conflitos} dados={p.dados} resolver={escolhas=>executar(()=>sync.resolverPendencia(escolhas))}/>:<><details><summary>Ver alterações preservadas</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:300,overflow:'auto'}}>{JSON.stringify(p.edicoes,null,2)}</pre></details><button className="btn btn-sm" disabled={ocupado} onClick={()=>executar(()=>sync.resolverPendencia({}))}>Confirmar retomada deste item</button>
      {p.responsaveisIndisponiveis?.length>0&&<EnviarSemResponsaveis lista={p.responsaveisIndisponiveis} ocupado={ocupado} enviar={()=>executar(()=>sync.resolverPendencia({},{semResponsaveis:true}))}/>}</>}
-    {revisaoDeRecusa(p.item)&&!p.item.recibo&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(textoDescartarRecusa(p.item,todas)))executar(sync.descartarPendencia);}}>Descartar esta alteração sem aplicar</button>}
    </>}
-   <button className="btn btn-sm" disabled={ocupado} onClick={sync.fecharPrevia}>Fechar prévia</button>
-  </section>}
- </details></section>;
+    </div>
+    <div style={{display:'flex',flexWrap:'wrap',gap:8,justifyContent:'flex-end'}}>
+     {!p.somenteExportar&&<>
+    {revisaoDeRecusa(p.item)&&!p.item.recibo&&<button className="btn btn-sm" disabled={ocupado} onClick={()=>{if(window.confirm(textoDescartarRecusa(p.item,todas)))executar(sync.descartarPendencia);}}>Descartar esta alteração sem aplicar</button>}
+     </>}
+     <button className="btn btn-sm" disabled={ocupado} onClick={sync.fecharPrevia}>Fechar prévia</button>
+    </div>
+   </section>
+  </div>
+ </div>}
+ </section>;
 }

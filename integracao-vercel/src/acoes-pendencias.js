@@ -4,7 +4,7 @@
 // (saidas-pendencias.js, fila-intencoes.js). Nada aqui envia ou encerra.
 // Textos em português simples: o que aconteceu, o que a pessoa pode fazer e o
 // que acontece com o dado. O código do erro nunca é o texto principal.
-import {requerRevisaoFila,conciliacaoAutomaticaPendente,reenviosPorVersao,LIMITE_REENVIOS_VERSAO,pausaDeVersao,terminal,revisaoDeRecusa,orientacaoPendencia} from './estado-sincronizacao.js';
+import {motivoEspera,requerRevisaoFila,conciliacaoAutomaticaPendente,reenviosPorVersao,LIMITE_REENVIOS_VERSAO,pausaDeVersao,terminal,revisaoDeRecusa,orientacaoPendencia} from './estado-sincronizacao.js';
 import {provaParaDescartar,provaParaArquivarComCopia,levaArquivo,DIAS_ARQUIVAR_COM_COPIA} from './saidas-pendencias.js';
 import {outrasPartesSemGravar} from './divisao-intencoes.js';
 
@@ -12,6 +12,21 @@ import {outrasPartesSemGravar} from './divisao-intencoes.js';
 // ninguém: aparece como "tentando resolver sozinho" e não conta como revisão.
 export const tentandoSozinho=(i,agora=Date.now())=>!!i&&conciliacaoAutomaticaPendente(i,agora);
 export const pedeRevisao=(i,agora=Date.now())=>!!i&&requerRevisaoFila(i)&&!tentandoSozinho(i,agora);
+
+// Uma gravação nova do mesmo registro nunca passa à frente de uma recusa dele
+// (liberacao-dependentes.js). Devolve a pendência que pede revisão e segura
+// `item`, ou null quando ele não espera ou espera por algo que anda sozinho.
+export function esperaPorRevisao(item,itens,agora=Date.now()){
+ const lista=Array.isArray(itens)?itens:[];
+ if(!item||terminal(item)||pedeRevisao(item,agora))return null;
+ const raizId=motivoEspera(item,lista,agora)?.causaRaiz?.itemId;
+ const raiz=raizId&&lista.find(i=>i.id===raizId);
+ return raiz&&pedeRevisao(raiz,agora)?raiz:null;
+}
+// Texto mostrado no formulário quando o Salvar fica atrás dessa pendência.
+export function mensagemEsperaRevisao(raiz){
+ return 'Há uma alteração anterior neste aparelho aguardando revisão. Esta nova alteração está guardada e só será enviada depois que a anterior for resolvida.';
+}
 
 // PEND-09: o reenvio a cada build novo do aplicativo tem teto; depois dele só
 // a tela resolve, e a tela diz isso.

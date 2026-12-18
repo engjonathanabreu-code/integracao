@@ -6,6 +6,9 @@ import {relatoDispositivo} from './relato-dispositivo.js';
 // dependem mais de VITE_DIAGNOSTICO_SINCRONIZACAO). O relato continua mínimo:
 // contagens, versão e o ambiente do aparelho, nunca conteúdo da fila.
 const REVER_MEUS_MS=30*60*1000;
+// Pedido do dono (07/12/2026): o diagnóstico não fica fixo na tela. Só aparece
+// quando há pendência parada, como aviso amarelo com borda em outro tom de amarelo.
+const AVISO_AMARELO={margin:'8px 18px',padding:'10px 14px',background:'var(--warning-bg,#F8EED8)',border:'1px solid #E3B23C',borderRadius:10,color:'var(--text)'};
 
 // "Este aparelho não existe mais": confirmação explícita; o banco registra quem e quando.
 function Descartar({alvo,relato,aoConcluir}){
@@ -57,19 +60,35 @@ export default function DiagnosticoSincronizacao({sync,usuario,usuarios,relato=r
   setMeus(null);setFechado(false);if(!usuario.erpRef)return;
   carregarMeus();const t=setInterval(carregarMeus,REVER_MEUS_MS);return()=>clearInterval(t);
  },[usuario.erpRef]);
- const consultar=async()=>{const conta=usuario.erpRef;setOcupado(true);try{
-  const [rows,d]=await Promise.all([relato.lerRelatos(),relato.lerDescartes().catch(()=>({disponivel:false,descartes:[]}))]);if(atual.current.usuario.erpRef!==conta)return;
+ const consultar=async({silencioso=false}={})=>{const {usuario:u,relato:r}=atual.current,conta=u.erpRef;if(!silencioso)setOcupado(true);try{
+  const [rows,d]=await Promise.all([r.lerRelatos(),r.lerDescartes().catch(()=>({disponivel:false,descartes:[]}))]);if(atual.current.usuario.erpRef!==conta)return;
   setRelatos(rows);setDescartes(d);setErro('');
- }catch{if(atual.current.usuario.erpRef===conta){setErro('Não foi possível consultar os relatos. Os estados continuam desconhecidos.');setRelatos(null);}}finally{if(atual.current.usuario.erpRef===conta)setOcupado(false);}};
- const aviso=meus?.length>0&&!fechado&&<section role="status" aria-label="Seus aparelhos com pendência parada" className="card" style={{margin:'8px 18px',padding:'10px 14px'}}>
+ }catch{if(atual.current.usuario.erpRef===conta&&!silencioso){setErro('Não foi possível consultar os relatos. Os estados continuam desconhecidos.');setRelatos(null);}}finally{if(atual.current.usuario.erpRef===conta&&!silencioso)setOcupado(false);}};
+ // A Diretoria não precisa abrir nada: a consulta roda sozinha e o painel só
+ // aparece se algum aparelho estiver parado com pendência.
+ useEffect(()=>{
+  if(!usuario.erpRef||usuario.setor!=='diretoria')return;
+  const ver=()=>{if(globalThis.navigator?.onLine!==false)consultar({silencioso:true});};
+  ver();const t=setInterval(ver,REVER_MEUS_MS);return()=>clearInterval(t);
+ },[usuario.erpRef,usuario.setor]);
+ // Descartar pelo aviso próprio também atualiza o painel da Diretoria, que lê os mesmos descartes.
+ const aposDescartarMeu=()=>{carregarMeus();if(atual.current.usuario.setor==='diretoria')consultar({silencioso:true});};
+ const aviso=meus?.length>0&&!fechado&&<section role="status" aria-label="Seus aparelhos com pendência parada" style={AVISO_AMARELO}>
   <p><strong>{meus.length>1?`${meus.length} aparelhos seus têm alterações que ainda não chegaram ao servidor.`:'Um aparelho seu tem alterações que ainda não chegaram ao servidor.'}</strong> Abra o Integração nesse aparelho, com internet, para enviar. Não limpe os dados do navegador nem reinstale: o que está lá só existe lá.</p>
-  <ul>{meus.map(r=><li key={r.instalacao_id}>{textoParado(r)}{meusDescartes&&<div><Descartar alvo={r} relato={relato} aoConcluir={carregarMeus}/></div>}</li>)}</ul>
+  <ul>{meus.map(r=><li key={r.instalacao_id}>{textoParado(r)}{meusDescartes&&<div><Descartar alvo={r} relato={relato} aoConcluir={aposDescartarMeu}/></div>}</li>)}</ul>
   <button className="btn btn-sm" onClick={()=>setFechado(true)}>Fechar</button>
  </section>;
  if(usuario.setor!=='diretoria')return aviso||null;
- return <>{aviso}<details style={{padding:'8px 18px'}}><summary>Diagnóstico dos dispositivos</summary><p>Relatos incluem somente versão, último contato, contagens por módulo e código de erro e o ambiente do aparelho (sistema, navegador, instalação, armazenamento). Não acessam arquivos nem controlam aparelhos. Computadores ainda não registrados permanecem desconhecidos.</p>
-  <button className="btn btn-sm" disabled={ocupado} onClick={consultar}>{ocupado?'Consultando…':'Consultar relatos'}</button>{erro&&<p role="status">{erro}</p>}
-  {relatos&&(parados=>parados.length?<section aria-label="Aparelhos com pendência parada"><p><strong>Aparelhos com pendência há mais de 2 dias: {parados.length}</strong>. O que ficou neles só é enviado quando alguém abrir o sistema nesse aparelho, com conexão.</p><ul>{parados.map(r=><li key={`${r.usuario_id}|${r.instalacao_id}`}>{r.nome} · {textoParado(r)}{descartes.disponivel&&<div><Descartar alvo={r} relato={relato} aoConcluir={consultar}/></div>}</li>)}</ul></section>:<p>Nenhum aparelho com pendência parada há mais de 2 dias nos relatos consultados.</p>)(aparelhosComPendenciaParada(usuarios,relatos,agora,undefined,descartes.descartes))}
-  {relatos&&<ul>{coberturaDispositivos(usuarios,relatos,agora).map((r,n)=><li key={r.instalacao_id||n}>{r.nome} · {r.instalacao_id?.slice(0,8)||'sem relato'} · {r.estado==='desconhecido'?'Estado desconhecido':'Relato recente'}{r.ultimo_contato&&<> · último contato {new Date(r.ultimo_contato).toLocaleString()} · versão {r.versao} · pendências no último relato: {r.resumo.reduce((n,x)=>n+x.quantidade,0)}{r.ambiente&&<> · {descreverAmbiente(r.ambiente)}</>}<details><summary>Ver contagens</summary><ul>{r.resumo.map((g,i)=><li key={i}>{g.modulo} · {g.estado} · {g.codigo}: {g.quantidade}</li>)}</ul></details></>}</li>)}</ul>}
- </details></>;
+ const meusIds=new Set((meus||[]).map(r=>r.instalacao_id));
+ // O que já está no aviso das próprias instalações não se repete no painel.
+ const parados=relatos?aparelhosComPendenciaParada(usuarios,relatos,agora,undefined,descartes.descartes).filter(r=>!(r.usuario_id===usuario.erpRef&&meusIds.has(r.instalacao_id))):[];
+ if(!parados.length)return aviso||null;
+ return <>{aviso}<section role="status" aria-label="Diagnóstico dos dispositivos" style={AVISO_AMARELO}>
+  <p><strong>Aparelhos com pendência há mais de 2 dias: {parados.length}</strong>. O que ficou neles só é enviado quando alguém abrir o sistema nesse aparelho, com conexão.</p>
+  <ul>{parados.map(r=><li key={`${r.usuario_id}|${r.instalacao_id}`}>{r.nome} · {textoParado(r)}{descartes.disponivel&&<div><Descartar alvo={r} relato={relato} aoConcluir={()=>consultar()}/></div>}</li>)}</ul>
+  <details><summary>Diagnóstico dos dispositivos</summary><p>Relatos incluem somente versão, último contato, contagens por módulo e código de erro e o ambiente do aparelho (sistema, navegador, instalação, armazenamento). Não acessam arquivos nem controlam aparelhos. Computadores ainda não registrados permanecem desconhecidos.</p>
+  <button className="btn btn-sm" disabled={ocupado} onClick={()=>consultar()}>{ocupado?'Consultando…':'Consultar relatos'}</button>{erro&&<p role="status">{erro}</p>}
+  <ul>{coberturaDispositivos(usuarios,relatos,agora).map((r,n)=><li key={r.instalacao_id||n}>{r.nome} · {r.instalacao_id?.slice(0,8)||'sem relato'} · {r.estado==='desconhecido'?'Estado desconhecido':'Relato recente'}{r.ultimo_contato&&<> · último contato {new Date(r.ultimo_contato).toLocaleString()} · versão {r.versao} · pendências no último relato: {r.resumo.reduce((n,x)=>n+x.quantidade,0)}{r.ambiente&&<> · {descreverAmbiente(r.ambiente)}</>}<details><summary>Ver contagens</summary><ul>{r.resumo.map((g,i)=><li key={i}>{g.modulo} · {g.estado} · {g.codigo}: {g.quantidade}</li>)}</ul></details></>}</li>)}</ul>
+  </details>
+ </section></>;
 }

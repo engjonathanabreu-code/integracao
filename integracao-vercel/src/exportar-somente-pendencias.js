@@ -146,3 +146,15 @@ export function somentePendencias({intencoes=[],naoPersistidas=[]}={}){
  }
  return {versao:2,tipo:'somente_pendencias',incluiArquivos:false,...contagem,pendencias};
 }
+
+// Quem gerou o arquivo e quando, para o suporte diferenciar os arquivos
+// recebidos. Nome: pend-<usuário>-<AAAAMMDD>-<HHMMSS>.json, na hora do aparelho.
+const dois=n=>String(n).padStart(2,'0');
+export function nomeArquivoPendencias(usuario,quando=new Date()){
+ const nome=String(usuario||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'usuario';
+ const d=quando instanceof Date&&Number.isFinite(quando.getTime())?quando:new Date();
+ return `pend-${nome}-${d.getFullYear()}${dois(d.getMonth()+1)}${dois(d.getDate())}-${dois(d.getHours())}${dois(d.getMinutes())}${dois(d.getSeconds())}.json`;
+}
+export function identificarExportacao(dados,{usuario,versaoApp=null,quando=new Date()}={}){
+ return {...dados,exportadoPor:typeof usuario==='string'&&usuario.trim()?usuario.trim():null,exportadoEm:quando.toISOString(),versaoApp:typeof versaoApp==='string'?versaoApp:null};
+}

@@ -13,7 +13,8 @@ export {motivoEspera} from './estado-sincronizacao.js';
 import {edicaoDerivada,preservarDerivadasFixadas} from './projecoes-derivadas.js';
 import {abrirFilaIntencoes,processarIntencao,lerIntencaoExistente,reconciliarIntencaoMetas,recusadoComReciboConsultavel,checksumIntencao} from './fila-intencoes.js';
 import {extrairIntencao,recursosIntencao,aplicarIntencao,semearOriginais,recortarIntencao} from './intencoes-edicao.js';
-import {referenciasIdentidades,remapearIdentidades} from './aliases-tipados.js';
+import {remapearIdentidades} from './aliases-tipados.js';
+import {referenciasDaIntencao} from './retencao-historico.js';
 import {igualSemantico} from './igualdade-semantica.js';
 import {reciboSemGravacao} from './recibo-operacoes.js';
 import {alteracoesConfirmadas} from './confirmacao-mutacoes.js';
@@ -87,7 +88,7 @@ export function criarDiarioCompartilhado({conta,ativo,carregar,preparar,projetar
  function payloadDe(edicoes,arquivos,opcoes,id){
   const meta=recursosComAnexosMetas(edicoes,recursosIntencao(edicoes));
   const recursos=[...meta.recursos,...Object.keys(arquivos).map(k=>'arquivo:'+k)];
-  const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,...(meta.apos.length?{apos:meta.apos}:{}),modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasIdentidades(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
+  const payload={conta,id,unidade:recursos[0]||'auditoria:'+id,recursos,...(meta.apos.length?{apos:meta.apos}:{}),modulo:edicoes.find(e=>e.colecao!=='auditoria')?.colecao||'arquivos',dependencias:opcoes.dependencias||[],referencias:referenciasDaIntencao(edicoes),criadas:edicoes.filter(e=>e.id&&!e.antes.existe).map(e=>e.id),operacoes:opcoes.legado?.operations||[],preparar:!opcoes.legado,base:{},intencao:{edicoes,arquivos},legado:opcoes.legado||null};
   if(opcoes.substituirId)payload.substituirId=opcoes.substituirId;
   if(opcoes.divisao)payload.divisao=opcoes.divisao;
   return payload;

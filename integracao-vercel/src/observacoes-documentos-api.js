@@ -19,6 +19,17 @@ export function criarApiObservacoesDocumentos(transportar = requisicao) {
     async salvar(processoId, { id, versao, conteudo }) {
       return confirmar(await operar('salvar', processoId, { id, versao, conteudo: validarObservacao(conteudo) }), id);
     },
+    async marcar(processoId, { id, versao, itemId, marcado }) {
+      if (!processoId || !id || !Number.isInteger(versao) || versao < 1 || !/^[A-Za-z0-9_-]{1,64}$/.test(itemId || '') || typeof marcado !== 'boolean') throw Error('Item ou versão do checklist inválida.');
+      const resposta = await transportar('rpc/integracao_documentos_observacoes_marcar', { method: 'POST', body: JSON.stringify({
+        p_processo_id: String(processoId), p_id: id, p_versao: versao, p_item_id: itemId, p_marcado: marcado,
+      }) });
+      const row = confirmar((Array.isArray(resposta) && resposta.length === 1 ? resposta[0] : resposta) || {}, id);
+      const blocks = row.conteudo?.blocks;
+      const item = Array.isArray(blocks) && blocks.find(b => b?.id === itemId && b.type === 'check');
+      if (row.processo_id !== String(processoId) || row.versao < versao || row.versao > versao + 1 || item?.checked !== marcado) throw Error('O servidor não confirmou este item do checklist.');
+      return row;
+    },
     async excluir(processoId, { id, versao }) { return confirmar(await operar('excluir', processoId, { id, versao }), id); },
     async restaurar(processoId, { id, versao }) { return confirmar(await operar('restaurar', processoId, { id, versao }), id); }
   };

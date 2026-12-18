@@ -65,3 +65,15 @@ test('Fase 3: cada pendência leva código, regra, orientação fixa e datas, nu
  assert.deepEqual(p.datas,{criadoEm:'2026-12-01T12:00:00.000Z',atualizadoEm:'2026-12-02T09:00:00.000Z',enviadoEm:'2026-12-01T12:01:00.000Z',falhouEm:'2026-12-01T12:02:00.000Z'});
  assert.doesNotMatch(JSON.stringify(p),/INCLUSAO|Fulano|cpf/);
 });
+
+test('arquivo de pendências leva usuário, data e hora no nome e no conteúdo',async()=>{
+ const {nomeArquivoPendencias,identificarExportacao}=await import('../src/exportar-somente-pendencias.js');
+ const quando=new Date(2026,11,7,9,5,3);
+ assert.equal(nomeArquivoPendencias('José Müller',quando),'pend-jose-muller-20261207-090503.json');
+ assert.equal(nomeArquivoPendencias('  João  d\'Ávila / Comercial ',quando),'pend-joao-d-avila-comercial-20261207-090503.json');
+ assert.equal(nomeArquivoPendencias('',quando),'pend-usuario-20261207-090503.json');
+ assert.match(nomeArquivoPendencias('Ana'),/^pend-ana-\d{8}-\d{6}\.json$/);
+ const base=somentePendencias({intencoes:[]}),r=identificarExportacao(base,{usuario:' José Müller ',versaoApp:'abc-1',quando});
+ assert.deepEqual(r,{...base,exportadoPor:'José Müller',exportadoEm:quando.toISOString(),versaoApp:'abc-1'});
+ assert.equal(identificarExportacao(base,{quando}).exportadoPor,null);
+});

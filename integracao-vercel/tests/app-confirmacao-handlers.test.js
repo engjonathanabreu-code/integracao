@@ -1,3 +1,4 @@
+import {temEnderecoDaUnidade,conciliarEnderecoDaUnidade} from '../src/endereco-unidade.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -14,8 +15,8 @@ Object.defineProperty(globalThis,'navigator',{value:{userAgent:'Node isolated te
 const {createRoot}=await import('react-dom/client');
 const {Simulate}=await import('react-dom/test-utils');
 // Cada função vem do arquivo onde mora (COD-C8 as tirou do App.jsx).
-const nomes=['AbaUnidades','AbaMemorialNucleo','AbaMapaNucleo'];
-const arquivoDe={AbaUnidades:'PaginaProcesso.jsx',AbaMemorialNucleo:'PaginaNucleo.jsx',AbaMapaNucleo:'PaginaNucleo.jsx'};
+const nomes=['AbaUnidades','EnderecoImovelDaUnidade','AbaMemorialNucleo','AbaMapaNucleo'];
+const arquivoDe={AbaUnidades:'PaginaProcesso.jsx',EnderecoImovelDaUnidade:'PaginaProcesso.jsx',AbaMemorialNucleo:'PaginaNucleo.jsx',AbaMapaNucleo:'PaginaNucleo.jsx'};
 const funcoes=nomes.map(nome=>{
   const source=readFileSync(new URL(`../src/${arquivoDe[nome]}`,import.meta.url),'utf8');
   const ast=parse(source,{sourceType:'module',plugins:['jsx']});
@@ -23,7 +24,7 @@ const funcoes=nomes.map(nome=>{
   assert.ok(no,`Função ${nome} existe`);return source.slice(no.start,no.end);
 }).join('\n');
 const h=React.createElement, vazio=()=>null;
-const deps={React,useState,useRef,useEffect,clone:structuredClone,permissoes:u=>u.perm,ativo:()=>true,unidadesDe:p=>p.unidades,
+const deps={React,useState,useRef,useEffect,temEnderecoDaUnidade,conciliarEnderecoDaUnidade,clone:structuredClone,permissoes:u=>u.perm,ativo:()=>true,unidadesDe:p=>p.unidades,
   parseNum:v=>Number(String(v).replace(',','.')),preenchido:v=>!!v,MIN_MEMORIAL:10,
   codigoUnidade:(p,i)=>`${p.codigo}${i}`,codigosUnidades:p=>p.unidades.map((_,i)=>`${p.codigo}${i}`),letraUnidade:(_,i)=>String(i),
   separarQuadraLote:()=>({lote:'',quadra:''}),

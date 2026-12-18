@@ -6,6 +6,7 @@
 import {ehPJ,temConjuge,cpfValido,cnpjValido,preenchido,so,COM_CONJUGE} from './requisitos-moradores.js';
 import {cpfDispensado,menorDeIdade} from './pessoa-menor.js';
 import {declarantesComerciais} from './declarantes-comerciais.js';
+import {enderecoResidencialDe,temEnderecoIndividual} from './endereco-requerente.js';
 import {pendenciasPagamento} from './contrato-dados.js';
 
 export const DOCUMENTOS_COM_BLOQUEIO=['contrato','procuracao','distrato'];
@@ -39,22 +40,29 @@ function faltasCasal(titular,conjuge,quemTitular,quemConjuge,referencia){
  if(titular.estadoCivil==='Casado(a)'&&!preenchido(titular.regimeBens))f.push(`Regime de bens do casamento ${quemTitular}`);
  return f;
 }
-function faltasEndereco(e){
+function faltasEndereco(e,quem="do requerente"){
  e=e||{};
  const partes=[['logradouro','rua'],['numero','número'],['bairro','bairro'],['municipio','município'],['uf','UF']].filter(([k])=>!preenchido(e[k])).map(([,nome])=>nome);
  if(so(e.cep).length!==8)partes.push('CEP');
- return partes.length?[`Endereço do requerente (${partes.join(', ')})`]:[];
+ return partes.length?[`Endereço ${quem} (${partes.join(', ')})`]:[];
 }
 
 export function pendenciasQualificacao(p,referencia){
  p=p||{};const r=p.requerente||{},f=[];
  f.push(...faltasPessoa(r,'do requerente principal',true,referencia));
  if(p.requerente&&temConjuge(p))f.push(...faltasCasal(r,p.conjuge,'do requerente principal','do cônjuge',referencia));
- f.push(...faltasEndereco(p.endereco));
+ f.push(...faltasEndereco(enderecoResidencialDe(p,r)));
+ if(p.requerente&&temConjuge(p)&&p.conjuge?.nome&&p.conjuge.beneficiario!=='nao'){
+  if(temEnderecoIndividual(r)||temEnderecoIndividual(p.conjuge))f.push(...faltasEndereco(enderecoResidencialDe(p,p.conjuge),'do cônjuge'));
+ }
  (p.corequerentes||[]).filter(o=>o?.beneficiario!=='nao').forEach((o,i)=>{
   const rotulo=rotuloOutro(o,i);
   f.push(...faltasPessoa(o.pessoa,`do ${rotulo}`,true,referencia));
   f.push(...faltasCasal(o.pessoa,o.conjuge,`do ${rotulo}`,`do cônjuge do ${rotulo}`,referencia));
+  if(temEnderecoIndividual(r)||temEnderecoIndividual(o.pessoa))f.push(...faltasEndereco(enderecoResidencialDe(p,o.pessoa),`do ${rotulo}`));
+  if(!ehPJ(o.pessoa)&&COM_CONJUGE.includes(o.pessoa?.estadoCivil)&&o.conjuge?.nome&&o.conjuge.beneficiario!=='nao'){
+   if(temEnderecoIndividual(r)||temEnderecoIndividual(o.conjuge))f.push(...faltasEndereco(enderecoResidencialDe(p,o.conjuge),`do cônjuge do ${rotulo}`));
+  }
  });
  return f;
 }

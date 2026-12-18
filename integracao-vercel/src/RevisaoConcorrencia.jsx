@@ -8,14 +8,21 @@ function rotulo(c,dados){
  return titulo?`${titulo} — ${nome}`:nome;
 }
 // `rotular` (opcional) dá o nome do campo quando a tela tem rótulos próprios, como a ficha do cliente.
+// Cada campo em conflito é um cartão: o valor de antes, e duas opções grandes
+// para tocar. O botão só libera quando todos os campos têm escolha.
+const cartao={border:'1px solid var(--line)',borderRadius:12,padding:'10px 12px',margin:'0 0 12px',minWidth:0};
+const opcaoEstilo=marcada=>({display:'flex',gap:10,alignItems:'flex-start',padding:'10px 12px',marginTop:8,borderRadius:10,cursor:'pointer',overflowWrap:'anywhere',
+ border:marcada?'2px solid var(--primary)':'1px solid var(--line)',background:marcada?'var(--primary-bg, rgba(15,95,91,.08))':'transparent',fontWeight:marcada?650:400});
 export default function RevisaoConcorrencia({conflitos,resolver,dados,rotular}){
  const [escolhas,setEscolhas]=useState({}),[ocupado,setOcupado]=useState(false);
+ const feitas=conflitos.filter(c=>escolhas[c.chave]).length,faltam=conflitos.length-feitas;
  return <section aria-label="Revisar alterações simultâneas" style={{padding:16,background:'var(--card)',color:'var(--text)'}}>
   <strong>Revisar alterações simultâneas</strong><p>As alterações compatíveis serão mantidas. Escolha apenas os valores que ficaram diferentes.</p>
-  {conflitos.map(c=><fieldset key={c.chave} disabled={ocupado} style={{marginBottom:12}}><legend>{rotular?rotular(c):rotulo(c,dados)}</legend>
-   <p>Base original: {valor(c.base)}</p>
-   {[['local','Sua alteração',c.local],['remoto','Valor atual compartilhado',c.remoto]].map(([opcao,nome,v])=><label key={opcao} style={{display:'block',overflowWrap:'anywhere'}}><input type="radio" name={c.chave} checked={escolhas[c.chave]===opcao} onChange={()=>setEscolhas(x=>({...x,[c.chave]:opcao}))}/>{nome}: {valor(v)}</label>)}
+  {conflitos.map(c=><fieldset key={c.chave} disabled={ocupado} style={cartao}><legend>{rotular?rotular(c):rotulo(c,dados)}</legend>
+   <p style={{margin:'2px 0 0',color:'var(--muted)',fontSize:13}}>Base original: {valor(c.base)}</p>
+   {[['local','Sua alteração',c.local],['remoto','Valor atual compartilhado',c.remoto]].map(([opcao,nome,v])=><label key={opcao} style={opcaoEstilo(escolhas[c.chave]===opcao)}><input type="radio" name={c.chave} style={{marginTop:3}} checked={escolhas[c.chave]===opcao} onChange={()=>setEscolhas(x=>({...x,[c.chave]:opcao}))}/><span>{`${nome}: ${valor(v)}`}</span></label>)}
   </fieldset>)}
-  <button className="btn btn-sm" disabled={ocupado||conflitos.some(c=>!escolhas[c.chave])} onClick={async()=>{setOcupado(true);try{await resolver(escolhas);}finally{setOcupado(false);setEscolhas({});}}}>{ocupado?'Salvando…':'Salvar escolhas e continuar'}</button>
+  <p role="status" style={{margin:'0 0 8px',fontSize:13}}>{faltam===0?'Tudo escolhido. Salve para enviar.':`${feitas} de ${conflitos.length} ${conflitos.length===1?'campo escolhido':'campos escolhidos'}. Escolha uma opção em cada campo para continuar.`}</p>
+  <button className="btn btn-sm btn-primario" disabled={ocupado||faltam>0} onClick={async()=>{setOcupado(true);try{await resolver(escolhas);}finally{setOcupado(false);setEscolhas({});}}}>{ocupado?'Salvando…':'Salvar escolhas e continuar'}</button>
  </section>;
 }
