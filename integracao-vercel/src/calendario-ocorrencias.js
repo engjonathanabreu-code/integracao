@@ -1,8 +1,10 @@
+// Criar o formatador custa ~50 µs; o calendário chama isto por ocorrência, então ele é criado uma vez.
+const FORMATO_DIA=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
 // Datas sem offset são civis; timestamps com offset usam o fuso de operação do ERP.
 export function diaCivilEvento(value){
   if(/^\d{4}-\d{2}-\d{2}(?:$|T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$)/.test(value||''))return value.slice(0,10);
   const d=new Date(value);if(!Number.isFinite(d.getTime()))return '';
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);
+  const parts=FORMATO_DIA.formatToParts(d);
   const get=t=>parts.find(p=>p.type===t).value;return `${get('year')}-${get('month')}-${get('day')}`;
 }
 const somarDias=(dia,n)=>{const d=new Date(dia+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};

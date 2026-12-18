@@ -41,3 +41,14 @@ test('BD-C1: chave com caractere reservado vai codificada e linha sem chave inte
   await assert.rejects(lerPorChave('tabela?select=k','k',2),/continuar a leitura/);
  }finally{global.fetch=anterior;definirSessao(null);}
 });
+test('desempenho: servidor que ignora o gt. não prende a leitura em laço',async()=>{
+ const anterior=global.fetch;definirSessao({user:{id:'keyset3'},access_token:'ficticio',expires_in:3600});
+ try{
+  let chamadas=0;global.fetch=async()=>{chamadas++;return Response.json([{k:'a'},{k:'b'}]);};
+  await assert.rejects(lerPorChave('tabela?select=k','k',2),/continuar a leitura/);
+  assert.equal(chamadas,2);
+  // Ordem de texto diferente da do JavaScript (collation) continua aceita.
+  const paginas=[[{k:'b'},{k:'B'}],[{k:'a'}]];global.fetch=async()=>Response.json(paginas.shift()||[]);
+  assert.deepEqual((await lerPorChave('tabela?select=k','k',2)).map(r=>r.k),['b','B','a']);
+ }finally{global.fetch=anterior;definirSessao(null);}
+});

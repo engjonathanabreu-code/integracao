@@ -41,7 +41,7 @@ import {pedidoDaAuditoria} from './composicao-intencoes.js';
 import {registrosDaConfirmacao} from './divisao-intencoes.js';
 import {criarSaidasLista} from './saidas-lista-pendencias.js';
 import {fichaSemVinculo,registrarVinculoFicha,fichasReligadas} from './vinculo-ficha.js';
-import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
+import {configERP,consultarReciboOperacao,tokenTempoReal,invalidarIndiceClientes,corrigirIndiceClientes,temSessao,definirSessao,lerBase,baseCompleta,lerMoradoresMunicipio,lerFichaCliente,projetar,copy,prepararEdicao,prepararArquivos,gravarOperacoes} from './dados-compartilhados.js';
 import {lerHistoricoMetas,substituirEscopo} from './dados-compartilhados.js';
 import {juntarHistoricoMetas,metasDasEdicoes,historicoMetaNaBase,registrarHistoricoMetas} from './historico-metas.js';
 
@@ -310,7 +310,7 @@ export function useDadosCompartilhados({setDb,storage,baseLimpa,usarDiario=true}
     if(avisos.current.size)avisoTimer.current=setTimeout(processarAvisos,ok?500:10000);
     return !!ok;
   };
-  const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo&&!(Date.now()-(enviosProprios.current.get(grupo)||0)<JANELA_PROPRIA_MS)){alheios.current.add(grupo);contadorAlheios.current++;}if(grupo==='clientes'||!grupo){invalidarIndiceClientes();if(!(grupo&&Array.isArray(registros)))municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
+  const avisar=(grupo,registros=null)=>{if(grupo==='financeiro'){window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo}}));return;}acumularAviso(avisos.current,grupo,registros);if(grupo&&!(Date.now()-(enviosProprios.current.get(grupo)||0)<JANELA_PROPRIA_MS)){alheios.current.add(grupo);contadorAlheios.current++;}if(grupo==='clientes'||!grupo){if(grupo&&Array.isArray(registros))corrigirIndiceClientes(registros);else invalidarIndiceClientes();if(!(grupo&&Array.isArray(registros)))municipios.current.forEach(id=>desatualizados.current.add(id));}window.dispatchEvent(new CustomEvent('integracao:atualizacao',{detail:{modulo:grupo,registros}}));if(!avisoTimer.current)avisoTimer.current=setTimeout(processarAvisos,400);};
   // PEND-04: a realtime notice of a group (or a realtime reconnection, null)
   // brings forward the read-back of this device's writes to that group that
   // already have a receipt. Only the read is repeated; nothing is sent again.
