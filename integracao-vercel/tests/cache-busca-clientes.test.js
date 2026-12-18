@@ -68,3 +68,32 @@ test('completion of an old session cannot clear the new account in-flight reques
   assert.strictEqual(lerIndiceClientes(),fresh);b.forEach(r=>r());await fresh;assert(obterIndiceClientes());
  }finally{global.fetch=original;definirSessao(null);}
 });
+test('desempenho: aviso com ids corrige só essas linhas do índice, sem reler tudo',async()=>{
+ const {corrigirIndiceClientes,corrigirLinhasIndice,versaoIndiceClientes}=await import('../src/dados-compartilhados.js');
+ const original=global.fetch,urls=[];entrar('a');
+ const c1='11111111-1111-4111-8111-111111111111',c2='22222222-2222-4222-8222-222222222222';
+ const ficha=(registro_id,referencia_id,nome)=>({registro_id,referencia_id,nome,nomeConjuge:null,tipoPessoa:'PF',municipioId:'m1',remessaId:null,nucleoId:'n1',codigo:'X',arquivamento:null});
+ try{
+  global.fetch=async url=>{urls.push(String(url));return Response.json(String(url).includes('/fin_receb_clientes?')?[{id:c1,nome:'A'},{id:c2,nome:'B'}]:[ficha('p1',c1,'A'),ficha('p2',c2,'B'),ficha('p3',null,'C')]);};
+  const antes=await lerIndiceClientes();assert.equal(urls.length,2);
+  const v=versaoIndiceClientes();urls.length=0;
+  // p2 foi renomeada; p3 sumiu (apagada ou oculta pela RLS).
+  global.fetch=async url=>{urls.push(String(url));const u=decodeURIComponent(String(url));
+   if(u.includes('/fin_receb_clientes?'))return Response.json([{id:c2,nome:'B novo'}]);
+   if(u.includes('registro_id=in.'))return Response.json([ficha('p2',c2,'B novo')]);
+   return Response.json([ficha('p2',c2,'B novo')]);};
+  assert.equal(await corrigirIndiceClientes([c2,'p3']),true);
+  assert.equal(urls.length,3,'só as linhas avisadas');assert.ok(urls.every(u=>u.includes('=in.')));
+  const depois=obterIndiceClientes();assert.notStrictEqual(depois,antes);assert.ok(versaoIndiceClientes()>v);
+  assert.deepEqual(depois.clientes.map(c=>c.nome),['A','B novo']);
+  assert.deepEqual(depois.complementos.map(f=>[f.registro_id,f.dados.requerente.nome]),[['p1','A'],['p2','B novo']]);
+  urls.length=0;assert.strictEqual(await lerIndiceClientes(),depois);assert.equal(urls.length,0,'busca seguinte usa o índice corrigido');
+  // Sem ids, ou falha na leitura: volta a invalidar como antes.
+  global.fetch=async()=>{throw new Error('offline');};
+  assert.equal(await corrigirIndiceClientes(['p1']),false);
+  global.fetch=async url=>{urls.push(String(url));return Response.json([]);};urls.length=0;await lerIndiceClientes();assert.equal(urls.length,2,'falha na correção força leitura completa');
+  assert.equal(await corrigirIndiceClientes(null),false);urls.length=0;await lerIndiceClientes();assert.equal(urls.length,2);
+  // Função pura: linha nova vai para o fim, ordem das outras se mantém.
+  assert.deepEqual(corrigirLinhasIndice({clientes:[{id:'a'},{id:'b'}],complementos:[]},['z'],[{id:'z'}],[]).clientes.map(c=>c.id),['a','b','z']);
+ }finally{global.fetch=original;definirSessao(null);}
+});

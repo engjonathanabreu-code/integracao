@@ -1007,26 +1007,93 @@ export function lerIndiceClientes() {
 // BD-C1: pages by the last key read (keyset). With offset every page re-read and
 // discarded the earlier rows under RLS, so the last page took ~10x the first.
 // `chave` must be unique and part of the selected columns.
+// Teto de segurança da leitura por chave (hoje ~12 mil clientes/fichas).
+const MAX_LINHAS_CHAVE = 200000;
 export async function lerPorChave(caminho, chave, limite = 500) {
   const scope = capturarSessao(), rows = [];
   for (let ultima = null; ; ) {
     const page = await requisicao(`${caminho}&order=${chave}&limit=${limite}${ultima === null ? '' : `&${chave}=gt.${encodeURIComponent(ultima)}`}`);
     scope.conferir(); rows.push(...page);
     if (page.length < limite) return rows;
-    ultima = page[page.length - 1][chave];
-    if (ultima == null) throw new Error('Não foi possível continuar a leitura dos clientes. Tente novamente.');
+    // A chave precisa mudar a cada página: se o servidor (ou um proxy) ignorar o filtro gt.,
+    // (só igualdade: a ordem de texto do banco segue a collation, não a do JavaScript)
+    // a mesma página voltaria para sempre e travaria o aparelho.
+    const proxima = page[page.length - 1][chave];
+    if (proxima == null || String(proxima) === String(ultima) || rows.length > MAX_LINHAS_CHAVE) throw new Error('Não foi possível continuar a leitura dos clientes. Tente novamente.');
+    ultima = proxima;
   }
 }
+const COLUNAS_INDICE_CLIENTES = 'id,nome,codigo,municipio_id,remessa_id';
+// Explicit JSON projections avoid downloading documents, CPF or financial data.
+const PROJECAO_INDICE_FICHAS = 'registro_id,referencia_id,nome:dados->requerente->>nome,nomeConjuge:dados->conjuge->>nome,tipoPessoa:dados->requerente->>tipoPessoa,municipioId:dados->>municipioId,remessaId:dados->>remessaId,nucleoId:dados->>nucleoId,codigo:dados->>codigo,arquivamento:dados->extras->arquivamento';
+const fichaDoIndice = e => ({registro_id:e.registro_id, referencia_id:e.referencia_id, dados:{municipioId:e.municipioId, remessaId:e.remessaId, nucleoId:e.nucleoId, codigo:e.codigo, extras:{arquivamento:e.arquivamento}, conjuge:{nome:e.nomeConjuge}, requerente:{nome:e.nome, tipoPessoa:e.tipoPessoa}}});
 async function carregarIndiceClientes() {
-  const clientesJob = lerPorChave(`fin_receb_clientes?select=${encodeURIComponent('id,nome,codigo,municipio_id,remessa_id')}`, 'id');
+  const clientesJob = lerPorChave(`fin_receb_clientes?select=${encodeURIComponent(COLUNAS_INDICE_CLIENTES)}`, 'id');
   const complementosJob = (async () => {
-    // Explicit JSON projections avoid downloading documents, CPF or financial data.
-    const select = 'registro_id,referencia_id,nome:dados->requerente->>nome,nomeConjuge:dados->conjuge->>nome,tipoPessoa:dados->requerente->>tipoPessoa,municipioId:dados->>municipioId,remessaId:dados->>remessaId,nucleoId:dados->>nucleoId,codigo:dados->>codigo,arquivamento:dados->extras->arquivamento';
-    const page = await lerPorChave(`integracao_moradores?select=${encodeURIComponent(select)}&colecao=eq.processos`, 'registro_id');
-    return page.map(e => ({registro_id:e.registro_id, referencia_id:e.referencia_id, dados:{municipioId:e.municipioId, remessaId:e.remessaId, nucleoId:e.nucleoId, codigo:e.codigo, extras:{arquivamento:e.arquivamento}, conjuge:{nome:e.nomeConjuge}, requerente:{nome:e.nome, tipoPessoa:e.tipoPessoa}}}));
+    const page = await lerPorChave(`integracao_moradores?select=${encodeURIComponent(PROJECAO_INDICE_FICHAS)}&colecao=eq.processos`, 'registro_id');
+    return page.map(fichaDoIndice);
   })();
   const [clientes, complementos] = await Promise.all([clientesJob, complementosJob]);
   return {clientes, complementos};
+}
+// Desempenho (onda 1): troca no índice só as linhas dos ids avisados. Um id é a
+// ficha (registro_id) ou o cadastro do Financeiro (fin_receb_clientes.id =
+// referencia_id da ficha). Id avisado que não volta na leitura autorizada sai do
+// índice, como numa leitura completa (apagado ou oculto pela RLS). A ordem das
+// demais linhas não muda; linha nova vai para o fim.
+export function corrigirLinhasIndice(indice, ids, clientesLidos, fichasLidas) {
+  const alvo = new Set(ids.map(String));
+  const trocar = (linhas, chave, afetada, lidas) => {
+    const novas = new Map(lidas.map(l => [String(l[chave]), l])), usadas = new Set(), saida = [];
+    for (const l of linhas) {
+      const k = String(l[chave]);
+      if (!afetada(l) && !novas.has(k)) { saida.push(l); continue; }
+      if (novas.has(k) && !usadas.has(k)) { saida.push(novas.get(k)); usadas.add(k); }
+    }
+    for (const [k, l] of novas) if (!usadas.has(k)) saida.push(l);
+    return saida;
+  };
+  return {
+    clientes: trocar(indice.clientes || [], 'id', c => alvo.has(String(c.id)), clientesLidos),
+    complementos: trocar(indice.complementos || [], 'registro_id', f => alvo.has(String(f.registro_id)) || (f.referencia_id != null && alvo.has(String(f.referencia_id))), fichasLidas),
+  };
+}
+let filaCorrecaoIndice = Promise.resolve();
+// Aviso de tempo real com ids de fichas: corrige o índice já carregado em vez de
+// descartá-lo (antes, qualquer edição de qualquer usuário fazia todo aparelho com a
+// busca aberta baixar ~5,7 MB de novo). Sem índice pronto, com leitura completa em
+// andamento, sem ids ou em falha, volta ao comportamento anterior: invalidar.
+export function corrigirIndiceClientes(ids) {
+  const lista = Array.isArray(ids) ? [...new Set(ids.filter(v => v != null).map(String))] : [];
+  if (!lista.length || !indiceClientes || indiceJob || !session) { invalidarIndiceClientes(); return Promise.resolve(false); }
+  const aplicar = async () => {
+    const base = indiceClientes, geracao = indiceGeracao;
+    if (!base || indiceJob || !session) { if (geracao === indiceGeracao) invalidarIndiceClientes(); return false; }
+    try {
+      const scope = capturarSessao(), uuids = lista.filter(uuid);
+      const em = valores => valores.map(v => encodeURIComponent(valorFiltro(v))).join(',');
+      const fichas = `integracao_moradores?select=${encodeURIComponent(PROJECAO_INDICE_FICHAS)}&colecao=eq.processos`;
+      const [clientes, porRegistro, porReferencia] = await Promise.all([
+        uuids.length ? requisicao(`fin_receb_clientes?select=${encodeURIComponent(COLUNAS_INDICE_CLIENTES)}&id=in.(${em(uuids)})`) : [],
+        requisicao(`${fichas}&registro_id=in.(${em(lista)})`),
+        uuids.length ? requisicao(`${fichas}&referencia_id=in.(${em(uuids)})`) : [],
+      ]);
+      scope.conferir();
+      // Outra leitura ou invalidação chegou antes: ela vale mais que esta correção.
+      if (geracao !== indiceGeracao || indiceClientes !== base) return false;
+      const lidas = new Map([...porRegistro, ...porReferencia].map(e => [String(e.registro_id), fichaDoIndice(e)]));
+      indiceClientes = indiceAnterior = corrigirLinhasIndice(base, lista, clientes, [...lidas.values()]);
+      indiceGeracao++;
+      ouvintesIndice.forEach(ouvinte => ouvinte());
+      return true;
+    } catch {
+      if (geracao === indiceGeracao && indiceClientes === base) invalidarIndiceClientes();
+      return false;
+    }
+  };
+  const job = filaCorrecaoIndice.then(aplicar);
+  filaCorrecaoIndice = job.catch(() => false);
+  return job;
 }
 
 const COLUNAS_FICHA_CLIENTE = 'id,nome,codigo,municipio_id,remessa_id,cpf_cnpj,ativo,valor_global,valor_entrada,numero_parcelas,valor_parcela,primeiro_vencimento,dia_vencimento';
