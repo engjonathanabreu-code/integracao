@@ -1,6 +1,10 @@
 -- Fluxo institucional do CRM: o Comercial passa a arquivar e restaurar cards de Reserva, Preparação e Venda.
--- PREPARADA, NÃO APLICADA. Aplicar só com autorização do dono.
--- Reversão: funil-cards-arquivo-reversao.sql (volta a função de 20261204173735).
+-- APLICADA em 18/12/2026 às 14h06 (Brasília), versão remota 20261218170610, com autorização do dono, depois de
+-- ensaio em produção como usuário Comercial no mesmo dia (arquivar e restaurar card aceitos; mover card arquivado e
+-- apagar card recusados; tudo desfeito). Prova logo depois: função nova ativa, gatilho habilitado, anon sem execução,
+-- fluxo intacto (24 municípios, 15 cards).
+-- Reversão: supabase/operacoes/funil-institucional-20261204/funil-cards-arquivo-reversao.sql
+--  (volta a função de 20261204173735).
 --
 -- Substitui só a função do gatilho proteger_funil_comercial (registro config/funilInstitucional).
 -- Diretoria e demais perfis continuam como estão (o gatilho só age para o perfil Comercial ativo);
